@@ -1,0 +1,52 @@
+[
+  {
+    "id": "71d4e58a-4a7f-50b7-bcec-6be66be1a223",
+    "name": "Customer 1",
+    "email": "customer1@example.com"
+  },
+  {
+    "id": "2c7860ea-ee2d-5b8d-b005-25d0b633195c",
+    "name": "Customer 2",
+    "email": "customer2@example.com"
+  },
+  {
+    "id": "4300f090-d9e9-5914-9b7a-fcbd6e97fb61",
+    "name": "Customer 3",
+    "email": "customer3@example.com"
+  },
+  {
+    "id": "199822cc-8981-537d-b4c2-a8b8f9f3fa76",
+    "name": "Customer 4",
+    "email": "customer4@example.com"
+  },
+  {
+    "id": "ccd2769d-c52b-5def-aab0-c1ac24cfc290",
+    "name": "Customer 5",
+    "email": "customer5@example.com"
+  },
+  {
+    "id": "5038d9f9-8a42-5d35-af12-442f8aa0fe23",
+    "name": "Customer 6",
+    "email": "customer6@example.com"
+  },
+  {
+    "id": "cd3ba739-bd6e-5e97-9b63-b54e1935389c",
+    "name": "Customer 7",
+    "email": "customer7@example.com"
+  },
+  {
+    "id": "1993819d-6b87-5267-b592-5ab6baa15b5e",
+    "name": "Customer 8",
+    "email": "customer8@example.com"
+  },
+  {
+    "id": "104de8e2-17d9-5415-82b4-6e6778555b09",
+    "name": "Customer 9",
+    "email": "customer9@example.com"
+  },
+  {
+    "id": "15bbdd66-bc5f-5eaf-94f4-54aa1b61f75e",
+    "name": "Customer 10",
+    "email": "customer10@example.com"
+  }
+]

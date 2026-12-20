@@ -1,0 +1,4 @@
+# Development and test dependencies. httpx (API testing) comes from requirements.txt.
+-r requirements.txt
+pytest>=8,<10
+ruff>=0.8,<1

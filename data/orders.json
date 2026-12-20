@@ -1,0 +1,122 @@
+[
+  {
+    "id": "ORD-1001",
+    "customer": "Customer 1",
+    "customer_id": "71d4e58a-4a7f-50b7-bcec-6be66be1a223",
+    "status": "Delivered",
+    "amount": 49.99,
+    "currency": "INR",
+    "delivered": true,
+    "days_since_delivery": 12,
+    "category": "Accessories",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1002",
+    "customer": "Customer 2",
+    "customer_id": "2c7860ea-ee2d-5b8d-b005-25d0b633195c",
+    "status": "Delayed",
+    "amount": 129,
+    "currency": "INR",
+    "delivered": false,
+    "days_since_delivery": 0,
+    "category": "Electronics",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1003",
+    "customer": "Customer 3",
+    "customer_id": "4300f090-d9e9-5914-9b7a-fcbd6e97fb61",
+    "status": "In transit",
+    "amount": 35.5,
+    "currency": "INR",
+    "delivered": false,
+    "days_since_delivery": 0,
+    "category": "Books",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1004",
+    "customer": "Customer 4",
+    "customer_id": "199822cc-8981-537d-b4c2-a8b8f9f3fa76",
+    "status": "Delivered",
+    "amount": 249,
+    "currency": "INR",
+    "delivered": true,
+    "days_since_delivery": 4,
+    "category": "Electronics",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1005",
+    "customer": "Customer 5",
+    "customer_id": "ccd2769d-c52b-5def-aab0-c1ac24cfc290",
+    "status": "Cancelled",
+    "amount": 75,
+    "currency": "INR",
+    "delivered": false,
+    "days_since_delivery": 0,
+    "category": "Home",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1006",
+    "customer": "Customer 6",
+    "customer_id": "5038d9f9-8a42-5d35-af12-442f8aa0fe23",
+    "status": "Delayed",
+    "amount": 399,
+    "currency": "INR",
+    "delivered": false,
+    "days_since_delivery": 0,
+    "category": "Appliances",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1007",
+    "customer": "Customer 7",
+    "customer_id": "cd3ba739-bd6e-5e97-9b63-b54e1935389c",
+    "status": "Delivered",
+    "amount": 19.99,
+    "currency": "INR",
+    "delivered": true,
+    "days_since_delivery": 45,
+    "category": "Accessories",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1008",
+    "customer": "Customer 8",
+    "customer_id": "1993819d-6b87-5267-b592-5ab6baa15b5e",
+    "status": "Processing",
+    "amount": 89,
+    "currency": "INR",
+    "delivered": false,
+    "days_since_delivery": 0,
+    "category": "Clothing",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1009",
+    "customer": "Customer 9",
+    "customer_id": "104de8e2-17d9-5415-82b4-6e6778555b09",
+    "status": "Delivered",
+    "amount": 150,
+    "currency": "INR",
+    "delivered": true,
+    "days_since_delivery": 2,
+    "category": "Clothing",
+    "refunded": false
+  },
+  {
+    "id": "ORD-1010",
+    "customer": "Customer 10",
+    "customer_id": "15bbdd66-bc5f-5eaf-94f4-54aa1b61f75e",
+    "status": "Lost in transit",
+    "amount": 210,
+    "currency": "INR",
+    "delivered": false,
+    "days_since_delivery": 0,
+    "category": "Electronics",
+    "refunded": false
+  }
+]

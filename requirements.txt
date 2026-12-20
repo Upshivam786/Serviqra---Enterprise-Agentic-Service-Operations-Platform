@@ -35,3 +35,8 @@ python-multipart>=0.0.9,<1
 
 # Retry handling
 tenacity>=8,<10
+
+# Authentication (Phase 1)
+argon2-cffi>=23.1,<26
+PyJWT>=2.10,<3
+email-validator>=2.2,<3
