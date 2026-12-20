@@ -1,0 +1,78 @@
+"""Application factory. Run with `uvicorn app.main:create_app --factory`."""
+
+import logging
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.api import health
+from app.api.v1.router import router as v1_router
+from app.core.config import Environment, Settings, get_settings
+from app.core.logging import configure_logging, request_id_var
+from app.db import build_engine, build_session_factory
+
+logger = logging.getLogger(__name__)
+
+
+async def _log_request(request: Request, call_next):
+    request_id = str(uuid4())
+    token = request_id_var.set(request_id)
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        # The query string is left out because it may carry personal data.
+        logger.info(
+            "request completed",
+            extra={
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": status_code,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            },
+        )
+        request_id_var.reset(token)
+
+
+async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # FastAPI's default response echoes the input, which could be a password.
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse({"detail": errors}, status_code=422)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level)
+    engine = build_engine(settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        logger.info("application started", extra={"environment": settings.environment.value})
+        yield
+        engine.dispose()
+        logger.info("application stopped")
+
+    is_production = settings.environment is Environment.PRODUCTION
+    app = FastAPI(
+        title=settings.app_name,
+        lifespan=lifespan,
+        openapi_url=None if is_production else "/openapi.json",
+    )
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = build_session_factory(engine)
+
+    app.middleware("http")(_log_request)
+    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.include_router(health.router)
+    app.include_router(v1_router)
+    return app

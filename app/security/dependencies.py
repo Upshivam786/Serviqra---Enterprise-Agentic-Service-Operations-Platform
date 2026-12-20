@@ -1,0 +1,62 @@
+"""Centralized authentication and authorization dependencies."""
+
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.db import get_session
+from app.models import RoleName, User
+from app.repositories import users as user_repository
+from app.security.tokens import InvalidTokenError, decode_access_token
+
+_bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/auth/login")
+
+
+def get_app_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    session: SessionDep,
+    settings: SettingsDep,
+) -> User:
+    unauthorized = HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        "Invalid or missing credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None:
+        raise unauthorized
+    try:
+        user_id = decode_access_token(credentials.credentials, settings)
+    except InvalidTokenError:
+        raise unauthorized from None
+    user = user_repository.get_by_id(session, user_id)
+    if user is None or not user.is_active:
+        raise unauthorized
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_roles(*allowed: RoleName) -> Callable[[User], User]:
+    """Build a dependency that admits users holding any of the given roles."""
+    if not allowed:
+        raise ValueError("require_roles needs at least one role")
+
+    def check_roles(user: CurrentUser) -> User:
+        if user.role_names.isdisjoint(allowed):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
+        return user
+
+    return check_roles

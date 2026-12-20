@@ -1,0 +1,20 @@
+# Throwaway database for the test suite: separate project, loopback only, held
+# in memory, and therefore without a password.
+name: serviqra-test
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: serviqra_test
+      POSTGRES_USER: serviqra_test
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5435:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U serviqra_test -d serviqra_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

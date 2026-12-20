@@ -1,0 +1,9 @@
+# Allow-list: only what the Dockerfile copies can reach the image.
+*
+!requirements.lock
+!alembic.ini
+!migrations
+!data
+!app
+**/__pycache__
+**/.env*
