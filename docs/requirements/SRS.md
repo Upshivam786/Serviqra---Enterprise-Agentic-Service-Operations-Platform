@@ -1,0 +1,364 @@
+# Serviqra
+## Software Requirements Specification (SRS)
+
+**Product:** Serviqra — Enterprise Agentic Service Operations Platform  
+**Document Version:** 0.1  
+**Status:** Initial Design Draft  
+**Date:** 20 December 2026  
+**Implementation Status:** Not started
+
+---
+
+## 1. Product Overview
+
+### 1.1 Purpose
+
+Serviqra is an enterprise agentic service operations platform designed to automate complex customer and internal service workflows using specialized AI agents.
+
+The platform accepts service requests, classifies and prioritizes cases, investigates relevant business information, retrieves company knowledge, executes authorized business operations, and coordinates human approvals when required.
+
+### 1.2 Product Vision
+
+Build a reliable, secure, observable and extensible multi-agent platform that moves beyond conversational AI to execute real business workflows under appropriate human supervision.
+
+### 1.3 Primary Objectives
+
+- Automate enterprise case classification and routing.
+- Coordinate specialized AI agents using LangGraph.
+- Provide reliable, source-grounded knowledge retrieval.
+- Execute controlled business operations through backend tools.
+- Support human-in-the-loop approval workflows.
+- Maintain persistent case and workflow history.
+- Enforce role-based access control.
+- Provide agent-level observability and evaluation.
+- Support containerized deployment on Google Cloud Platform.
+
+### 1.4 Initial Scope
+
+The MVP will use a simulated enterprise environment with synthetic customer records, orders, policies and service cases.
+
+No real payment gateway, production CRM or external customer database will be connected in the MVP.
+
+---
+
+## 2. Target Users and Roles
+
+| Role | Responsibilities |
+|---|---|
+| Customer | Submit requests and view own cases |
+| Support Agent | Investigate and manage assigned cases |
+| Manager | Review escalations and approve sensitive actions |
+| Administrator | Manage users, roles and system configuration |
+| Auditor | Review audit records and business actions |
+
+The initial release will support a single organization with multiple users and roles. The architecture should allow future multi-tenant expansion.
+
+---
+
+## 3. Functional Requirements
+
+### 3.1 Case Management
+
+- FR-001: Users must be able to create service cases.
+- FR-002: Every case must have a unique identifier.
+- FR-003: The system must classify cases by category and intent.
+- FR-004: The system must assign case priority.
+- FR-005: Cases must support status transitions.
+- FR-006: Authorized users must be able to assign cases to support teams.
+- FR-007: Users must be able to view case history according to their permissions.
+- FR-008: Managers must be able to escalate cases.
+- FR-009: The system must record case creation and update timestamps.
+
+Initial categories:
+- Account and access
+- Billing and payments
+- Orders and delivery
+- Refunds and returns
+- Technical support
+- General inquiries
+
+Initial priorities:
+- Low
+- Medium
+- High
+- Critical
+
+Initial statuses:
+- Open
+- In Progress
+- Waiting for Approval
+- Waiting for Customer
+- Escalated
+- Resolved
+- Closed
+
+### 3.2 Multi-Agent Orchestration
+
+- FR-010: The platform must use LangGraph for agent workflow orchestration.
+- FR-011: A Supervisor Agent must coordinate specialized agents.
+- FR-012: Agents must have clearly defined responsibilities.
+- FR-013: Agents must exchange structured state.
+- FR-014: Agent workflows must support conditional routing.
+- FR-015: Failed agent executions must be handled safely.
+- FR-016: The system must maintain workflow execution history.
+
+Initial agents:
+1. Supervisor Agent
+2. Classification Agent
+3. Case Investigation Agent
+4. Knowledge Agent
+5. Action Agent
+6. Approval Agent
+7. Response Agent
+
+### 3.3 Knowledge Retrieval
+
+- FR-017: Administrators must be able to add approved knowledge documents.
+- FR-018: The system must extract text from supported documents.
+- FR-019: Documents must be chunked and converted into embeddings.
+- FR-020: Embeddings must be stored in Qdrant.
+- FR-021: Agents must retrieve relevant knowledge for applicable requests.
+- FR-022: Responses must provide supporting source references where available.
+- FR-023: The system must communicate when sufficient supporting information cannot be found.
+- FR-024: Retrieval must enforce document access permissions.
+
+### 3.4 Business Tool Execution
+
+- FR-025: Agents must access business operations through controlled backend tools.
+- FR-026: The system must distinguish read operations from write operations.
+- FR-027: Tool execution must validate user and agent authorization.
+- FR-028: Sensitive operations must require appropriate approval.
+- FR-029: Tool calls must produce structured results.
+- FR-030: Business actions must be recorded in audit history.
+
+Initial tools:
+- get_customer_profile
+- get_case_details
+- get_order_status
+- search_company_policy
+- create_refund_request
+- update_case_status
+- assign_case
+- escalate_case
+- add_case_note
+
+Refund execution in the MVP must be simulated.
+
+### 3.5 Human-in-the-Loop Approval
+
+- FR-031: Agents must be able to create approval requests.
+- FR-032: Managers must be able to view pending approvals.
+- FR-033: Authorized managers must be able to approve or reject requests.
+- FR-034: Approval decisions must include the decision-maker and timestamp.
+- FR-035: Workflows must pause while approval is pending.
+- FR-036: Workflows must resume after an authorized decision.
+- FR-037: Rejected requests must not execute the requested business action.
+- FR-038: Duplicate action execution must be prevented.
+- FR-039: Approval timeouts and escalation must be supported.
+
+### 3.6 Memory and Conversation History
+
+- FR-040: The system must maintain conversation history for each case.
+- FR-041: Relevant historical case context may be retrieved for subsequent requests.
+- FR-042: Memory retrieval must respect user and customer permissions.
+- FR-043: Memory must not expose information belonging to another customer.
+- FR-044: Memory retention must be configurable.
+
+### 3.7 Security and Governance
+
+- FR-045: The platform must authenticate users.
+- FR-046: The platform must enforce role-based access control.
+- FR-047: Every protected API must validate authorization server-side.
+- FR-048: Sensitive business actions must be subject to policy checks.
+- FR-049: The platform must validate incoming user input.
+- FR-050: Secrets must be supplied through secure configuration.
+- FR-051: Sensitive actions must generate audit records.
+- FR-052: Customer and organizational data must be isolated appropriately.
+
+### 3.8 Observability and Evaluation
+
+- FR-053: Each agent workflow must have a traceable execution identifier.
+- FR-054: Langfuse must capture relevant agent execution traces.
+- FR-055: The platform must measure latency and workflow outcomes.
+- FR-056: LLM token usage and cost should be captured when supported by the provider.
+- FR-057: Agent errors must be observable.
+- FR-058: The platform must support evaluation of classification and retrieval quality.
+- FR-059: Sensitive information must not be unnecessarily exposed in traces.
+
+---
+
+## 4. Non-Functional Requirements
+
+### 4.1 Security
+- Authentication and authorization must be enforced server-side.
+- Sensitive operations must use explicit permission checks.
+- Credentials must never be committed to source control.
+- Cross-customer data access must be prevented.
+
+### 4.2 Reliability
+- Workflow state must be persistent.
+- Interrupted workflows must be recoverable.
+- Business operations must support idempotency.
+- Database transactions must protect important state transitions.
+
+### 4.3 Maintainability
+- Backend modules must have clear responsibilities.
+- Agent logic must be separated from business tools.
+- Database access must be separated from API routes.
+- Configuration must be centralized.
+
+### 4.4 Observability
+- Every workflow must be traceable.
+- Errors, latency and token usage must be measurable.
+- Application audit records must be separate from LLM traces.
+
+### 4.5 Performance
+- API latency, agent latency and retrieval latency must be benchmarked.
+- Performance targets will be established after the first working baseline.
+- The application must support horizontal scaling where appropriate.
+
+### 4.6 Testability
+- Core business logic must have unit tests.
+- API endpoints must have integration tests.
+- Agent workflows must have scenario-based tests.
+- Security and authorization boundaries must be tested.
+
+---
+
+## 5. Technology Stack
+
+| Component | Selected Technology |
+|---|---|
+| Programming language | Python |
+| Backend | FastAPI |
+| Frontend | React + TypeScript |
+| Agent orchestration | LangGraph |
+| LLM platform | Google Vertex AI |
+| Initial model family | Gemini |
+| Primary database | PostgreSQL |
+| Vector database | Qdrant |
+| Cache | Redis |
+| Workflow persistence | LangGraph PostgreSQL checkpointing |
+| Observability | Langfuse |
+| Containerization | Docker |
+| CI/CD | GitHub Actions |
+| Cloud | Google Cloud Platform |
+| Infrastructure as Code | Terraform |
+
+The initial architecture will be a modular monolith rather than a collection of independent microservices.
+
+---
+
+## 6. Main Business Workflows
+
+### 6.1 General Support Request
+
+1. User submits a request.
+2. Backend authenticates the user.
+3. System creates or retrieves the case.
+4. Supervisor coordinates classification and investigation.
+5. Knowledge Agent retrieves relevant information if needed.
+6. Response Agent prepares a grounded response.
+7. Case and interaction history are updated.
+8. User receives the response.
+
+### 6.2 Refund Request
+
+1. User submits a refund request.
+2. Classification Agent identifies the request.
+3. Investigation Agent retrieves order details.
+4. Knowledge Agent retrieves applicable policy.
+5. Action Agent checks eligibility and prepares the action.
+6. Approval Agent requests manager authorization.
+7. LangGraph workflow pauses.
+8. Manager approves or rejects.
+9. The workflow resumes.
+10. Authorized simulated execution takes place.
+11. Case and audit records are updated.
+12. User receives the outcome.
+
+### 6.3 Technical Support Escalation
+
+1. User reports a technical issue.
+2. Classification Agent identifies the category and priority.
+3. Investigation Agent gathers case history.
+4. Knowledge Agent retrieves troubleshooting guidance.
+5. If unresolved, the case is escalated.
+6. The system assigns the appropriate support team.
+7. The user receives the escalation status.
+
+---
+
+## 7. Initial MVP Boundaries
+
+### Included
+- User authentication and roles.
+- Case creation and management.
+- Multi-agent orchestration.
+- Basic knowledge ingestion and RAG.
+- Simulated business tools.
+- Human approval workflows.
+- Persistent workflow state.
+- Langfuse tracing.
+- Basic enterprise dashboard.
+- Docker-based local deployment.
+- Automated tests.
+
+### Excluded from MVP
+- Real payment processing.
+- Production CRM and ERP integrations.
+- Advanced multi-tenant administration.
+- Autonomous financial transactions.
+- Advanced agent self-optimization.
+- Complex enterprise SSO integrations.
+- Large-scale distributed microservices.
+
+---
+
+## 8. Acceptance Criteria
+
+The MVP will be considered functionally complete when:
+
+1. A user can create and track a service case.
+2. The system correctly routes representative case scenarios.
+3. Agents can retrieve relevant business information.
+4. RAG answers include supporting sources where available.
+5. Agents can use authorized backend tools.
+6. Sensitive actions pause for human approval.
+7. Approved workflows resume successfully.
+8. Rejected workflows do not execute sensitive actions.
+9. Duplicate actions are prevented on retries.
+10. Case data and workflow state survive application restarts.
+11. Unauthorized users cannot access protected records.
+12. Agent traces are available in Langfuse.
+13. Core unit, integration and workflow tests pass.
+14. The application can be run using documented Docker instructions.
+
+---
+
+## 9. Future Enhancements
+
+- Multi-tenant enterprise deployment.
+- CRM and ERP integrations.
+- Advanced SLA monitoring.
+- Automated escalation policies.
+- Additional LLM providers.
+- Advanced analytics dashboards.
+- Agent evaluation pipelines.
+- Cost optimization and model routing.
+- GCP production deployment with Terraform.
+
+---
+
+## 10. Design Principles
+
+1. Business logic must not depend on LLM-generated decisions alone.
+2. Agents must not bypass backend authorization.
+3. Sensitive operations must require explicit policy checks.
+4. Every important action must be auditable.
+5. Workflows must be recoverable.
+6. Agents must use structured inputs and outputs.
+7. Uncertain answers must be escalated or qualified.
+8. Security must be designed into every module.
+9. No implementation phase is complete without verification.
+10. No unreviewed code is merged into the main branch.
