@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UuidPk, checked_enum
@@ -28,6 +28,8 @@ class Order(TimestampMixin, Base):
             "(status = 'delivered') = (delivered_at IS NOT NULL)",
             name="delivered_at_matches_status",
         ),
+        # Target of the cases (order_id, customer_id) foreign key.
+        UniqueConstraint("id", "customer_id"),
     )
 
     id: Mapped[UuidPk]
