@@ -19,6 +19,7 @@ from sqlalchemy import (
     Sequence,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -32,6 +33,7 @@ from app.models.support_team import SupportTeam
 from app.models.user import User
 
 MAX_TEXT_LENGTH = 5000
+MAX_REASON_LENGTH = 1000
 
 # now() is fixed for a whole transaction, so notes or events written together
 # share a timestamp. Each row also gets `seq`, a database-generated number that
@@ -77,6 +79,18 @@ class CaseVisibility(StrEnum):
     INTERNAL = "internal"  # authorized staff only
 
 
+class CaseContentKind(StrEnum):
+    """Free text attached to a case event (migration 0003).
+
+    Reasons are internal; resolution summaries are shown to the customer. The
+    database ties each kind to its visibility and to one kind of event.
+    """
+
+    ESCALATION_REASON = "escalation_reason"  # status_changed -> escalated
+    REOPEN_REASON = "reopen_reason"  # reopened -> in_progress
+    RESOLUTION_SUMMARY = "resolution_summary"  # status_changed -> resolved
+
+
 class CaseEventType(StrEnum):
     CREATED = "created"
     STATUS_CHANGED = "status_changed"
@@ -106,10 +120,6 @@ class Case(TimestampMixin, Base):
             name="description_length",
         ),
         CheckConstraint(
-            f"char_length(resolution_summary) <= {MAX_TEXT_LENGTH}",
-            name="resolution_summary_length",
-        ),
-        CheckConstraint(
             "assigned_to_user_id IS NULL OR team_id IS NOT NULL", name="assignee_requires_team"
         ),
         CheckConstraint(
@@ -119,11 +129,30 @@ class Case(TimestampMixin, Base):
         CheckConstraint(
             "(status = 'closed') = (closed_at IS NOT NULL)", name="closed_at_matches_status"
         ),
+        # The current resolution summary: set exactly while resolved or closed,
+        # and always a resolution_summary of this same case (U1, migration 0003).
+        # IS NOT NULL first: a NULL kind would make the CHECK "unknown", which
+        # passes, and would also switch the foreign key off.
         CheckConstraint(
-            # IS NOT NULL first: a NULL CHECK result would count as a pass.
-            "status NOT IN ('resolved', 'closed') OR "
-            "(resolution_summary IS NOT NULL AND resolution_summary ~ '[^[:space:]]')",
-            name="resolution_summary_required",
+            "(resolution_content_id IS NULL AND resolution_content_kind IS NULL) OR "
+            "(resolution_content_id IS NOT NULL AND resolution_content_kind IS NOT NULL "
+            "AND resolution_content_kind = 'resolution_summary')",
+            name="resolution_content_kind",
+        ),
+        CheckConstraint(
+            "(status IN ('resolved', 'closed')) = (resolution_content_id IS NOT NULL)",
+            name="resolution_content_matches_status",
+        ),
+        # Checked at commit: the ORM writes the case row before the event and
+        # content it points at, all in one transaction.
+        ForeignKeyConstraint(
+            ["resolution_content_id", "id", "resolution_content_kind"],
+            ["case_event_content.id", "case_event_content.case_id", "case_event_content.kind"],
+            name="fk_cases_resolution_content",
+            ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
+            use_alter=True,
         ),
         CheckConstraint("version >= 1", name="version_positive"),
         Index(None, "customer_id", "created_at"),
@@ -169,7 +198,10 @@ class Case(TimestampMixin, Base):
         server_default=CaseStatus.OPEN.value,
         index=True,
     )
-    resolution_summary: Mapped[str | None] = mapped_column(Text)
+    resolution_content_id: Mapped[UUID | None] = mapped_column()
+    # Always 'resolution_summary' when set; part of the pointer's foreign key so
+    # the database can check the kind of the row pointed at. Never user input.
+    resolution_content_kind: Mapped[str | None] = mapped_column(String(32))
     resolved_at: Mapped[datetime | None]
     closed_at: Mapped[datetime | None]
     # Optimistic locking: every UPDATE checks and increments this.
@@ -184,6 +216,11 @@ class Case(TimestampMixin, Base):
     )
     team: Mapped[SupportTeam | None] = relationship()
     assignee: Mapped[User | None] = relationship(foreign_keys=[assigned_to_user_id])
+    resolution_content: Mapped["CaseEventContent | None"] = relationship(
+        primaryjoin="Case.resolution_content_id == CaseEventContent.id",
+        foreign_keys=[resolution_content_id],
+        viewonly=True,
+    )
     notes: Mapped[list["CaseNote"]] = relationship(
         back_populates="case",
         order_by=lambda: (CaseNote.created_at, CaseNote.seq),
@@ -229,7 +266,11 @@ class CaseEvent(Base):
     """
 
     __tablename__ = "case_events"
-    __table_args__ = (Index(None, "case_id", "occurred_at", "seq"),)
+    __table_args__ = (
+        Index(None, "case_id", "occurred_at", "seq"),
+        # Target of the case_event_content foreign key (strict kind-to-event link).
+        UniqueConstraint("id", "case_id", "event_type", "to_status"),
+    )
 
     id: Mapped[UuidPk]
     # Tie-breaker for events sharing a timestamp; see the module comment.
@@ -249,3 +290,67 @@ class CaseEvent(Base):
     )
 
     case: Mapped[Case] = relationship(back_populates="events")
+    # Setting content.event copies event_id, case_id, event_type and to_status.
+    content: Mapped[list["CaseEventContent"]] = relationship(
+        back_populates="event", passive_deletes="all"
+    )
+
+
+class CaseEventContent(Base):
+    """Free text belonging to one case event: reasons and resolution summaries.
+
+    Rows are never changed or deleted (a database trigger enforces it), so every
+    earlier resolution summary survives reopening. There is no timestamp column:
+    the time of a content row is the `occurred_at` of its event.
+    """
+
+    __tablename__ = "case_event_content"
+    __table_args__ = (
+        # event_type and to_status are copies, checked against the event by this
+        # key, so the kind-to-event rule below holds for the real event.
+        ForeignKeyConstraint(
+            ["event_id", "case_id", "event_type", "to_status"],
+            [
+                "case_events.id",
+                "case_events.case_id",
+                "case_events.event_type",
+                "case_events.to_status",
+            ],
+            name="fk_case_event_content_event",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("event_id", "kind"),
+        # Target of the cases.resolution_content_id foreign key.
+        UniqueConstraint("id", "case_id", "kind"),
+        CheckConstraint(
+            "(kind = 'resolution_summary') = (visibility = 'customer')",
+            name="kind_matches_visibility",
+        ),
+        CheckConstraint(
+            "(kind = 'escalation_reason' AND event_type = 'status_changed' "
+            "AND to_status = 'escalated') OR "
+            "(kind = 'reopen_reason' AND event_type = 'reopened' "
+            "AND to_status = 'in_progress') OR "
+            "(kind = 'resolution_summary' AND event_type = 'status_changed' "
+            "AND to_status = 'resolved')",
+            name="kind_matches_event",
+        ),
+        CheckConstraint(
+            "body ~ '[^[:space:]]' AND char_length(body) <= "
+            f"CASE WHEN kind = 'resolution_summary' THEN {MAX_TEXT_LENGTH} "
+            f"ELSE {MAX_REASON_LENGTH} END",
+            name="body_length",
+        ),
+        Index(None, "case_id", "kind"),
+    )
+
+    id: Mapped[UuidPk]
+    event_id: Mapped[UUID]
+    case_id: Mapped[UUID]
+    event_type: Mapped[CaseEventType] = mapped_column(checked_enum(CaseEventType, "event_type"))
+    to_status: Mapped[CaseStatus] = mapped_column(checked_enum(CaseStatus, "to_status"))
+    kind: Mapped[CaseContentKind] = mapped_column(checked_enum(CaseContentKind, "kind"))
+    visibility: Mapped[CaseVisibility] = mapped_column(checked_enum(CaseVisibility, "visibility"))
+    body: Mapped[str] = mapped_column(Text)
+
+    event: Mapped[CaseEvent] = relationship(back_populates="content")

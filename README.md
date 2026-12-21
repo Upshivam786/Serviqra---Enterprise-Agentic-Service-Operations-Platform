@@ -38,6 +38,8 @@ uvicorn app.main:create_app --factory --reload
 
 The frontend runs separately: see [frontend/README.md](frontend/README.md).
 
+Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. The downgrade reports how many would be lost and refuses unless you accept it with `alembic -x allow_history_loss=true downgrade 0002`.
+
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 
 ```bash

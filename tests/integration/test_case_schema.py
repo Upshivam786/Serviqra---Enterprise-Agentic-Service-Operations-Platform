@@ -1,4 +1,8 @@
-"""Database-level rules for cases, notes, history and support teams (migration 0002)."""
+"""Database-level rules for cases, notes, history and support teams (migration 0002).
+
+Resolution content and history immutability (migration 0003) are tested in
+test_case_event_content.py.
+"""
 
 import re
 from datetime import UTC, datetime, timedelta
@@ -14,7 +18,9 @@ from app.models import (
     ApprovalRequest,
     Case,
     CaseCategory,
+    CaseContentKind,
     CaseEvent,
+    CaseEventContent,
     CaseEventType,
     CaseNote,
     CasePriority,
@@ -61,6 +67,34 @@ def raw_update_rejected(session, sql, params, constraint):
     with pytest.raises(IntegrityError) as error, session.begin_nested():
         session.execute(text(sql), params)
     assert error.value.orig.diag.constraint_name == constraint
+
+
+# Stands in for a real resolution summary where only another rule is under test:
+# its foreign key is deferred to commit, and these tests never commit.
+UNCHECKED_POINTER = {
+    "resolution_content_id": uuid4(),
+    "resolution_content_kind": CaseContentKind.RESOLUTION_SUMMARY.value,
+}
+
+
+def resolve_with_summary(case, body="Replacement shipped") -> CaseEventContent:
+    """Attach a real resolution event and summary, and point the case at it."""
+    event = CaseEvent(
+        case=case,
+        event_type=CaseEventType.STATUS_CHANGED,
+        visibility=CaseVisibility.CUSTOMER,
+        to_status=CaseStatus.RESOLVED,
+    )
+    content = CaseEventContent(
+        id=uuid4(),
+        event=event,
+        kind=CaseContentKind.RESOLUTION_SUMMARY,
+        visibility=CaseVisibility.CUSTOMER,
+        body=body,
+    )
+    case.resolution_content_id = content.id
+    case.resolution_content_kind = CaseContentKind.RESOLUTION_SUMMARY.value
+    return content
 
 
 # --- Enumerations match the SRS -------------------------------------------------
@@ -165,23 +199,13 @@ def test_case_references_must_exist(session, shop):
         ({"resolved_at": NOW}, "ck_cases_resolved_at_matches_status"),
         ({"closed_at": NOW}, "ck_cases_closed_at_matches_status"),
         (
-            {"status": CaseStatus.RESOLVED, "resolution_summary": "Refunded"},
+            {"status": CaseStatus.RESOLVED, **UNCHECKED_POINTER},
             "ck_cases_resolved_at_matches_status",
         ),
-        # A NULL summary must not slip through the CHECK as "unknown".
         (
-            {"status": CaseStatus.RESOLVED, "resolved_at": NOW},
-            "ck_cases_resolution_summary_required",
-        ),
-        (
-            {"status": CaseStatus.RESOLVED, "resolved_at": NOW, "resolution_summary": "\n "},
-            "ck_cases_resolution_summary_required",
-        ),
-        (
-            {"status": CaseStatus.CLOSED, "resolved_at": NOW, "resolution_summary": "Done"},
+            {"status": CaseStatus.CLOSED, "resolved_at": NOW, **UNCHECKED_POINTER},
             "ck_cases_closed_at_matches_status",
         ),
-        ({"resolution_summary": "x" * 5001}, "ck_cases_resolution_summary_length"),
     ],
 )
 def test_case_check_constraints(session, shop, overrides, constraint):
@@ -208,11 +232,13 @@ def test_every_status_can_be_stored_in_a_consistent_state(session, shop, status)
         shop.a.user,
         status=status,
         resolved_at=NOW if finished else None,
-        resolution_summary="Replacement shipped" if finished else None,
         closed_at=NOW if status is CaseStatus.CLOSED else None,
     )
+    if finished:
+        resolve_with_summary(case)
     session.add(case)
     session.flush()
+    session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))  # check the deferred pointer now
     assert session.scalar(select(Case.status).where(Case.id == case.id)) is status
 
 
@@ -352,13 +378,12 @@ def test_note_references_and_visibility(session, case, shop):
         "fk_case_notes_author_user_id_users",
         make_note(case, shop.a.user, author_user_id=uuid4()),
     )
-    note = make_note(case, shop.a.user)
-    session.add(note)
-    session.flush()
+    # Inserted rather than updated: notes cannot be updated (migration 0003).
     raw_update_rejected(
         session,
-        "UPDATE case_notes SET visibility = 'public' WHERE id = :id",
-        {"id": note.id},
+        "INSERT INTO case_notes (case_id, author_user_id, visibility, body) "
+        "VALUES (:case_id, :user_id, 'public', 'x')",
+        {"case_id": case.id, "user_id": shop.a.user.id},
         "ck_case_notes_visibility",
     )
 
@@ -406,15 +431,14 @@ def test_events_record_system_and_user_actions(session, case, shop):
     ],
 )
 def test_event_values_are_checked(session, case, column, constraint):
-    event = CaseEvent(
-        case_id=case.id, event_type=CaseEventType.CREATED, visibility=CaseVisibility.CUSTOMER
-    )
-    session.add(event)
-    session.flush()
+    # Inserted rather than updated: events cannot be updated (migration 0003).
+    values = {"event_type": "created", "visibility": "customer"} | {column: "bogus"}
+    names = ", ".join(values)
+    placeholders = ", ".join(f":{name}" for name in values)
     raw_update_rejected(
         session,
-        f"UPDATE case_events SET {column} = 'bogus' WHERE id = :id",  # noqa: S608 - fixed names
-        {"id": event.id},
+        f"INSERT INTO case_events (case_id, {names}) VALUES (:case_id, {placeholders})",  # noqa: S608 - fixed names
+        {"case_id": case.id} | values,
         constraint,
     )
 
