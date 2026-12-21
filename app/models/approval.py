@@ -34,6 +34,9 @@ class ApprovalRequest(TimestampMixin, Base):
     order_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("orders.id", ondelete="RESTRICT"), index=True
     )
+    case_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("cases.id", ondelete="RESTRICT"), index=True
+    )
     action_type: Mapped[str] = mapped_column(String(64))
     action_payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     reason: Mapped[str | None] = mapped_column(Text)
