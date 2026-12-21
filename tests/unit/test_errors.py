@@ -1,0 +1,78 @@
+"""Domain errors: fixed statuses, codes and messages, never caller input."""
+
+import inspect
+from http import HTTPStatus
+
+import pytest
+
+from app.services import errors
+from app.services.errors import (
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    PermissionDeniedError,
+    RuleViolationError,
+)
+
+EXPECTED = {
+    "CaseNotFoundError": (NotFoundError, 404, "case_not_found"),
+    "TeamNotFoundError": (NotFoundError, 404, "team_not_found"),
+    "CasePermissionError": (PermissionDeniedError, 403, "forbidden"),
+    "RoleConflictError": (PermissionDeniedError, 403, "role_conflict"),
+    "InvalidTransitionError": (ConflictError, 409, "invalid_transition"),
+    "CaseClosedError": (ConflictError, 409, "case_closed"),
+    "AssigneeRequiredError": (ConflictError, 409, "assignee_required"),
+    "AlreadyAssignedError": (ConflictError, 409, "already_assigned"),
+    "NotClaimableError": (ConflictError, 409, "not_claimable"),
+    "MembershipConflictError": (ConflictError, 409, "membership_conflict"),
+    "StaleCaseError": (ConflictError, 409, "stale_version"),
+    "ConcurrentUpdateError": (ConflictError, 409, "concurrent_update"),
+    "AssigneeNotEligibleError": (RuleViolationError, 422, "assignee_not_eligible"),
+    "InactiveTeamError": (RuleViolationError, 422, "inactive_team"),
+    "MissingContentError": (RuleViolationError, 422, "missing_content"),
+}
+BASES = {DomainError, NotFoundError, PermissionDeniedError, ConflictError, RuleViolationError}
+
+
+def concrete_errors():
+    return {
+        name: cls
+        for name, cls in vars(errors).items()
+        if inspect.isclass(cls) and issubclass(cls, DomainError) and cls not in BASES
+    }
+
+
+def test_every_error_is_listed_with_its_status_and_code():
+    assert set(concrete_errors()) == set(EXPECTED)
+
+
+@pytest.mark.parametrize(("name", "expected"), EXPECTED.items())
+def test_error_status_and_code(name, expected):
+    base, status, code = expected
+    cls = concrete_errors()[name]
+    assert issubclass(cls, base)
+    assert cls.status == HTTPStatus(status)
+    assert cls.code == code
+    error = cls()
+    assert str(error) == cls.message
+    assert error.message.endswith(".")
+
+
+def test_base_statuses():
+    assert NotFoundError.status == 404
+    assert PermissionDeniedError.status == 403
+    assert ConflictError.status == 409
+    assert RuleViolationError.status == 422
+
+
+@pytest.mark.parametrize("cls", list(concrete_errors().values()))
+def test_errors_cannot_carry_input(cls):
+    with pytest.raises(TypeError):
+        cls("SELECT * FROM users; customer said: my card is 4111")
+
+
+def test_messages_reveal_no_internals():
+    for cls in concrete_errors().values():
+        text = cls.message.lower()
+        for leak in ("sql", "constraint", "sqlstate", "55p03", "40p01", "postgres", "uuid"):
+            assert leak not in text, (cls.__name__, leak)

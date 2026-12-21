@@ -1,0 +1,135 @@
+"""Domain errors for case management, each with a fixed HTTP status and code.
+
+Messages are fixed text. Errors take no arguments, so they can never carry
+user input, free text, SQL or database messages. The API layer maps them to
+responses (registered with the case routes, not yet).
+
+Phase 1 errors (OrderNotFoundError and others) are deliberately left as they are.
+"""
+
+from http import HTTPStatus
+from typing import ClassVar
+
+
+class DomainError(Exception):
+    status: ClassVar[HTTPStatus] = HTTPStatus.INTERNAL_SERVER_ERROR
+    code: ClassVar[str] = "error"
+    message: ClassVar[str] = "The request could not be completed."
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
+
+
+# --- 404: missing, or not visible to the caller ---------------------------------
+
+
+class NotFoundError(DomainError):
+    status = HTTPStatus.NOT_FOUND
+    code = "not_found"
+    message = "Not found."
+
+
+class CaseNotFoundError(NotFoundError):
+    code = "case_not_found"
+    message = "Case not found."
+
+
+class TeamNotFoundError(NotFoundError):
+    code = "team_not_found"
+    message = "Support team not found."
+
+
+# --- 403: visible, but not permitted --------------------------------------------
+
+
+class PermissionDeniedError(DomainError):
+    status = HTTPStatus.FORBIDDEN
+    code = "forbidden"
+    message = "Insufficient permissions."
+
+
+class CasePermissionError(PermissionDeniedError):
+    code = "forbidden"
+    message = "Insufficient permissions."
+
+
+class RoleConflictError(PermissionDeniedError):
+    """The user holds the customer role and a staff role (R3)."""
+
+    code = "role_conflict"
+    message = "This account's roles do not allow case operations."
+
+
+# --- 409: the case's state or a concurrent change prevents it -------------------
+
+
+class ConflictError(DomainError):
+    status = HTTPStatus.CONFLICT
+    code = "conflict"
+    message = "The request conflicts with the current state."
+
+
+class InvalidTransitionError(ConflictError):
+    code = "invalid_transition"
+    message = "This status change is not allowed."
+
+
+class CaseClosedError(ConflictError):
+    code = "case_closed"
+    message = "The case is closed."
+
+
+class AssigneeRequiredError(ConflictError):
+    code = "assignee_required"
+    message = "The case must be assigned first."
+
+
+class AlreadyAssignedError(ConflictError):
+    code = "already_assigned"
+    message = "The case is already assigned."
+
+
+class NotClaimableError(ConflictError):
+    code = "not_claimable"
+    message = "The case cannot be claimed in its current status."
+
+
+class MembershipConflictError(ConflictError):
+    code = "membership_conflict"
+    message = "The team membership cannot be changed."
+
+
+class StaleCaseError(ConflictError):
+    code = "stale_version"
+    message = "The case was changed by someone else. Reload and try again."
+
+
+class ConcurrentUpdateError(ConflictError):
+    """Lock timeout or deadlock; raised only after the transaction is rolled back."""
+
+    code = "concurrent_update"
+    message = "The request clashed with another change. Try again."
+
+
+# --- 422: a business rule about the request's values ----------------------------
+
+
+class RuleViolationError(DomainError):
+    status = HTTPStatus.UNPROCESSABLE_ENTITY
+    code = "rule_violation"
+    message = "The request breaks a business rule."
+
+
+class AssigneeNotEligibleError(RuleViolationError):
+    code = "assignee_not_eligible"
+    message = "The user must be an active support agent in the case's team."
+
+
+class InactiveTeamError(RuleViolationError):
+    code = "inactive_team"
+    message = "The support team is inactive."
+
+
+class MissingContentError(RuleViolationError):
+    code = "missing_content"
+    message = "A reason or resolution summary is required."
