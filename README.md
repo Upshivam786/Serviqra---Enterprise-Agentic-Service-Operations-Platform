@@ -6,7 +6,7 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, and managing support teams through the CLI.
 - **Not built yet:** approvals, agents, RAG and the frontend screens.
 
-[SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement.
+[SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
 ## Run with Docker
 
