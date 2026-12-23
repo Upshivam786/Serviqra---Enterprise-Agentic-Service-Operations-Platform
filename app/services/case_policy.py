@@ -275,6 +275,11 @@ def deny_assignment(caller: CallerContext, case: CaseFacts) -> DomainError | Non
     return CaseClosedError() if case.status is S.CLOSED else None
 
 
+def deny_team(team_active: bool) -> DomainError | None:
+    """A case goes only into the queue of an active team."""
+    return None if team_active else InactiveTeamError()
+
+
 def deny_eligibility(facts: EligibilityFacts) -> DomainError | None:
     """The team and the would-be assignee, as read under row locks."""
     if not facts.team_active:

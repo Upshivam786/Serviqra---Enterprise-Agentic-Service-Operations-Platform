@@ -376,16 +376,16 @@ As of 23 December 2026. *Complete* means that code and automated tests prove the
 | FR-003 | Partial | The customer's chosen category is stored. The system does not classify, and intent is never set. |
 | FR-004 | Partial | Every case gets the default priority, medium. Nothing assesses or changes it. |
 | FR-005 | Partial | Transition rules are written and tested, but no operation changes a status. |
-| FR-006 | Partial | Team tables and assignment rules exist. There is no operation to assign a case or manage teams. |
-| FR-007 | Partial | History is returned according to permissions. Notes, reasons and resolution summaries are not returned, and only case creation is recorded so far. |
+| FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Administrators manage teams through the CLI. |
+| FR-007 | Partial | History is returned according to permissions. Notes, reasons and resolution summaries are not returned, and only creation, assignment and claims are recorded so far. |
 | FR-008 | Partial | Escalation rules are written and tested, but there is no escalate operation. |
-| FR-009 | Partial | Both timestamps are recorded on creation. No operation updates a case yet. |
-| FR-030 | Partial | Case creation is audited. The other business actions do not exist yet. |
+| FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
+| FR-030 | Partial | Case creation, assignment and claims are audited. The other business actions do not exist yet. |
 | FR-034 | Partial | The database requires a decision-maker and timestamp. There is no approval workflow. |
 | FR-045 | Complete | Password login with expiring access tokens. |
 | FR-046 | Partial | Enforced on every current endpoint. Support agents cannot yet read the orders on their cases, and there is no user or role administration. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, case creation, auditor reads and administrator case reads are audited. Administrator order reads are not. Approvals and other sensitive actions do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, case creation, assignment and claims, auditor reads and administrator case reads are audited. Administrator order reads are not. Approvals and other sensitive actions do not exist yet. |
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |

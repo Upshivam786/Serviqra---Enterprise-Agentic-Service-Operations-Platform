@@ -70,7 +70,10 @@ def test_customer_plus_staff_is_forbidden_everywhere(client, make_user, auth):  
         client.get(f"{CASES}/{uuid4()}", headers=headers),
     ):
         assert response.status_code == 403
-        assert response.json() == {"detail": "This account's roles do not allow case operations."}
+        assert response.json() == {
+            "detail": "This account's roles do not allow case operations.",
+            "code": "role_conflict",
+        }
 
 
 # --- Create ---------------------------------------------------------------------
@@ -95,7 +98,7 @@ def test_customer_creates_a_case(client, session, shop, auth):
 def test_everyone_else_may_not_create(client, session, world, auth, name):  # D1, Q7
     response = client.post(CASES, json=BODY, headers=auth(world.users[name]))
     assert response.status_code == 403
-    assert response.json() == {"detail": "Insufficient permissions."}
+    assert response.json() == {"detail": "Insufficient permissions.", "code": "forbidden"}
     assert count(session, Case) == len(EVERY_CASE)
 
 
@@ -148,7 +151,11 @@ def test_create_validation(client, session, shop, auth, change):
     headers = auth(shop.a.user) | {"Content-Type": "application/json"}
     response = client.post(CASES, content=json.dumps(BODY | change), headers=headers)
     assert response.status_code == 422
-    assert set(response.json()) == {"detail"}
+    body = response.json()
+    if isinstance(body["detail"], list):  # request validation: unchanged, no code
+        assert set(body) == {"detail"}
+    else:
+        assert body["code"] == "invalid_case_text"
     assert count(session, Case) == 0
 
 
@@ -164,7 +171,11 @@ def test_another_customers_order_answers_like_a_missing_one(client, shop, auth):
         for order_id in (shop.b.order.id, uuid4())
     ]
     assert [response.status_code for response in responses] == [422, 422]
-    assert responses[0].json() == responses[1].json() == {"detail": "The order was not found."}
+    assert responses[0].content == responses[1].content
+    assert responses[0].json() == {
+        "detail": "The order was not found.",
+        "code": "order_not_available",
+    }
 
 
 # --- List and view --------------------------------------------------------------
@@ -187,7 +198,7 @@ def test_hidden_and_missing_cases_answer_identically(client, world, auth, name):
     headers = auth(world.users[name])
     missing = client.get(f"{CASES}/{uuid4()}", headers=headers)
     assert missing.status_code == 404
-    assert missing.json() == {"detail": "Case not found."}
+    assert missing.json() == {"detail": "Case not found.", "code": "case_not_found"}
     for case_name, case in world.cases.items():
         response = client.get(f"{CASES}/{case.id}", headers=headers)
         if case_name in VISIBLE[name]:
@@ -312,3 +323,44 @@ def test_openapi_describes_the_case_routes(client):
         "category",
         "order_id",
     }
+
+
+def documented_codes(client, method, path):
+    responses = client.get("/openapi.json").json()["paths"][path][method]["responses"]
+    return {
+        status: set(response["content"]["application/json"]["examples"])
+        for status, response in responses.items()
+        if "examples" in response.get("content", {}).get("application/json", {})
+    }
+
+
+def test_openapi_documents_the_error_codes(client):
+    assert documented_codes(client, "post", CASES) == {
+        "403": {"forbidden", "role_conflict"},
+        "422": {"invalid_case_text", "order_not_available"},
+    }
+    assert documented_codes(client, "get", CASES) == {"403": {"role_conflict"}}
+    assert documented_codes(client, "get", f"{CASES}/{{case_id}}") == {
+        "403": {"role_conflict"},
+        "404": {"case_not_found"},
+    }
+    assert documented_codes(client, "put", f"{CASES}/{{case_id}}/assignment") == {
+        "403": {"forbidden", "role_conflict"},
+        "404": {"case_not_found", "team_not_found"},
+        "409": {"case_closed", "stale_version", "concurrent_update"},
+        "422": {"inactive_team", "assignee_not_eligible"},
+    }
+    assert documented_codes(client, "post", f"{CASES}/{{case_id}}/claim") == {
+        "403": {"forbidden", "role_conflict"},
+        "404": {"case_not_found"},
+        "409": {
+            "case_closed",
+            "already_assigned",
+            "not_claimable",
+            "stale_version",
+            "concurrent_update",
+        },
+        "422": {"inactive_team", "assignee_not_eligible"},
+    }
+    models = client.get("/openapi.json").json()["components"]["schemas"]
+    assert set(models["DomainErrorResponse"]["required"]) == {"detail", "code"}

@@ -3,8 +3,8 @@ An enterprise-grade multi-agent AI platform using langGraph for intelligent case
 
 Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, in progress.
 
-- **Working:** login and roles, read-only orders, and creating, listing and viewing cases through the API.
-- **Not built yet:** changing, assigning, escalating or closing cases, case notes, approvals, agents, RAG and the frontend screens.
+- **Working:** login and roles, read-only orders, and creating, listing, viewing, assigning and claiming cases through the API, and managing support teams through the CLI.
+- **Not built yet:** changing the status, category or priority of cases, case notes, approvals, agents, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement.
 
@@ -20,13 +20,23 @@ curl http://localhost:8000/health
 
 This starts PostgreSQL, applies migrations, then starts the API. Outside production, API docs are at <http://localhost:8000/docs>.
 
-No accounts exist by default. Load the synthetic data and create users yourself:
+No accounts exist by default. Load the synthetic data, then create the first administrator with `--bootstrap`, which works only while no administrator exists. Every later account needs an administrator's password:
 
 ```bash
 docker compose exec api python -m app.cli seed
-docker compose exec api python -m app.cli create-user --email manager@example.com --name "Test Manager" --role manager
+docker compose exec api python -m app.cli create-user --email admin@example.com --name "Test Administrator" --role administrator --bootstrap
+docker compose exec api python -m app.cli create-user --email manager@example.com --name "Test Manager" --role manager --admin-email admin@example.com
 # Customer logins are linked to a customer ID from data/customers.json:
-docker compose exec api python -m app.cli create-user --email login1@example.com --name "Customer 1" --role customer --customer-id <uuid>
+docker compose exec api python -m app.cli create-user --email login1@example.com --name "Customer 1" --role customer --customer-id <uuid> --admin-email admin@example.com
+```
+
+Cases are assigned to support teams. Changing a team also needs an administrator's password. Members must be support agents (`create-user --role support_agent`):
+
+```bash
+docker compose exec api python -m app.cli create-team --name Deliveries --admin-email admin@example.com
+docker compose exec api python -m app.cli add-team-member --team Deliveries --email agent@example.com --admin-email admin@example.com
+docker compose exec api python -m app.cli remove-team-member --team Deliveries --email agent@example.com --admin-email admin@example.com
+docker compose exec api python -m app.cli list-teams
 ```
 
 ## Develop locally

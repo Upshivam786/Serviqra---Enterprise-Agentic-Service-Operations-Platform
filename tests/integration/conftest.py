@@ -4,6 +4,8 @@ The schema is built once by the real migrations. Each test runs inside a
 transaction that is rolled back, so tests cannot affect each other.
 """
 
+import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import cli
 from app.db import build_engine, get_session
 from app.main import create_app
 from app.models import (
@@ -192,3 +195,28 @@ def world(session, shop, make_user):
         users=users,
         callers={name: build_caller_context(session, user) for name, user in users.items()},
     )
+
+
+@pytest.fixture
+def run_cli(session, settings, monkeypatch, capsys):
+    """Run a CLI command; return what it printed. Failures raise SystemExit.
+
+    Every password prompt gets the same answer, or the next one of a list.
+    """
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "build_session_factory", lambda _: lambda: nullcontext(session))
+
+    def run(*args, password=PASSWORD):
+        answers = iter(password) if isinstance(password, list) else None
+
+        def getpass(_prompt):
+            assert password is not None, "this command must not ask for a password"
+            return next(answers) if answers else password
+
+        monkeypatch.setattr(cli.getpass, "getpass", getpass)
+        monkeypatch.setattr(sys, "argv", ["app.cli", *args])
+        capsys.readouterr()
+        cli.main()
+        return capsys.readouterr().out
+
+    return run

@@ -17,9 +17,49 @@ class UserProvisioningError(Exception):
     """The user cannot be created as requested."""
 
 
+def create_first_administrator(
+    session: Session, *, email: str, full_name: str, password: str
+) -> User:
+    """The one way to create a user without an administrator (U4)."""
+    # Simultaneous runs queue here; the later one then sees the first administrator.
+    user_repository.lock_administrator_role(session)
+    if user_repository.administrator_exists(session):
+        raise UserProvisioningError("An administrator already exists")
+    return _create_user(
+        session,
+        created_by=None,
+        email=email,
+        full_name=full_name,
+        password=password,
+        role=RoleName.ADMINISTRATOR,
+    )
+
+
 def create_user(
     session: Session,
+    administrator: User,
     *,
+    email: str,
+    full_name: str,
+    password: str,
+    role: RoleName,
+    customer_id: UUID | None = None,
+) -> User:
+    return _create_user(
+        session,
+        created_by=administrator,
+        email=email,
+        full_name=full_name,
+        password=password,
+        role=role,
+        customer_id=customer_id,
+    )
+
+
+def _create_user(
+    session: Session,
+    *,
+    created_by: User | None,
     email: str,
     full_name: str,
     password: str,
@@ -57,7 +97,8 @@ def create_user(
         action="user.created",
         entity_type="user",
         entity_id=user.id,
-        details={"role": role.value},
+        actor_user_id=created_by.id if created_by else None,
+        details={"role": role.value, "bootstrap": created_by is None},
     )
     session.commit()
     return user
