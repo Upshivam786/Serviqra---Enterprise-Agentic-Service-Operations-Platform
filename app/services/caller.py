@@ -12,7 +12,7 @@ from app.models import RoleName, SupportTeam, SupportTeamMember, User
 from app.repositories import customers as customer_repository
 from app.services import case_policy
 from app.services.case_policy import CallerContext
-from app.services.errors import CasePermissionError, RoleConflictError
+from app.services.errors import CasePermissionError, PermissionDeniedError, RoleConflictError
 
 
 def build_caller_context(session: Session, user: User) -> CallerContext:
@@ -49,3 +49,18 @@ def build_caller_context(session: Session, user: User) -> CallerContext:
         team_ids=team_ids,
         active_team_ids=active_team_ids,
     )
+
+
+def reload_caller_context(session: Session, caller: CallerContext) -> CallerContext | None:
+    """The same caller as they are now, or None if they may no longer use cases at all.
+
+    For operations that waited for a lock, during which roles can change.
+    """
+    user = session.get(User, caller.user_id)
+    if user is None:
+        return None
+    session.refresh(user, ["is_active", "roles"])
+    try:
+        return build_caller_context(session, user)
+    except PermissionDeniedError:
+        return None

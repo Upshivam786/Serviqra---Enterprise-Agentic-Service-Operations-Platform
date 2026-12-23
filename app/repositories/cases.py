@@ -5,12 +5,13 @@ restricted read with no criteria matches nothing rather than everything.
 """
 
 from collections.abc import Collection, Sequence
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Case, CaseEvent, CaseEventContent, CaseVisibility
+from app.models import Case, CaseEvent, CaseEventContent, CaseNote, CaseVisibility
 
 
 def _page(
@@ -57,6 +58,18 @@ def get_any(session: Session, case_id: UUID) -> Case | None:
     return session.get(Case, case_id)
 
 
+def lock(session: Session, case_id: UUID) -> Case | None:
+    """Wait for the case's row, lock it until the transaction ends, and reload it."""
+    # Not session.get(): with a lock it refuses a case whose version moved on during the wait.
+    query = select(Case).where(Case.id == case_id).with_for_update()
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
+def clock(session: Session) -> datetime:
+    """The time now. The database's now() is the time the transaction started."""
+    return session.scalars(select(func.clock_timestamp())).one()
+
+
 def list_events(
     session: Session, case_id: UUID, visibilities: Collection[CaseVisibility]
 ) -> Sequence[CaseEvent]:
@@ -81,3 +94,23 @@ def event_content(
         )
     )
     return {content.event_id: content for content in rows}
+
+
+def list_notes(
+    session: Session,
+    case_id: UUID,
+    visibilities: Collection[CaseVisibility],
+    limit: int,
+    offset: int,
+) -> tuple[Sequence[CaseNote], int]:
+    """One page of the case's notes, oldest first, and the total, of the given visibilities."""
+    where = (CaseNote.case_id == case_id, CaseNote.visibility.in_(visibilities))
+    notes = session.scalars(
+        select(CaseNote)
+        .where(*where)
+        .order_by(CaseNote.created_at, CaseNote.seq)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    total = session.scalar(select(func.count()).select_from(CaseNote).where(*where))
+    return notes, total or 0

@@ -10,10 +10,10 @@ by inheritance.
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models import (
     Case,
@@ -22,6 +22,7 @@ from app.models import (
     CaseEvent,
     CaseEventContent,
     CaseEventType,
+    CaseNote,
     CasePriority,
     CaseStatus,
     CaseVisibility,
@@ -80,6 +81,58 @@ class CaseClosureRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version: CaseVersion
+
+
+class CaseEditRequest(BaseModel):
+    """Send only what should change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: CaseVersion
+    # Not nullable: the default only stands for "not sent".
+    category: CaseCategory = Field(default=None)
+    priority: CasePriority = Field(default=None)
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> Self:
+        if self.category is None and self.priority is None:
+            raise ValueError("send a category, a priority or both")
+        return self
+
+
+class CaseNoteRequest(BaseModel):
+    """Plain text, stored and returned exactly as sent. Clients must escape it for display."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    body: str = Field(max_length=MAX_TEXT_LENGTH)
+
+
+class CustomerNoteResponse(BaseModel):
+    id: UUID
+    created_at: datetime
+    author: Literal["customer", "support"]  # never which member of staff (D5)
+    body: str
+
+
+class CustomerNoteListResponse(BaseModel):
+    items: list[CustomerNoteResponse]
+    total: int
+
+
+class StaffNoteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    created_at: datetime
+    visibility: CaseVisibility
+    author_user_id: UUID
+    body: str
+
+
+class StaffNoteListResponse(BaseModel):
+    items: list[StaffNoteResponse]
+    total: int
 
 
 class CustomerCaseEventResponse(BaseModel):
@@ -212,3 +265,25 @@ def case_detail_response(
             for event in events
         ],
     )
+
+
+def note_response(
+    caller: CallerContext, note: CaseNote
+) -> CustomerNoteResponse | StaffNoteResponse:
+    if case_policy.sees_internal_fields(caller):
+        return StaffNoteResponse.model_validate(note)
+    return CustomerNoteResponse(
+        id=note.id,
+        created_at=note.created_at,
+        author="customer" if note.author_user_id == caller.user_id else "support",
+        body=note.body,
+    )
+
+
+def note_list_response(
+    caller: CallerContext, notes: Sequence[CaseNote], total: int
+) -> CustomerNoteListResponse | StaffNoteListResponse:
+    items = [note_response(caller, note) for note in notes]
+    if case_policy.sees_internal_fields(caller):
+        return StaffNoteListResponse(items=items, total=total)
+    return CustomerNoteListResponse(items=items, total=total)

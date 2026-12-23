@@ -29,4 +29,4 @@ def test_every_list_route_has_the_limit(client):
         for parameter in operations.get("get", {}).get("parameters", [])
         if parameter["name"] == "offset"
     }
-    assert limits == dict.fromkeys(LISTS, MAX_OFFSET)
+    assert limits == dict.fromkeys([*LISTS, "/api/v1/cases/{case_id}/notes"], MAX_OFFSET)
