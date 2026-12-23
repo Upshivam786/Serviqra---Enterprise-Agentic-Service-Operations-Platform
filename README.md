@@ -1,7 +1,12 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 1, project foundation. There are no agents, RAG or case workflows yet.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, in progress.
+
+- **Working:** login and roles, read-only orders, and creating, listing and viewing cases through the API.
+- **Not built yet:** changing, assigning, escalating or closing cases, case notes, approvals, agents, RAG and the frontend screens.
+
+[SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement.
 
 ## Run with Docker
 

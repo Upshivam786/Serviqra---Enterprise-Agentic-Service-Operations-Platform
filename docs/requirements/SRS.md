@@ -5,7 +5,7 @@
 **Document Version:** 0.1  
 **Status:** Initial Design Draft  
 **Date:** 20 December 2026  
-**Implementation Status:** Not started
+**Implementation Status:** Phase 2 (case management) in progress; see section 11
 
 ---
 
@@ -362,3 +362,30 @@ The MVP will be considered functionally complete when:
 8. Security must be designed into every module.
 9. No implementation phase is complete without verification.
 10. No unreviewed code is merged into the main branch.
+
+---
+
+## 11. Implementation Status
+
+As of 23 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
+
+| Requirement | Status | Basis |
+|---|---|---|
+| FR-001 | Complete | `POST /api/v1/cases`. Only customers create cases, by approved decision. |
+| FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
+| FR-003 | Partial | The customer's chosen category is stored. The system does not classify, and intent is never set. |
+| FR-004 | Partial | Every case gets the default priority, medium. Nothing assesses or changes it. |
+| FR-005 | Partial | Transition rules are written and tested, but no operation changes a status. |
+| FR-006 | Partial | Team tables and assignment rules exist. There is no operation to assign a case or manage teams. |
+| FR-007 | Partial | History is returned according to permissions. Notes, reasons and resolution summaries are not returned, and only case creation is recorded so far. |
+| FR-008 | Partial | Escalation rules are written and tested, but there is no escalate operation. |
+| FR-009 | Partial | Both timestamps are recorded on creation. No operation updates a case yet. |
+| FR-030 | Partial | Case creation is audited. The other business actions do not exist yet. |
+| FR-034 | Partial | The database requires a decision-maker and timestamp. There is no approval workflow. |
+| FR-045 | Complete | Password login with expiring access tokens. |
+| FR-046 | Partial | Enforced on every current endpoint. Support agents cannot yet read the orders on their cases, and there is no user or role administration. |
+| FR-047 | Partial | True of every current protected endpoint; later phases add more. |
+| FR-049 | Partial | True of every current endpoint; later phases add more. |
+| FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
+| FR-051 | Partial | Logins, user creation, case creation, auditor reads and administrator case reads are audited. Administrator order reads are not. Approvals and other sensitive actions do not exist yet. |
+| FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
