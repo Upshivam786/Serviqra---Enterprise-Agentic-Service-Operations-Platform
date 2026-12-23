@@ -604,6 +604,20 @@ def in_own_session(engine, user, operation, *args, **kwargs):
     return action
 
 
+def hold_until_all_have_read(monkeypatch, service, parties=2):
+    """Let `parties` callers read and check the same version before any of them writes."""
+    all_have_read = threading.Barrier(parties, timeout=10)
+    real_change = service.case_change
+
+    @contextmanager
+    def wait_then_change(session):
+        all_have_read.wait()
+        with real_change(session):
+            yield
+
+    monkeypatch.setattr(service, "case_change", wait_then_change)
+
+
 @pytest.fixture
 def resolved(engine, live):
     """The live case, claimed by the first agent and resolved by real operations."""
@@ -624,17 +638,7 @@ def resolved(engine, live):
 
 @pytest.mark.parametrize("rival", ["same change", "different change"])
 def test_of_two_simultaneous_changes_exactly_one_succeeds(engine, resolved, monkeypatch, rival):
-    # Hold both back until each has read and checked the same version.
-    both_have_read = threading.Barrier(2, timeout=10)
-    real_change = case_lifecycle.case_change
-
-    @contextmanager
-    def wait_then_change(session):
-        both_have_read.wait()
-        with real_change(session):
-            yield
-
-    monkeypatch.setattr(case_lifecycle, "case_change", wait_then_change)
+    hold_until_all_have_read(monkeypatch, case_lifecycle)
     case_id = resolved.case.id
     rival_status = S.CLOSED if rival == "same change" else S.IN_PROGRESS
     results = run_together(

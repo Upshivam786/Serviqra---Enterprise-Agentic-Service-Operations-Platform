@@ -108,7 +108,7 @@ class ConcurrentUpdateError(ConflictError):
     """Lock timeout or deadlock; raised only after the transaction is rolled back."""
 
     code = "concurrent_update"
-    message = "The request clashed with another change. Try again."
+    message = "Another change was in progress, so nothing was saved. Try again."
 
 
 # --- 422: a business rule about the request's values ----------------------------
@@ -148,6 +148,11 @@ class UnexpectedContentError(RuleViolationError):
 class InvalidCaseTextError(RuleViolationError):
     code = "invalid_case_text"
     message = "The subject or description is blank, too long or contains invalid characters."
+
+
+class InvalidNoteTextError(RuleViolationError):
+    code = "invalid_note_text"
+    message = "The text is blank, too long or contains invalid characters."
 
 
 class OrderNotAvailableError(RuleViolationError):

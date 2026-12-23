@@ -317,7 +317,7 @@ def test_no_case_data_is_returned_when_the_read_audit_fails(client, session, wor
 def test_openapi_describes_the_case_routes(client):
     schema = client.get("/openapi.json").json()
     assert set(schema["paths"][CASES]) == {"get", "post"}
-    assert set(schema["paths"][f"{CASES}/{{case_id}}"]) == {"get"}
+    assert set(schema["paths"][f"{CASES}/{{case_id}}"]) == {"get", "patch"}
     models = schema["components"]["schemas"]
     assert set(models["CustomerCaseResponse"]["properties"]) == CUSTOMER_CASE_FIELDS
     assert set(models["CustomerCaseEventResponse"]["properties"]) == CUSTOMER_EVENT_FIELDS
@@ -388,5 +388,21 @@ def test_openapi_documents_the_error_codes(client):
         if invalid:
             expected["422"] = invalid
         assert documented_codes(client, "post", f"{CASES}/{{case_id}}/{route}") == expected
+    assert documented_codes(client, "patch", f"{CASES}/{{case_id}}") == {
+        "403": {"forbidden", "role_conflict"},
+        "404": {"case_not_found"},
+        "409": {"case_closed", "stale_version", "concurrent_update"},
+    }
+    for route in ("replies", "internal-notes"):
+        assert documented_codes(client, "post", f"{CASES}/{{case_id}}/{route}") == {
+            "403": {"forbidden", "role_conflict"},
+            "404": {"case_not_found"},
+            "409": {"case_closed", "concurrent_update"},
+            "422": {"invalid_note_text"},
+        }
+    assert documented_codes(client, "get", f"{CASES}/{{case_id}}/notes") == {
+        "403": {"role_conflict"},
+        "404": {"case_not_found"},
+    }
     models = client.get("/openapi.json").json()["components"]["schemas"]
     assert set(models["DomainErrorResponse"]["required"]) == {"detail", "code"}

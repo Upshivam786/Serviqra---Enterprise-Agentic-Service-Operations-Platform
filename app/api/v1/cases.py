@@ -10,20 +10,28 @@ from app.schemas.case import (
     CaseAssignmentRequest,
     CaseClosureRequest,
     CaseCreateRequest,
+    CaseEditRequest,
+    CaseNoteRequest,
     CaseReasonRequest,
     CaseStatusRequest,
     CustomerCaseDetailResponse,
     CustomerCaseListResponse,
     CustomerCaseResponse,
+    CustomerNoteListResponse,
+    CustomerNoteResponse,
     StaffCaseDetailResponse,
     StaffCaseListResponse,
     StaffCaseResponse,
+    StaffNoteListResponse,
+    StaffNoteResponse,
     case_detail_response,
     case_list_response,
+    note_list_response,
+    note_response,
 )
 from app.schemas.error import error_responses
 from app.security.dependencies import CurrentCaller, SessionDep
-from app.services import case_assignment, case_lifecycle
+from app.services import case_assignment, case_edits, case_lifecycle, case_notes
 from app.services import cases as case_service
 from app.services.errors import (
     AlreadyAssignedError,
@@ -36,6 +44,7 @@ from app.services.errors import (
     InactiveTeamError,
     InvalidCaseTextError,
     InvalidContentError,
+    InvalidNoteTextError,
     InvalidTransitionError,
     MissingContentError,
     NotClaimableError,
@@ -216,3 +225,77 @@ def reopen_case(
         session, caller, case_id, version=body.version, reason=body.reason
     )
     return StaffCaseResponse.model_validate(case)
+
+
+@router.patch(
+    "/{case_id}",
+    responses=error_responses(
+        CasePermissionError,
+        RoleConflictError,
+        CaseNotFoundError,
+        CaseClosedError,
+        StaleCaseError,
+        ConcurrentUpdateError,
+    ),
+)
+def edit_case(
+    case_id: UUID, body: CaseEditRequest, caller: CurrentCaller, session: SessionDep
+) -> StaffCaseResponse:
+    """Change the category or priority. Only staff may, so the response is for staff."""
+    case = case_edits.edit_case(
+        session,
+        caller,
+        case_id,
+        version=body.version,
+        category=body.category,
+        priority=body.priority,
+    )
+    return StaffCaseResponse.model_validate(case)
+
+
+_NOTE_ERRORS = (
+    CasePermissionError,
+    RoleConflictError,
+    CaseNotFoundError,
+    CaseClosedError,
+    ConcurrentUpdateError,
+    InvalidNoteTextError,
+)
+
+
+@router.get("/{case_id}/notes", responses=error_responses(RoleConflictError, CaseNotFoundError))
+def list_notes(
+    case_id: UUID,
+    caller: CurrentCaller,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: PageOffset = 0,
+) -> CustomerNoteListResponse | StaffNoteListResponse:
+    """Replies, and for staff also internal notes, oldest first."""
+    page = case_notes.list_notes(session, caller, case_id, limit, offset)
+    return note_list_response(caller, page.notes, page.total)
+
+
+@router.post(
+    "/{case_id}/replies",
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(*_NOTE_ERRORS),
+)
+def add_reply(
+    case_id: UUID, body: CaseNoteRequest, caller: CurrentCaller, session: SessionDep
+) -> CustomerNoteResponse | StaffNoteResponse:
+    """Write to the customer, or as the customer. Everyone who can see the case can read it."""
+    return note_response(caller, case_notes.add_reply(session, caller, case_id, body=body.body))
+
+
+@router.post(
+    "/{case_id}/internal-notes",
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(*_NOTE_ERRORS),
+)
+def add_internal_note(
+    case_id: UUID, body: CaseNoteRequest, caller: CurrentCaller, session: SessionDep
+) -> StaffNoteResponse:
+    """Write to colleagues. Only staff may, and only staff can read it."""
+    note = case_notes.add_internal_note(session, caller, case_id, body=body.body)
+    return StaffNoteResponse.model_validate(note)

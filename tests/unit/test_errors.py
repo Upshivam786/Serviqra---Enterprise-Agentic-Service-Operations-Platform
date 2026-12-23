@@ -33,6 +33,7 @@ EXPECTED = {
     "InvalidContentError": (RuleViolationError, 422, "invalid_content"),
     "UnexpectedContentError": (RuleViolationError, 422, "unexpected_content"),
     "InvalidCaseTextError": (RuleViolationError, 422, "invalid_case_text"),
+    "InvalidNoteTextError": (RuleViolationError, 422, "invalid_note_text"),
     "OrderNotAvailableError": (RuleViolationError, 422, "order_not_available"),
 }
 BASES = {DomainError, NotFoundError, PermissionDeniedError, ConflictError, RuleViolationError}

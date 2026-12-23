@@ -373,26 +373,28 @@ As of 23 December 2026. *Complete* means that code and automated tests prove the
 |---|---|---|
 | FR-001 | Complete | `POST /api/v1/cases`. Only customers create cases, by approved decision. |
 | FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
-| FR-003 | Partial | The customer's chosen category is stored. The system does not classify, and intent is never set. |
-| FR-004 | Partial | Every case gets the default priority, medium. Nothing assesses or changes it. |
-| FR-005 | Partial | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. Every other change is refused. The system-only changes do not exist yet: entering and leaving waiting for approval, and resuming when the customer replies. |
+| FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The system does not classify, and intent is never set. |
+| FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The system does not assess it. |
+| FR-005 | Partial | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Entering and leaving waiting for approval, which only the system may do, waits for approvals to exist. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Administrators manage teams through the CLI. |
-| FR-007 | Partial | History is returned according to permissions. Customers read resolution summaries; only staff read the reasons for escalating and reopening. Notes cannot be added or read yet. |
+| FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
-| FR-030 | Partial | Case creation, assignment, claims and status changes are audited. The other business actions do not exist yet. |
+| FR-030 | Partial | Case creation, assignment, claims, status changes, category and priority changes, and notes are audited. The other business actions do not exist yet. |
 | FR-034 | Partial | The database requires a decision-maker and timestamp. There is no approval workflow. |
+| FR-040 | Partial | Replies between the customer and staff are kept with each case. Conversations with agents do not exist yet. |
 | FR-045 | Complete | Password login with expiring access tokens. |
 | FR-046 | Partial | Enforced on every current endpoint. Support agents cannot yet read the orders on their cases, and there is no user or role administration. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, case creation, assignment, claims and status changes, auditor reads and administrator case reads are audited. Administrator order reads are not. Approvals and other sensitive actions do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, auditor reads and administrator case reads are audited. Administrator order reads are not. Approvals and other sensitive actions do not exist yet. |
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
 
-### Decisions on the case lifecycle
+### Decisions on case changes
 
 Approved on 23 December 2026. The numbers continue the project's decision list, D1 to D15.
 
 - **D16, reopening:** a reopened case is in progress. It keeps its assignee only if they are active, are still a support agent and still belong to the case's team. Otherwise the case returns unassigned to its team's queue, or to triage if the team is inactive. The history (staff only) and the audit record show this. All other status changes keep the team and assignee.
 - **D17, case version for customers:** customers receive the case version and must send it to confirm closure, so they cannot close a case that has changed since they last saw it.
+- **D18, simultaneous notes:** replies and internal notes need no case version, as before (R2), but a simultaneous change no longer refuses them. They wait up to 5 seconds for the case, then are checked against what it has become: its visibility, the writer's permission and its status. A reply increases the case version, so changes based on an older view are refused. An internal note changes nothing a customer can see, including the version. A note to a case closed meanwhile is refused with `case_closed`. If the wait is too long, nothing is saved and the answer is `concurrent_update`, which can be retried. R2 still applies to every other change.
