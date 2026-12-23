@@ -1,0 +1,145 @@
+"""Case requests and responses, with separate shapes for customers and staff.
+
+Customers never receive priority, team or assignee (D5). Their history also
+leaves out `details`, which can hold those values, and the acting user, who is
+often the assignee. The two families share no base class, so a field added for
+staff cannot reach customers by inheritance.
+"""
+
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models import (
+    Case,
+    CaseCategory,
+    CaseEvent,
+    CaseEventType,
+    CasePriority,
+    CaseStatus,
+    CaseVisibility,
+)
+from app.models.case import MAX_SUBJECT_LENGTH, MAX_TEXT_LENGTH
+from app.services import case_policy
+from app.services.case_policy import CallerContext
+
+
+class CaseCreateRequest(BaseModel):
+    # Unknown fields are refused, including owner, status, priority, team and assignee.
+    model_config = ConfigDict(extra="forbid")
+
+    # The service also refuses blank text.
+    subject: str = Field(min_length=1, max_length=MAX_SUBJECT_LENGTH)
+    description: str = Field(min_length=1, max_length=MAX_TEXT_LENGTH)
+    category: CaseCategory = CaseCategory.GENERAL_INQUIRY
+    order_id: UUID | None = None
+
+
+class CustomerCaseEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    occurred_at: datetime
+    event_type: CaseEventType
+    from_status: CaseStatus | None
+    to_status: CaseStatus | None
+
+
+class CustomerCaseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    case_number: str
+    order_id: UUID | None
+    subject: str
+    description: str
+    category: CaseCategory
+    status: CaseStatus
+    created_at: datetime
+    updated_at: datetime
+    resolved_at: datetime | None
+    closed_at: datetime | None
+
+
+class CustomerCaseDetailResponse(BaseModel):
+    case: CustomerCaseResponse
+    events: list[CustomerCaseEventResponse]
+
+
+class CustomerCaseListResponse(BaseModel):
+    items: list[CustomerCaseResponse]
+    total: int
+
+
+class StaffCaseEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    occurred_at: datetime
+    event_type: CaseEventType
+    from_status: CaseStatus | None
+    to_status: CaseStatus | None
+    visibility: CaseVisibility
+    actor_user_id: UUID | None
+    details: dict[str, Any]
+
+
+class StaffCaseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    case_number: str
+    customer_id: UUID
+    order_id: UUID | None
+    created_by_user_id: UUID
+    team_id: UUID | None
+    assigned_to_user_id: UUID | None
+    subject: str
+    description: str
+    category: CaseCategory
+    priority: CasePriority
+    status: CaseStatus
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    resolved_at: datetime | None
+    closed_at: datetime | None
+
+
+class StaffCaseDetailResponse(BaseModel):
+    case: StaffCaseResponse
+    events: list[StaffCaseEventResponse]
+
+
+class StaffCaseListResponse(BaseModel):
+    items: list[StaffCaseResponse]
+    total: int
+
+
+def case_list_response(
+    caller: CallerContext, cases: Sequence[Case], total: int
+) -> CustomerCaseListResponse | StaffCaseListResponse:
+    if case_policy.sees_internal_fields(caller):
+        return StaffCaseListResponse(
+            items=[StaffCaseResponse.model_validate(case) for case in cases], total=total
+        )
+    return CustomerCaseListResponse(
+        items=[CustomerCaseResponse.model_validate(case) for case in cases], total=total
+    )
+
+
+def case_detail_response(
+    caller: CallerContext, case: Case, events: Sequence[CaseEvent]
+) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
+    if case_policy.sees_internal_fields(caller):
+        return StaffCaseDetailResponse(
+            case=StaffCaseResponse.model_validate(case),
+            events=[StaffCaseEventResponse.model_validate(event) for event in events],
+        )
+    return CustomerCaseDetailResponse(
+        case=CustomerCaseResponse.model_validate(case),
+        events=[CustomerCaseEventResponse.model_validate(event) for event in events],
+    )

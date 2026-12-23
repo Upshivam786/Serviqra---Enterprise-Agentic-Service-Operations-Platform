@@ -12,6 +12,8 @@ from app.db import get_session
 from app.models import RoleName, User
 from app.repositories import users as user_repository
 from app.security.tokens import InvalidTokenError, decode_access_token
+from app.services.caller import build_caller_context
+from app.services.case_policy import CallerContext
 
 _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/auth/login")
 
@@ -47,6 +49,13 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_caller(user: CurrentUser, session: SessionDep) -> CallerContext:
+    return build_caller_context(session, user)
+
+
+CurrentCaller = Annotated[CallerContext, Depends(get_caller)]
 
 
 def require_roles(*allowed: RoleName) -> Callable[[User], User]:

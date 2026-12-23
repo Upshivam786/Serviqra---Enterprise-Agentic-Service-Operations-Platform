@@ -214,6 +214,11 @@ def visible_visibilities(caller: CallerContext, case: CaseFacts) -> frozenset[Ca
     return frozenset({CaseVisibility.CUSTOMER})
 
 
+def sees_internal_fields(caller: CallerContext) -> bool:
+    """D5: only staff see a case's priority, team and assignee, in history as well."""
+    return bool(caller.staff_roles)
+
+
 def read_requires_audit(caller: CallerContext) -> bool:
     """Administrator and auditor reads are recorded (D10)."""
     return bool(caller.staff_roles & {RoleName.ADMINISTRATOR, RoleName.AUDITOR})

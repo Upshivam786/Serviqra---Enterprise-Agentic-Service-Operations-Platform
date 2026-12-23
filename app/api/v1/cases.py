@@ -1,0 +1,56 @@
+"""Case routes. Permissions are decided by the services through case_policy."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, status
+
+from app.schemas.case import (
+    CaseCreateRequest,
+    CustomerCaseDetailResponse,
+    CustomerCaseListResponse,
+    CustomerCaseResponse,
+    StaffCaseDetailResponse,
+    StaffCaseListResponse,
+    case_detail_response,
+    case_list_response,
+)
+from app.security.dependencies import CurrentCaller, SessionDep
+from app.services import cases as case_service
+
+router = APIRouter(prefix="/cases", tags=["cases"])
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_case(
+    body: CaseCreateRequest, caller: CurrentCaller, session: SessionDep
+) -> CustomerCaseResponse:
+    # Only customers create cases (D1), so the response is always the customer's.
+    case = case_service.create_case(
+        session,
+        caller,
+        subject=body.subject,
+        description=body.description,
+        category=body.category,
+        order_id=body.order_id,
+    )
+    return CustomerCaseResponse.model_validate(case)
+
+
+@router.get("")
+def list_cases(
+    caller: CurrentCaller,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> CustomerCaseListResponse | StaffCaseListResponse:
+    page = case_service.list_cases(session, caller, limit, offset)
+    return case_list_response(caller, page.cases, page.total)
+
+
+@router.get("/{case_id}")
+def get_case(
+    case_id: UUID, caller: CurrentCaller, session: SessionDep
+) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
+    detail = case_service.get_case(session, caller, case_id)
+    return case_detail_response(caller, detail.case, detail.events)

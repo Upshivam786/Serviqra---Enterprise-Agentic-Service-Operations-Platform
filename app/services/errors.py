@@ -2,7 +2,7 @@
 
 Messages are fixed text. Errors take no arguments, so they can never carry
 user input, free text, SQL or database messages. The API layer maps them to
-responses (registered with the case routes, not yet).
+responses in app/main.py.
 
 Phase 1 errors (OrderNotFoundError and others) are deliberately left as they are.
 """

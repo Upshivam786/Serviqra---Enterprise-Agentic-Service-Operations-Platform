@@ -319,6 +319,13 @@ def test_list_scope_per_caller():
         assert policy.case_scope(context(role, RoleName.SUPPORT_AGENT)).every_case
 
 
+def test_only_staff_see_internal_fields():  # D5
+    assert not policy.sees_internal_fields(customer())
+    assert not policy.sees_internal_fields(context())
+    for role in policy.STAFF_ROLES:
+        assert policy.sees_internal_fields(context(role))
+
+
 def test_reads_are_audited_for_administrators_and_auditors_only():  # D10
     assert policy.read_requires_audit(context(RoleName.ADMINISTRATOR))
     assert policy.read_requires_audit(context(RoleName.AUDITOR))

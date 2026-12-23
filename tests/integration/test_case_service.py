@@ -1,7 +1,5 @@
 """Creating, listing and viewing cases through the service layer."""
 
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -17,9 +15,6 @@ from app.models import (
     CasePriority,
     CaseStatus,
     CaseVisibility,
-    RoleName,
-    SupportTeam,
-    SupportTeamMember,
 )
 from app.services import audit, case_policy
 from app.services.caller import build_caller_context
@@ -33,7 +28,6 @@ from app.services.errors import (
 )
 
 TEXT = {"subject": "Parcel has not arrived", "description": "Ordered two weeks ago."}
-NOW = datetime.now(UTC)
 
 
 def committed(session, model):
@@ -42,69 +36,7 @@ def committed(session, model):
     return session.scalars(select(model)).all()
 
 
-@pytest.fixture
-def world(session, shop, make_user):
-    """Callers of every kind, and one case for each way of relating to them."""
-    active, inactive, other = (
-        SupportTeam(name="Deliveries"),
-        SupportTeam(name="Legacy", is_active=False),
-        SupportTeam(name="Billing"),
-    )
-    session.add_all([active, inactive, other])
-    session.flush()
-
-    def staff(name, *roles, teams=()):
-        user = make_user(*roles, email=f"{name}@example.com")
-        session.add_all(SupportTeamMember(team_id=team.id, user_id=user.id) for team in teams)
-        session.flush()
-        return user
-
-    agent = staff("agent", RoleName.SUPPORT_AGENT, teams=[active, inactive])
-    teammate = staff("teammate", RoleName.SUPPORT_AGENT, teams=[active])
-    users = {
-        "customer_a": shop.a.user,
-        "customer_b": shop.b.user,
-        "unlinked_customer": make_user(RoleName.CUSTOMER, email="unlinked@example.com"),
-        "agent": agent,
-        "teammate": teammate,
-        "teamless_agent": staff("teamless", RoleName.SUPPORT_AGENT),
-        "manager": staff("manager", RoleName.MANAGER),
-        "administrator": staff("admin", RoleName.ADMINISTRATOR),
-        "auditor": staff("auditor", RoleName.AUDITOR),
-        "agent_manager": staff("lead", RoleName.SUPPORT_AGENT, RoleName.MANAGER),
-        "roleless": staff("nobody"),
-    }
-    # Name: (owner, team, assignee). Created in this order, one minute apart.
-    layout = {
-        "a_triage": (shop.a, None, None),
-        "b_triage": (shop.b, None, None),
-        "a_queue": (shop.a, active, None),
-        "b_inactive_queue": (shop.b, inactive, None),
-        "b_other_queue": (shop.b, other, None),
-        "a_agent": (shop.a, active, agent),
-        "b_teammate": (shop.b, active, teammate),
-        "b_agent_in_other_team": (shop.b, other, agent),
-    }
-    cases = {
-        name: Case(
-            customer_id=owner.customer.id,
-            created_by_user_id=owner.user.id,
-            team_id=team and team.id,
-            assigned_to_user_id=assignee and assignee.id,
-            category=CaseCategory.ORDERS_DELIVERY,
-            created_at=NOW + timedelta(minutes=n),
-            **TEXT,
-        )
-        for n, (name, (owner, team, assignee)) in enumerate(layout.items())
-    }
-    session.add_all(cases.values())
-    session.commit()
-    return SimpleNamespace(
-        cases=cases,
-        callers={name: build_caller_context(session, user) for name, user in users.items()},
-    )
-
-
+# The cases of the `world` fixture, and which of them each caller may see.
 EVERY_CASE = {
     "a_triage",
     "b_triage",
