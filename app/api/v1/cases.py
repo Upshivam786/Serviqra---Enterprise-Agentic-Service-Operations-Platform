@@ -16,13 +16,27 @@ from app.schemas.case import (
     case_detail_response,
     case_list_response,
 )
+from app.schemas.error import error_responses
 from app.security.dependencies import CurrentCaller, SessionDep
 from app.services import cases as case_service
+from app.services.errors import (
+    CaseNotFoundError,
+    CasePermissionError,
+    InvalidCaseTextError,
+    OrderNotAvailableError,
+    RoleConflictError,
+)
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(
+        CasePermissionError, RoleConflictError, InvalidCaseTextError, OrderNotAvailableError
+    ),
+)
 def create_case(
     body: CaseCreateRequest, caller: CurrentCaller, session: SessionDep
 ) -> CustomerCaseResponse:
@@ -38,7 +52,7 @@ def create_case(
     return CustomerCaseResponse.model_validate(case)
 
 
-@router.get("")
+@router.get("", responses=error_responses(RoleConflictError))
 def list_cases(
     caller: CurrentCaller,
     session: SessionDep,
@@ -49,7 +63,7 @@ def list_cases(
     return case_list_response(caller, page.cases, page.total)
 
 
-@router.get("/{case_id}")
+@router.get("/{case_id}", responses=error_responses(RoleConflictError, CaseNotFoundError))
 def get_case(
     case_id: UUID, caller: CurrentCaller, session: SessionDep
 ) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
