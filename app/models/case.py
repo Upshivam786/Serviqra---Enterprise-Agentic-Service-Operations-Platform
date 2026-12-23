@@ -32,6 +32,7 @@ from app.models.order import Order
 from app.models.support_team import SupportTeam
 from app.models.user import User
 
+MAX_SUBJECT_LENGTH = 200
 MAX_TEXT_LENGTH = 5000
 MAX_REASON_LENGTH = 1000
 
@@ -182,7 +183,7 @@ class Case(TimestampMixin, Base):
     assigned_to_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT")
     )
-    subject: Mapped[str] = mapped_column(String(200))
+    subject: Mapped[str] = mapped_column(String(MAX_SUBJECT_LENGTH))
     description: Mapped[str] = mapped_column(Text)
     category: Mapped[CaseCategory] = mapped_column(checked_enum(CaseCategory, "category"))
     # Reserved for agent classification (FR-003); always NULL in Phase 2.

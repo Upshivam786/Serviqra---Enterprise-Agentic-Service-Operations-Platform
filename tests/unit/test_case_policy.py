@@ -305,6 +305,20 @@ def test_managers_administrators_and_auditors_see_every_case():
         assert policy.can_view(context(role), facts(team=None, assignee=None))
 
 
+def test_list_scope_per_caller():
+    agent = context(RoleName.SUPPORT_AGENT, teams=[TEAM, OTHER_TEAM], active=[TEAM])
+    assert policy.case_scope(agent) == policy.CaseScope(
+        assignee_id=agent.user_id, queue_team_ids=frozenset({TEAM, OTHER_TEAM})
+    )
+    assert policy.case_scope(customer()) == policy.CaseScope(customer_id=CUSTOMER_ID)
+    # Neither a customer without a record nor a user without roles is given anything.
+    assert policy.case_scope(context(is_customer=True)) == policy.CaseScope()
+    assert policy.case_scope(context()) == policy.CaseScope()
+    for role in (RoleName.MANAGER, RoleName.ADMINISTRATOR, RoleName.AUDITOR):
+        assert policy.case_scope(context(role)).every_case
+        assert policy.case_scope(context(role, RoleName.SUPPORT_AGENT)).every_case
+
+
 def test_reads_are_audited_for_administrators_and_auditors_only():  # D10
     assert policy.read_requires_audit(context(RoleName.ADMINISTRATOR))
     assert policy.read_requires_audit(context(RoleName.AUDITOR))

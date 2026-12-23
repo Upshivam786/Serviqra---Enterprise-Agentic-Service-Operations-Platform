@@ -30,6 +30,8 @@ EXPECTED = {
     "AssigneeNotEligibleError": (RuleViolationError, 422, "assignee_not_eligible"),
     "InactiveTeamError": (RuleViolationError, 422, "inactive_team"),
     "MissingContentError": (RuleViolationError, 422, "missing_content"),
+    "InvalidCaseTextError": (RuleViolationError, 422, "invalid_case_text"),
+    "OrderNotAvailableError": (RuleViolationError, 422, "order_not_available"),
 }
 BASES = {DomainError, NotFoundError, PermissionDeniedError, ConflictError, RuleViolationError}
 

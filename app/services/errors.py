@@ -133,3 +133,15 @@ class InactiveTeamError(RuleViolationError):
 class MissingContentError(RuleViolationError):
     code = "missing_content"
     message = "A reason or resolution summary is required."
+
+
+class InvalidCaseTextError(RuleViolationError):
+    code = "invalid_case_text"
+    message = "The subject or description is blank, too long or contains invalid characters."
+
+
+class OrderNotAvailableError(RuleViolationError):
+    """The order does not exist, or belongs to another customer; never says which."""
+
+    code = "order_not_available"
+    message = "The order was not found."

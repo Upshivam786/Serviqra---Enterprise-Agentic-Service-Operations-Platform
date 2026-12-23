@@ -182,6 +182,28 @@ def can_view(caller: CallerContext, case: CaseFacts) -> bool:
     return bool(actors_for(caller, case))
 
 
+@dataclass(frozen=True)
+class CaseScope:
+    """Which cases a caller may list, as plain data a query can filter by.
+
+    A case is in scope if any one criterion matches; with none set, no case is.
+    """
+
+    every_case: bool = False
+    customer_id: UUID | None = None
+    assignee_id: UUID | None = None
+    queue_team_ids: frozenset[UUID] = frozenset()  # unassigned cases of these teams
+
+
+def case_scope(caller: CallerContext) -> CaseScope:
+    """can_view for lists: must admit exactly the cases can_view admits (tested)."""
+    if caller.staff_roles & {RoleName.MANAGER, RoleName.ADMINISTRATOR, RoleName.AUDITOR}:
+        return CaseScope(every_case=True)
+    if RoleName.SUPPORT_AGENT in caller.staff_roles:
+        return CaseScope(assignee_id=caller.user_id, queue_team_ids=caller.team_ids)
+    return CaseScope(customer_id=caller.customer_id)
+
+
 def visible_visibilities(caller: CallerContext, case: CaseFacts) -> frozenset[CaseVisibility]:
     """Which notes and history entries the caller may read on a visible case."""
     actors = actors_for(caller, case)
