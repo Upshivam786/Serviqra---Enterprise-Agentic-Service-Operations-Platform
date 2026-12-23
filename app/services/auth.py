@@ -2,7 +2,7 @@ import logging
 
 from sqlalchemy.orm import Session
 
-from app.models import User
+from app.models import RoleName, User
 from app.repositories import users as user_repository
 from app.security.passwords import dummy_hash, hash_password, needs_rehash, verify_password
 from app.services import audit
@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 class InvalidCredentialsError(Exception):
     """Login failed. Deliberately does not say why."""
+
+
+class NotAnAdministratorError(Exception):
+    """The login is valid, but not an administrator's."""
 
 
 def authenticate(session: Session, email: str, password: str) -> User:
@@ -44,4 +48,12 @@ def authenticate(session: Session, email: str, password: str) -> User:
         actor_user_id=user.id,
     )
     session.commit()
+    return user
+
+
+def authenticate_administrator(session: Session, email: str, password: str) -> User:
+    """CLI changes need a password-verified, active administrator (U4)."""
+    user = authenticate(session, email, password)
+    if RoleName.ADMINISTRATOR not in user.role_names:
+        raise NotAnAdministratorError
     return user

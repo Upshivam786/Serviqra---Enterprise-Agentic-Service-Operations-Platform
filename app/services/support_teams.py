@@ -6,7 +6,6 @@ from app.models import RoleName, SupportTeam, SupportTeamMember, User
 from app.repositories import support_teams as team_repository
 from app.repositories import users as user_repository
 from app.services import audit
-from app.services.auth import authenticate
 from app.services.case_policy import has_role_conflict
 
 MAX_NAME_LENGTH = 100
@@ -15,14 +14,6 @@ MAX_DESCRIPTION_LENGTH = 255
 
 class TeamAdministrationError(Exception):
     """The team or its members cannot be changed as requested."""
-
-
-def authenticate_administrator(session: Session, email: str, password: str) -> User:
-    """Changes need a password-verified, active administrator (U4)."""
-    user = authenticate(session, email, password)
-    if RoleName.ADMINISTRATOR not in user.role_names:
-        raise TeamAdministrationError("Only an administrator can change support teams")
-    return user
 
 
 def _get_team(session: Session, name: str) -> SupportTeam:

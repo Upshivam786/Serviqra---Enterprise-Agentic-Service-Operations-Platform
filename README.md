@@ -20,16 +20,17 @@ curl http://localhost:8000/health
 
 This starts PostgreSQL, applies migrations, then starts the API. Outside production, API docs are at <http://localhost:8000/docs>.
 
-No accounts exist by default. Load the synthetic data and create users yourself:
+No accounts exist by default. Load the synthetic data, then create the first administrator with `--bootstrap`, which works only while no administrator exists. Every later account needs an administrator's password:
 
 ```bash
 docker compose exec api python -m app.cli seed
-docker compose exec api python -m app.cli create-user --email manager@example.com --name "Test Manager" --role manager
+docker compose exec api python -m app.cli create-user --email admin@example.com --name "Test Administrator" --role administrator --bootstrap
+docker compose exec api python -m app.cli create-user --email manager@example.com --name "Test Manager" --role manager --admin-email admin@example.com
 # Customer logins are linked to a customer ID from data/customers.json:
-docker compose exec api python -m app.cli create-user --email login1@example.com --name "Customer 1" --role customer --customer-id <uuid>
+docker compose exec api python -m app.cli create-user --email login1@example.com --name "Customer 1" --role customer --customer-id <uuid> --admin-email admin@example.com
 ```
 
-Cases are assigned to support teams. Changing a team asks for an administrator's password, so create an administrator first:
+Cases are assigned to support teams. Changing a team also needs an administrator's password. Members must be support agents (`create-user --role support_agent`):
 
 ```bash
 docker compose exec api python -m app.cli create-team --name Deliveries --admin-email admin@example.com

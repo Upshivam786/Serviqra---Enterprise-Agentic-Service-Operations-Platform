@@ -1,8 +1,9 @@
 """Operator commands, run as `python -m app.cli <command>`.
 
-`seed` and `create-user` set up data and accounts. `create-team`, `list-teams`,
-`add-team-member` and `remove-team-member` manage support teams; those that
-change something ask for an administrator's password.
+`seed` loads synthetic data. `create-user` manages accounts; `create-team`,
+`list-teams`, `add-team-member` and `remove-team-member` manage support teams.
+Commands that change accounts or teams ask for an administrator's password.
+The one exception is `create-user --bootstrap`, for the first administrator.
 """
 
 import argparse
@@ -15,24 +16,37 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Environment, get_settings
 from app.db import build_engine, build_session_factory
-from app.models import RoleName
+from app.models import RoleName, User
 from app.repositories import support_teams as team_repository
 from app.services import support_teams
-from app.services.auth import InvalidCredentialsError
+from app.services.auth import (
+    InvalidCredentialsError,
+    NotAnAdministratorError,
+    authenticate_administrator,
+)
 from app.services.seed import seed
 from app.services.support_teams import TeamAdministrationError
-from app.services.users import UserProvisioningError, create_user
+from app.services.users import UserProvisioningError, create_first_administrator, create_user
+
+ADMIN_EMAIL_HELP = "your administrator login; asks for its password"
 
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed", help="load synthetic customers and orders")
-    create = commands.add_parser("create-user", help="create a user; prompts for the password")
+    create = commands.add_parser("create-user", help="create a user; asks for the password")
     create.add_argument("--email", required=True)
     create.add_argument("--name", required=True)
     create.add_argument("--role", required=True, choices=[role.value for role in RoleName])
     create.add_argument("--customer-id", type=UUID, help="required for the customer role")
+    authority = create.add_mutually_exclusive_group(required=True)
+    authority.add_argument("--admin-email", help=ADMIN_EMAIL_HELP)
+    authority.add_argument(
+        "--bootstrap",
+        action="store_true",
+        help="create the first administrator; refused once one exists",
+    )
     commands.add_parser("list-teams", help="list support teams and their members")
     create_team = commands.add_parser("create-team", help="create a support team")
     create_team.add_argument("--name", required=True)
@@ -43,11 +57,7 @@ def _parse_args() -> argparse.Namespace:
         command.add_argument("--team", required=True, help="team name")
         command.add_argument("--email", required=True, help="the member's email")
     for command in (create_team, add_member, remove_member):
-        command.add_argument(
-            "--admin-email",
-            required=True,
-            help="your administrator login; asks for its password",
-        )
+        command.add_argument("--admin-email", required=True, help=ADMIN_EMAIL_HELP)
     return parser.parse_args()
 
 
@@ -64,12 +74,19 @@ def _list_teams(session: Session) -> None:
         print("No support teams")
 
 
-def _change_team(session: Session, args: argparse.Namespace) -> None:
+def _authenticate_administrator(session: Session, email: str) -> User:
     password = getpass.getpass("Administrator password: ")
     try:
-        administrator = support_teams.authenticate_administrator(
-            session, args.admin_email, password
-        )
+        return authenticate_administrator(session, email, password)
+    except InvalidCredentialsError:
+        sys.exit("Incorrect administrator email or password")
+    except NotAnAdministratorError:
+        sys.exit("Only an administrator can do this")
+
+
+def _change_team(session: Session, args: argparse.Namespace) -> None:
+    administrator = _authenticate_administrator(session, args.admin_email)
+    try:
         if args.command == "create-team":
             team = support_teams.create_team(
                 session, administrator, name=args.name, description=args.description
@@ -85,10 +102,42 @@ def _change_team(session: Session, args: argparse.Namespace) -> None:
                 session, administrator, team_name=args.team, email=args.email
             )
             print(f"Removed user {user.id}")
-    except InvalidCredentialsError:
-        sys.exit("Incorrect administrator email or password")
     except TeamAdministrationError as exc:
         sys.exit(str(exc))
+
+
+def _create_user(session: Session, args: argparse.Namespace) -> None:
+    role = RoleName(args.role)
+    if args.bootstrap and (role is not RoleName.ADMINISTRATOR or args.customer_id):
+        sys.exit("--bootstrap can only create an administrator")
+    try:
+        email = TypeAdapter(EmailStr).validate_python(args.email)
+    except ValidationError:
+        sys.exit("Invalid email address")
+    administrator = (
+        None if args.bootstrap else _authenticate_administrator(session, args.admin_email)
+    )
+    password = getpass.getpass("New user's password: ")
+    if password != getpass.getpass("Repeat new user's password: "):
+        sys.exit("Passwords do not match")
+    try:
+        if administrator is None:
+            user = create_first_administrator(
+                session, email=email, full_name=args.name, password=password
+            )
+        else:
+            user = create_user(
+                session,
+                administrator,
+                email=email,
+                full_name=args.name,
+                password=password,
+                role=role,
+                customer_id=args.customer_id,
+            )
+    except UserProvisioningError as exc:
+        sys.exit(str(exc))
+    print(f"Created user {user.id}")
 
 
 def main() -> None:
@@ -104,36 +153,13 @@ def main() -> None:
         print(f"Added {customers} customers and {orders} orders")
         return
 
-    if args.command == "list-teams":
-        with session_factory() as session:
-            _list_teams(session)
-        return
-
-    if args.command in ("create-team", "add-team-member", "remove-team-member"):
-        with session_factory() as session:
-            _change_team(session, args)
-        return
-
-    try:
-        email = TypeAdapter(EmailStr).validate_python(args.email)
-    except ValidationError:
-        sys.exit("Invalid email address")
-    password = getpass.getpass("Password: ")
-    if password != getpass.getpass("Repeat password: "):
-        sys.exit("Passwords do not match")
     with session_factory() as session:
-        try:
-            user = create_user(
-                session,
-                email=email,
-                full_name=args.name,
-                password=password,
-                role=RoleName(args.role),
-                customer_id=args.customer_id,
-            )
-        except UserProvisioningError as exc:
-            sys.exit(str(exc))
-    print(f"Created user {user.id}")
+        if args.command == "list-teams":
+            _list_teams(session)
+        elif args.command == "create-user":
+            _create_user(session, args)
+        else:
+            _change_team(session, args)
 
 
 if __name__ == "__main__":
