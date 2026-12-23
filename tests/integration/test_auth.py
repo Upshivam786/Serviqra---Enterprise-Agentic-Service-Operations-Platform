@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import select
 
 from app.models import AuditEvent, RoleName
-from app.repositories.users import get_role
 from app.security.tokens import create_access_token
 from tests.integration.conftest import PASSWORD
 
@@ -110,6 +109,6 @@ def test_role_changes_apply_to_existing_tokens(client, make_user, auth, session)
     user = make_user(RoleName.MANAGER)
     headers = auth(user)
     assert client.get("/api/v1/orders", headers=headers).status_code == 200
-    user.roles = [get_role(session, RoleName.SUPPORT_AGENT)]
+    user.roles = []
     session.commit()
     assert client.get("/api/v1/orders", headers=headers).status_code == 403

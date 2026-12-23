@@ -5,7 +5,7 @@
 **Document Version:** 0.1  
 **Status:** Initial Design Draft  
 **Date:** 20 December 2026  
-**Implementation Status:** Phase 2 (case management) in progress; see section 11
+**Implementation Status:** Phase 2 (case management) built; see section 11
 
 ---
 
@@ -376,7 +376,7 @@ As of 23 December 2026. *Complete* means that code and automated tests prove the
 | FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The system does not classify, and intent is never set. |
 | FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The system does not assess it. |
 | FR-005 | Partial | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Entering and leaving waiting for approval, which only the system may do, waits for approvals to exist. |
-| FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Administrators manage teams through the CLI. |
+| FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
@@ -384,11 +384,11 @@ As of 23 December 2026. *Complete* means that code and automated tests prove the
 | FR-034 | Partial | The database requires a decision-maker and timestamp. There is no approval workflow. |
 | FR-040 | Partial | Replies between the customer and staff are kept with each case. Conversations with agents do not exist yet. |
 | FR-045 | Complete | Password login with expiring access tokens. |
-| FR-046 | Partial | Enforced on every current endpoint. Support agents cannot yet read the orders on their cases, and there is no user or role administration. |
+| FR-046 | Partial | True of every current endpoint, including orders: support agents read only those on cases assigned to them that are not closed. Later phases add more. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, every change to a case, auditor reads and administrator case reads are audited. Administrator order reads are not. Approvals and other sensitive actions do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited. Approvals and other sensitive actions do not exist yet. |
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
 
 ### Decisions on case changes

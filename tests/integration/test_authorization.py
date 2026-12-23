@@ -14,7 +14,7 @@ ORDERS = "/api/v1/orders"
     ("role", "expected"),
     [
         (RoleName.CUSTOMER, 200),
-        (RoleName.SUPPORT_AGENT, 403),
+        (RoleName.SUPPORT_AGENT, 200),  # D12
         (RoleName.MANAGER, 200),
         (RoleName.ADMINISTRATOR, 200),
         (RoleName.AUDITOR, 200),
@@ -66,12 +66,13 @@ def test_customer_login_without_a_customer_record_sees_nothing(client, shop, mak
     assert client.get(f"{ORDERS}/{shop.a.order.id}", headers=headers).status_code == 404
 
 
-def test_support_agent_is_forbidden_from_every_order_route(client, shop, make_user, auth):
+def test_a_support_agent_without_cases_sees_no_order(client, shop, make_user, auth):  # D12
     headers = auth(make_user(RoleName.SUPPORT_AGENT))
-    for path in (ORDERS, f"{ORDERS}/{shop.a.order.id}", f"{ORDERS}/{uuid4()}"):
-        response = client.get(path, headers=headers)
-        assert response.status_code == 403
-        assert response.json() == {"detail": "Insufficient permissions"}
+    assert client.get(ORDERS, headers=headers).json() == []
+    hidden = client.get(f"{ORDERS}/{shop.a.order.id}", headers=headers)
+    missing = client.get(f"{ORDERS}/{uuid4()}", headers=headers)
+    assert hidden.status_code == missing.status_code == 404
+    assert hidden.content == missing.content
 
 
 @pytest.mark.parametrize("role", [RoleName.MANAGER, RoleName.ADMINISTRATOR, RoleName.AUDITOR])
@@ -89,8 +90,12 @@ def committed_audit_events(session):
     return session.scalars(select(AuditEvent)).all()
 
 
-def test_auditor_list_is_audited(client, shop, make_user, auth, session):
-    auditor = make_user(RoleName.AUDITOR)
+AUDITED = pytest.mark.parametrize("role", [RoleName.AUDITOR, RoleName.ADMINISTRATOR])  # C2
+
+
+@AUDITED
+def test_list_is_audited(client, shop, make_user, auth, session, role):
+    auditor = make_user(role)
     response = client.get(ORDERS, params={"limit": 1, "offset": 1}, headers=auth(auditor))
     (event,) = committed_audit_events(session)
     assert (event.action, event.entity_type, event.entity_id) == ("order.listed", "order", None)
@@ -99,29 +104,35 @@ def test_auditor_list_is_audited(client, shop, make_user, auth, session):
     assert [o["id"] for o in response.json()] == event.details["order_ids"]
 
 
-def test_auditor_single_reads_are_audited_even_when_missing(client, shop, make_user, auth, session):
-    auditor = make_user(RoleName.AUDITOR)
+@AUDITED
+def test_single_reads_are_audited_even_when_missing(client, shop, make_user, auth, session, role):
+    auditor = make_user(role)
     missing_id = uuid4()
     assert client.get(f"{ORDERS}/{shop.a.order.id}", headers=auth(auditor)).status_code == 200
     assert client.get(f"{ORDERS}/{missing_id}", headers=auth(auditor)).status_code == 404
     events = committed_audit_events(session)
+    assert len(events) == 2
     assert {(e.action, e.actor_user_id, e.entity_id, e.details["found"]) for e in events} == {
         ("order.viewed", auditor.id, shop.a.order.id, True),
         ("order.viewed", auditor.id, missing_id, False),
     }
 
 
-def test_auditor_with_another_role_is_still_audited(client, shop, make_user, auth, session):
-    user = make_user(RoleName.AUDITOR, RoleName.MANAGER)
+@AUDITED
+def test_an_audited_role_with_another_role_is_still_audited(
+    client, shop, make_user, auth, session, role
+):
+    user = make_user(role, RoleName.MANAGER)
     assert client.get(ORDERS, headers=auth(user)).status_code == 200
     assert len(committed_audit_events(session)) == 1
 
 
+@AUDITED
 @pytest.mark.parametrize("single", [False, True], ids=["list", "single"])
-def test_auditor_gets_no_data_when_the_audit_write_fails(
-    client, shop, make_user, auth, session, single
+def test_no_data_is_returned_when_the_audit_write_fails(
+    client, shop, make_user, auth, session, single, role
 ):
-    headers = auth(make_user(RoleName.AUDITOR))
+    headers = auth(make_user(role))
     path = f"{ORDERS}/{shop.a.order.id}" if single else ORDERS
     # A real database failure. The test transaction rolls the rename back.
     session.execute(text("ALTER TABLE audit_events RENAME TO audit_events_unavailable"))
@@ -131,7 +142,7 @@ def test_auditor_gets_no_data_when_the_audit_write_fails(
     assert response.text == "Internal Server Error"
 
 
-@pytest.mark.parametrize("role", [RoleName.CUSTOMER, RoleName.MANAGER, RoleName.ADMINISTRATOR])
+@pytest.mark.parametrize("role", [RoleName.CUSTOMER, RoleName.MANAGER])
 def test_other_roles_do_not_create_read_events(client, shop, make_user, auth, session, role):
     assert client.get(ORDERS, headers=auth(make_user(role))).status_code == 200
     assert committed_audit_events(session) == []

@@ -152,6 +152,9 @@ OPERATION_ACTORS: Mapping[Operation, frozenset[Actor]] = {
 }
 
 CLAIMABLE_STATUSES = frozenset({S.OPEN, S.IN_PROGRESS, S.WAITING_FOR_CUSTOMER})  # R4
+# D11: an assigned case opens its order to the agent until it is closed.
+ORDER_ACCESS_STATUSES = frozenset(S) - {S.CLOSED}
+READ_ALL_ROLES = frozenset({RoleName.MANAGER, RoleName.ADMINISTRATOR, RoleName.AUDITOR})
 NOTE_AUTHORS = frozenset({Actor.OWNER, A, M})  # C3
 
 
@@ -197,7 +200,7 @@ class CaseScope:
 
 def case_scope(caller: CallerContext) -> CaseScope:
     """can_view for lists: must admit exactly the cases can_view admits (tested)."""
-    if caller.staff_roles & {RoleName.MANAGER, RoleName.ADMINISTRATOR, RoleName.AUDITOR}:
+    if caller.staff_roles & READ_ALL_ROLES:
         return CaseScope(every_case=True)
     if RoleName.SUPPORT_AGENT in caller.staff_roles:
         return CaseScope(assignee_id=caller.user_id, queue_team_ids=caller.team_ids)
@@ -231,7 +234,42 @@ def is_privileged(operation: Operation) -> bool:
 
 def grants_order_access(caller: CallerContext, case: CaseFacts) -> bool:
     """D11: a support agent reads an order through an assigned case that is not closed."""
-    return Actor.ASSIGNEE in actors_for(caller, case) and case.status is not S.CLOSED
+    return Actor.ASSIGNEE in actors_for(caller, case) and case.status in ORDER_ACCESS_STATUSES
+
+
+@dataclass(frozen=True)
+class OrderScope:
+    """Which orders a caller may read. At most one criterion is set; with none, no order."""
+
+    every_order: bool = False
+    customer_id: UUID | None = None
+    assignee_id: UUID | None = None  # through cases, as grants_order_access allows (tested)
+
+
+def order_scope(caller: CallerContext) -> OrderScope:
+    if caller.staff_roles & READ_ALL_ROLES:
+        return OrderScope(every_order=True)
+    if RoleName.SUPPORT_AGENT in caller.staff_roles:
+        return OrderScope(assignee_id=caller.user_id)
+    return OrderScope(customer_id=caller.customer_id)
+
+
+def order_read_requires_audit(caller: CallerContext) -> bool:
+    """Administrators and auditors (C2, D10), and agents reading through a case (D11)."""
+    return read_requires_audit(caller) or order_scope(caller).assignee_id is not None
+
+
+# --- The team directory ---------------------------------------------------------
+
+
+def deny_team_directory(caller: CallerContext) -> DomainError | None:
+    """Staff look up teams and agents to assign cases; customers never do (D5)."""
+    return None if caller.staff_roles else CasePermissionError()
+
+
+def directory_team_ids(caller: CallerContext) -> frozenset[UUID] | None:
+    """The active teams a caller may look up: an agent's own, or None for every one."""
+    return None if caller.staff_roles & READ_ALL_ROLES else caller.active_team_ids
 
 
 # --- Decisions ------------------------------------------------------------------
