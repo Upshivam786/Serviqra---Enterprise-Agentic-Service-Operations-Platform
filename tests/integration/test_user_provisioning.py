@@ -49,4 +49,9 @@ def test_invalid_requests_create_nothing(session, make_user, change, message):
 def test_no_api_route_can_create_users_or_grant_roles(client):
     paths = client.get("/openapi.json").json()["paths"]
     writes = {(m, p) for p, ops in paths.items() for m in ops if m != "get"}
-    assert writes == {("post", "/api/v1/auth/login"), ("post", "/api/v1/cases")}
+    assert writes == {
+        ("post", "/api/v1/auth/login"),
+        ("post", "/api/v1/cases"),
+        ("put", "/api/v1/cases/{case_id}/assignment"),
+        ("post", "/api/v1/cases/{case_id}/claim"),
+    }

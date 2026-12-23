@@ -405,6 +405,11 @@ def test_eligibility(change, expected):
     assert kind_of(policy.deny_eligibility(facts_)) is expected
 
 
+def test_only_active_teams_take_cases():
+    assert policy.deny_team(True) is None
+    assert kind_of(policy.deny_team(False)) is InactiveTeamError
+
+
 @pytest.mark.parametrize(
     ("status", "expected"),
     [

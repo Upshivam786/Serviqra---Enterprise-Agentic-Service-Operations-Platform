@@ -38,6 +38,16 @@ class CaseCreateRequest(BaseModel):
     order_id: UUID | None = None
 
 
+class CaseAssignmentRequest(BaseModel):
+    """The complete assignment. Both IDs are required, so none is cleared by omission."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    team_id: UUID | None = Field(description="null returns the case to triage")
+    assigned_to_user_id: UUID | None = Field(description="null leaves the case unassigned")
+    version: int = Field(ge=1, description="The case version this change is based on")
+
+
 class CustomerCaseEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -344,5 +344,23 @@ def test_openapi_documents_the_error_codes(client):
         "403": {"role_conflict"},
         "404": {"case_not_found"},
     }
+    assert documented_codes(client, "put", f"{CASES}/{{case_id}}/assignment") == {
+        "403": {"forbidden", "role_conflict"},
+        "404": {"case_not_found", "team_not_found"},
+        "409": {"case_closed", "stale_version", "concurrent_update"},
+        "422": {"inactive_team", "assignee_not_eligible"},
+    }
+    assert documented_codes(client, "post", f"{CASES}/{{case_id}}/claim") == {
+        "403": {"forbidden", "role_conflict"},
+        "404": {"case_not_found"},
+        "409": {
+            "case_closed",
+            "already_assigned",
+            "not_claimable",
+            "stale_version",
+            "concurrent_update",
+        },
+        "422": {"inactive_team", "assignee_not_eligible"},
+    }
     models = client.get("/openapi.json").json()["components"]["schemas"]
     assert set(models["DomainErrorResponse"]["required"]) == {"detail", "code"}

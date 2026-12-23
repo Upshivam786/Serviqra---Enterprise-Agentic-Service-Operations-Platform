@@ -7,24 +7,35 @@ from fastapi import APIRouter, Query, status
 
 from app.api.v1.pagination import PageOffset
 from app.schemas.case import (
+    CaseAssignmentRequest,
     CaseCreateRequest,
     CustomerCaseDetailResponse,
     CustomerCaseListResponse,
     CustomerCaseResponse,
     StaffCaseDetailResponse,
     StaffCaseListResponse,
+    StaffCaseResponse,
     case_detail_response,
     case_list_response,
 )
 from app.schemas.error import error_responses
 from app.security.dependencies import CurrentCaller, SessionDep
+from app.services import case_assignment
 from app.services import cases as case_service
 from app.services.errors import (
+    AlreadyAssignedError,
+    AssigneeNotEligibleError,
+    CaseClosedError,
     CaseNotFoundError,
     CasePermissionError,
+    ConcurrentUpdateError,
+    InactiveTeamError,
     InvalidCaseTextError,
+    NotClaimableError,
     OrderNotAvailableError,
     RoleConflictError,
+    StaleCaseError,
+    TeamNotFoundError,
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
@@ -69,3 +80,52 @@ def get_case(
 ) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
     detail = case_service.get_case(session, caller, case_id)
     return case_detail_response(caller, detail.case, detail.events)
+
+
+@router.put(
+    "/{case_id}/assignment",
+    responses=error_responses(
+        CasePermissionError,
+        RoleConflictError,
+        CaseNotFoundError,
+        TeamNotFoundError,
+        CaseClosedError,
+        StaleCaseError,
+        ConcurrentUpdateError,
+        InactiveTeamError,
+        AssigneeNotEligibleError,
+    ),
+)
+def assign_case(
+    case_id: UUID, body: CaseAssignmentRequest, caller: CurrentCaller, session: SessionDep
+) -> StaffCaseResponse:
+    """Assign, reassign or unassign a case. Only managers may, so the response is for staff."""
+    case = case_assignment.assign_case(
+        session,
+        caller,
+        case_id,
+        version=body.version,
+        team_id=body.team_id,
+        assignee_id=body.assigned_to_user_id,
+    )
+    return StaffCaseResponse.model_validate(case)
+
+
+@router.post(
+    "/{case_id}/claim",
+    responses=error_responses(
+        CasePermissionError,
+        RoleConflictError,
+        CaseNotFoundError,
+        CaseClosedError,
+        AlreadyAssignedError,
+        NotClaimableError,
+        StaleCaseError,
+        ConcurrentUpdateError,
+        InactiveTeamError,
+        AssigneeNotEligibleError,
+    ),
+)
+def claim_case(case_id: UUID, caller: CurrentCaller, session: SessionDep) -> StaffCaseResponse:
+    """Take an unassigned case. Only support agents may, so the response is for staff."""
+    return StaffCaseResponse.model_validate(case_assignment.claim_case(session, caller, case_id))
