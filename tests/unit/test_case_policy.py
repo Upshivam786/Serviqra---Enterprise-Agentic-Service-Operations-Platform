@@ -525,3 +525,42 @@ def test_services_that_use_caller_context_never_take_a_user():
                     ast.unparse(arg.annotation) for arg in node.args.args if arg.annotation
                 ]
                 assert "User" not in annotations, f"{path.name}:{node.name} takes a User"
+
+
+# --- Orders and the team directory ----------------------------------------------
+
+
+def test_order_scope_per_caller():
+    owner, agent = customer(), context(RoleName.SUPPORT_AGENT, teams=[TEAM])
+    assert policy.order_scope(owner) == policy.OrderScope(customer_id=CUSTOMER_ID)
+    assert policy.order_scope(agent) == policy.OrderScope(assignee_id=agent.user_id)
+    for role in (RoleName.MANAGER, RoleName.ADMINISTRATOR, RoleName.AUDITOR):
+        everything = policy.OrderScope(every_order=True)
+        assert policy.order_scope(context(role)) == everything
+        assert policy.order_scope(context(role, RoleName.SUPPORT_AGENT)) == everything
+    assert policy.order_scope(context()) == policy.OrderScope()
+    assert policy.order_scope(customer(None)) == policy.OrderScope()
+
+
+def test_which_order_reads_are_audited():  # C2, D10, D11
+    for roles, audited in (
+        ((RoleName.SUPPORT_AGENT,), True),
+        ((RoleName.ADMINISTRATOR,), True),
+        ((RoleName.AUDITOR, RoleName.MANAGER), True),
+        ((RoleName.MANAGER,), False),
+        ((RoleName.MANAGER, RoleName.SUPPORT_AGENT), False),  # reads as a manager
+    ):
+        assert policy.order_read_requires_audit(context(*roles)) is audited, roles
+    assert not policy.order_read_requires_audit(customer())
+
+
+def test_who_may_look_up_teams():
+    assert isinstance(policy.deny_team_directory(customer()), CasePermissionError)
+    assert isinstance(policy.deny_team_directory(context()), CasePermissionError)
+    other = uuid4()
+    agent = context(RoleName.SUPPORT_AGENT, teams=[TEAM, other], active=[TEAM])
+    assert policy.deny_team_directory(agent) is None
+    assert policy.directory_team_ids(agent) == {TEAM}
+    for role in policy.READ_ALL_ROLES:
+        assert policy.deny_team_directory(context(role)) is None
+        assert policy.directory_team_ids(context(role)) is None
