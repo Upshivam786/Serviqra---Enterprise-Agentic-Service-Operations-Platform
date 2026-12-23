@@ -15,6 +15,7 @@ from app.api.v1.router import router as v1_router
 from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
 from app.db import build_engine, build_session_factory
+from app.services.errors import DomainError
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,10 @@ async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResp
     return JSONResponse({"detail": errors}, status_code=422)
 
 
+async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
+    return JSONResponse({"detail": exc.message}, status_code=exc.status)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -73,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.middleware("http")(_log_request)
     app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(DomainError, _domain_error)
     app.include_router(health.router)
     app.include_router(v1_router)
     return app

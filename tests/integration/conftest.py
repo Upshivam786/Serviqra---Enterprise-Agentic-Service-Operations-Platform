@@ -4,6 +4,7 @@ The schema is built once by the real migrations. Each test runs inside a
 transaction that is rolled back, so tests cannot affect each other.
 """
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,10 +17,21 @@ from sqlalchemy.orm import Session
 
 from app.db import build_engine, get_session
 from app.main import create_app
-from app.models import Customer, Order, OrderStatus, RoleName, User
+from app.models import (
+    Case,
+    CaseCategory,
+    Customer,
+    Order,
+    OrderStatus,
+    RoleName,
+    SupportTeam,
+    SupportTeamMember,
+    User,
+)
 from app.repositories.users import get_role
 from app.security.passwords import hash_password
 from app.security.tokens import create_access_token
+from app.services.caller import build_caller_context
 from tests.conftest import TEST_DATABASE
 
 PASSWORD = "synthetic-test-password"
@@ -114,3 +126,69 @@ def shop(session, make_user):
         return SimpleNamespace(user=user, customer=customer, order=order)
 
     return SimpleNamespace(a=account(1), b=account(2))
+
+
+@pytest.fixture
+def world(session, shop, make_user):
+    """Callers of every kind, and one case for each way of relating to them."""
+    active, inactive, other = (
+        SupportTeam(name="Deliveries"),
+        SupportTeam(name="Legacy", is_active=False),
+        SupportTeam(name="Billing"),
+    )
+    session.add_all([active, inactive, other])
+    session.flush()
+
+    def staff(name, *roles, teams=()):
+        user = make_user(*roles, email=f"{name}@example.com")
+        session.add_all(SupportTeamMember(team_id=team.id, user_id=user.id) for team in teams)
+        session.flush()
+        return user
+
+    agent = staff("agent", RoleName.SUPPORT_AGENT, teams=[active, inactive])
+    teammate = staff("teammate", RoleName.SUPPORT_AGENT, teams=[active])
+    users = {
+        "customer_a": shop.a.user,
+        "customer_b": shop.b.user,
+        "unlinked_customer": make_user(RoleName.CUSTOMER, email="unlinked@example.com"),
+        "agent": agent,
+        "teammate": teammate,
+        "teamless_agent": staff("teamless", RoleName.SUPPORT_AGENT),
+        "manager": staff("manager", RoleName.MANAGER),
+        "administrator": staff("admin", RoleName.ADMINISTRATOR),
+        "auditor": staff("auditor", RoleName.AUDITOR),
+        "agent_manager": staff("lead", RoleName.SUPPORT_AGENT, RoleName.MANAGER),
+        "roleless": staff("nobody"),
+    }
+    # Name: (owner, team, assignee). Created in this order, one minute apart.
+    layout = {
+        "a_triage": (shop.a, None, None),
+        "b_triage": (shop.b, None, None),
+        "a_queue": (shop.a, active, None),
+        "b_inactive_queue": (shop.b, inactive, None),
+        "b_other_queue": (shop.b, other, None),
+        "a_agent": (shop.a, active, agent),
+        "b_teammate": (shop.b, active, teammate),
+        "b_agent_in_other_team": (shop.b, other, agent),
+    }
+    now = datetime.now(UTC)
+    cases = {
+        name: Case(
+            customer_id=owner.customer.id,
+            created_by_user_id=owner.user.id,
+            team_id=team and team.id,
+            assigned_to_user_id=assignee and assignee.id,
+            category=CaseCategory.ORDERS_DELIVERY,
+            created_at=now + timedelta(minutes=n),
+            subject="Parcel has not arrived",
+            description="Ordered two weeks ago.",
+        )
+        for n, (name, (owner, team, assignee)) in enumerate(layout.items())
+    }
+    session.add_all(cases.values())
+    session.commit()
+    return SimpleNamespace(
+        cases=cases,
+        users=users,
+        callers={name: build_caller_context(session, user) for name, user in users.items()},
+    )
