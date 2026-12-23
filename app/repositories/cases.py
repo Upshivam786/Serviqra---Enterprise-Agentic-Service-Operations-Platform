@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Case, CaseEvent, CaseVisibility
+from app.models import Case, CaseEvent, CaseEventContent, CaseVisibility
 
 
 def _page(
@@ -66,3 +66,18 @@ def list_events(
         .where(CaseEvent.case_id == case_id, CaseEvent.visibility.in_(visibilities))
         .order_by(CaseEvent.occurred_at, CaseEvent.seq)
     ).all()
+
+
+def event_content(
+    session: Session, case_id: UUID, visibilities: Collection[CaseVisibility]
+) -> dict[UUID, CaseEventContent]:
+    """The case's reasons and resolution summaries of the given visibilities, by event ID.
+
+    Each has its own visibility: a customer-visible event can carry an internal reason.
+    """
+    rows = session.scalars(
+        select(CaseEventContent).where(
+            CaseEventContent.case_id == case_id, CaseEventContent.visibility.in_(visibilities)
+        )
+    )
+    return {content.event_id: content for content in rows}

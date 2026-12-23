@@ -4,7 +4,7 @@ Every decision about who may do what comes from case_policy; this module
 collects the facts, runs the transaction and records history and audit events.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from app.models import (
     Case,
     CaseCategory,
     CaseEvent,
+    CaseEventContent,
     CaseEventType,
     CaseStatus,
     CaseVisibility,
@@ -41,14 +42,17 @@ class CaseDetail:
     """A case and the part of its history the caller may read.
 
     Use `events`, never `case.events` or `case.notes`: those relationships are
-    not filtered by visibility.
+    not filtered by visibility. The same goes for `content`, the reasons and
+    resolution summaries by event ID, and `event.content`.
     """
 
     case: Case
     events: Sequence[CaseEvent]
+    content: Mapping[UUID, CaseEventContent]
 
 
-def _is_valid_text(value: str, max_length: int) -> bool:
+def is_valid_text(value: str, max_length: int) -> bool:
+    """Not blank, not too long, and possible to store."""
     try:
         value.encode()  # refuses lone surrogates, which cannot be stored
     except UnicodeEncodeError:
@@ -71,7 +75,7 @@ def create_case(
     if denial:
         raise denial
     if not (
-        _is_valid_text(subject, MAX_SUBJECT_LENGTH) and _is_valid_text(description, MAX_TEXT_LENGTH)
+        is_valid_text(subject, MAX_SUBJECT_LENGTH) and is_valid_text(description, MAX_TEXT_LENGTH)
     ):
         raise InvalidCaseTextError
     if (
@@ -173,4 +177,8 @@ def get_case(session: Session, caller: CallerContext, case_id: UUID) -> CaseDeta
     if denial:
         raise denial
     visibilities = case_policy.visible_visibilities(caller, facts)
-    return CaseDetail(case=case, events=case_repository.list_events(session, case.id, visibilities))
+    return CaseDetail(
+        case=case,
+        events=case_repository.list_events(session, case.id, visibilities),
+        content=case_repository.event_content(session, case.id, visibilities),
+    )

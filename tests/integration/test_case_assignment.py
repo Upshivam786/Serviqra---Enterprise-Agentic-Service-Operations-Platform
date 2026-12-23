@@ -12,18 +12,15 @@ from sqlalchemy.orm import Session
 from app.models import (
     AuditEvent,
     Case,
-    CaseCategory,
     CaseEvent,
     CaseStatus,
     CaseVisibility,
-    Customer,
     RoleName,
     SupportTeam,
     SupportTeamMember,
     User,
 )
 from app.repositories import support_teams as team_repository
-from app.repositories.users import get_role
 from app.services import case_assignment
 from app.services.caller import build_caller_context
 from app.services.case_assignment import assign_case, claim_case
@@ -71,13 +68,13 @@ def recorded(session, case):
 
 
 def set_status(session, case, status):
-    """Move a case to a status without the (not yet built) status service."""
-    if status in (CaseStatus.RESOLVED, CaseStatus.CLOSED):
-        # The pointer's foreign key is deferred to commit, which never comes here.
-        case.resolution_content_id = uuid4()
-        case.resolution_content_kind = "resolution_summary"
-        case.resolved_at = func.now()
-        case.closed_at = func.now() if status is CaseStatus.CLOSED else None
+    """Put a case in any status directly, whatever the lifecycle allows."""
+    resolved = status in (CaseStatus.RESOLVED, CaseStatus.CLOSED)
+    # The pointer's foreign key is deferred to commit, which never comes here.
+    case.resolution_content_id = uuid4() if resolved else None
+    case.resolution_content_kind = "resolution_summary" if resolved else None
+    case.resolved_at = func.now() if resolved else None
+    case.closed_at = func.now() if status is CaseStatus.CLOSED else None
     case.status = status
     session.commit()
 
@@ -348,49 +345,6 @@ def test_nothing_is_saved_when_a_write_fails(session, world, table, action):
 # --- Concurrency, with separate connections and real commits --------------------
 
 
-@pytest.fixture
-def live(engine, password_hash):
-    """Committed data: one queued case, two agents of its team, and a manager."""
-    try:
-        with Session(engine, expire_on_commit=False) as session:
-
-            def user(name, role):
-                user = User(
-                    email=f"{name}@example.com",
-                    full_name=name,
-                    password_hash=password_hash,
-                    roles=[get_role(session, role)],
-                )
-                session.add(user)
-                session.flush()
-                return user
-
-            agents = [user(f"agent{n}", RoleName.SUPPORT_AGENT) for n in (1, 2)]
-            manager = user("manager", RoleName.MANAGER)
-            login = user("customer", RoleName.CUSTOMER)
-            customer = Customer(name="C", email="c@example.com", user_id=login.id)
-            team = SupportTeam(name="Deliveries")
-            session.add_all([customer, team])
-            session.flush()
-            session.add_all(SupportTeamMember(team_id=team.id, user_id=a.id) for a in agents)
-            case = Case(
-                customer_id=customer.id,
-                created_by_user_id=login.id,
-                team_id=team.id,
-                subject="Parcel",
-                description="Late",
-                category=CaseCategory.ORDERS_DELIVERY,
-            )
-            session.add(case)
-            session.commit()
-        yield SimpleNamespace(agents=agents, manager=manager, team=team, case=case)
-    finally:
-        # History rows cannot be deleted, but TRUNCATE is allowed. `engine` has
-        # already made certain that this is the test database.
-        with engine.begin() as connection:
-            connection.execute(text("TRUNCATE users, customers, support_teams CASCADE"))
-
-
 def run_together(*actions):
     """Run each action in its own thread; return its result or its domain error."""
     results = [None] * len(actions)
@@ -413,13 +367,13 @@ def run_together(*actions):
 def test_two_agents_claiming_together_exactly_one_succeeds(engine, live, monkeypatch):
     # Hold both back until each has read the case as unassigned.
     both_have_read = threading.Barrier(2, timeout=10)
-    lock = case_assignment._lock_eligibility
+    lock = case_assignment.lock_eligibility
 
     def wait_then_lock(*args):
         both_have_read.wait()
         return lock(*args)
 
-    monkeypatch.setattr(case_assignment, "_lock_eligibility", wait_then_lock)
+    monkeypatch.setattr(case_assignment, "lock_eligibility", wait_then_lock)
 
     def claim(agent):
         def action():

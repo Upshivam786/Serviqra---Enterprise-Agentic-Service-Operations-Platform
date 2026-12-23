@@ -3,8 +3,8 @@ An enterprise-grade multi-agent AI platform using langGraph for intelligent case
 
 Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, in progress.
 
-- **Working:** login and roles, read-only orders, and creating, listing, viewing, assigning and claiming cases through the API, and managing support teams through the CLI.
-- **Not built yet:** changing the status, category or priority of cases, case notes, approvals, agents, RAG and the frontend screens.
+- **Working:** login and roles, read-only orders, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases through the API, and managing support teams through the CLI.
+- **Not built yet:** changing the category or priority of cases, case notes, approvals, agents, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement.
 
