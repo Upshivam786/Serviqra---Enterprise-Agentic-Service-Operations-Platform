@@ -8,7 +8,10 @@ from fastapi import APIRouter, Query, status
 from app.api.v1.pagination import PageOffset
 from app.schemas.case import (
     CaseAssignmentRequest,
+    CaseClosureRequest,
     CaseCreateRequest,
+    CaseReasonRequest,
+    CaseStatusRequest,
     CustomerCaseDetailResponse,
     CustomerCaseListResponse,
     CustomerCaseResponse,
@@ -20,22 +23,27 @@ from app.schemas.case import (
 )
 from app.schemas.error import error_responses
 from app.security.dependencies import CurrentCaller, SessionDep
-from app.services import case_assignment
+from app.services import case_assignment, case_lifecycle
 from app.services import cases as case_service
 from app.services.errors import (
     AlreadyAssignedError,
     AssigneeNotEligibleError,
+    AssigneeRequiredError,
     CaseClosedError,
     CaseNotFoundError,
     CasePermissionError,
     ConcurrentUpdateError,
     InactiveTeamError,
     InvalidCaseTextError,
+    InvalidContentError,
+    InvalidTransitionError,
+    MissingContentError,
     NotClaimableError,
     OrderNotAvailableError,
     RoleConflictError,
     StaleCaseError,
     TeamNotFoundError,
+    UnexpectedContentError,
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
@@ -79,7 +87,7 @@ def get_case(
     case_id: UUID, caller: CurrentCaller, session: SessionDep
 ) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
     detail = case_service.get_case(session, caller, case_id)
-    return case_detail_response(caller, detail.case, detail.events)
+    return case_detail_response(caller, detail.case, detail.events, detail.content)
 
 
 @router.put(
@@ -129,3 +137,82 @@ def assign_case(
 def claim_case(case_id: UUID, caller: CurrentCaller, session: SessionDep) -> StaffCaseResponse:
     """Take an unassigned case. Only support agents may, so the response is for staff."""
     return StaffCaseResponse.model_validate(case_assignment.claim_case(session, caller, case_id))
+
+
+# Possible for every status change.
+_TRANSITION_ERRORS = (
+    CasePermissionError,
+    RoleConflictError,
+    CaseNotFoundError,
+    InvalidTransitionError,
+    StaleCaseError,
+    ConcurrentUpdateError,
+)
+
+
+@router.post(
+    "/{case_id}/status",
+    responses=error_responses(
+        *_TRANSITION_ERRORS,
+        CaseClosedError,
+        AssigneeRequiredError,
+        MissingContentError,
+        InvalidContentError,
+        UnexpectedContentError,
+    ),
+)
+def change_status(
+    case_id: UUID, body: CaseStatusRequest, caller: CurrentCaller, session: SessionDep
+) -> StaffCaseResponse:
+    """Move a case on. Only staff may, so the response is for staff."""
+    case = case_lifecycle.change_status(
+        session,
+        caller,
+        case_id,
+        version=body.version,
+        status=body.status,
+        resolution_summary=body.resolution_summary,
+    )
+    return StaffCaseResponse.model_validate(case)
+
+
+@router.post(
+    "/{case_id}/escalate",
+    responses=error_responses(
+        *_TRANSITION_ERRORS, CaseClosedError, MissingContentError, InvalidContentError
+    ),
+)
+def escalate_case(
+    case_id: UUID, body: CaseReasonRequest, caller: CurrentCaller, session: SessionDep
+) -> StaffCaseResponse:
+    """Escalate a case. Only staff may, so the response is for staff."""
+    case = case_lifecycle.escalate_case(
+        session, caller, case_id, version=body.version, reason=body.reason
+    )
+    return StaffCaseResponse.model_validate(case)
+
+
+@router.post(
+    "/{case_id}/confirm-closure",
+    responses=error_responses(*_TRANSITION_ERRORS, CaseClosedError),
+)
+def confirm_closure(
+    case_id: UUID, body: CaseClosureRequest, caller: CurrentCaller, session: SessionDep
+) -> CustomerCaseResponse:
+    """Close a resolved case. Only its customer may, so the response is the customer's."""
+    case = case_lifecycle.confirm_closure(session, caller, case_id, version=body.version)
+    return CustomerCaseResponse.model_validate(case)
+
+
+@router.post(
+    "/{case_id}/reopen",
+    responses=error_responses(*_TRANSITION_ERRORS, MissingContentError, InvalidContentError),
+)
+def reopen_case(
+    case_id: UUID, body: CaseReasonRequest, caller: CurrentCaller, session: SessionDep
+) -> StaffCaseResponse:
+    """Reopen a closed case. Only staff may, so the response is for staff."""
+    case = case_lifecycle.reopen_case(
+        session, caller, case_id, version=body.version, reason=body.reason
+    )
+    return StaffCaseResponse.model_validate(case)

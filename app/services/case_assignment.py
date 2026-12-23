@@ -33,7 +33,7 @@ _LOCK_NOT_AVAILABLE, _DEADLOCK_DETECTED = "55P03", "40P01"
 
 
 @contextmanager
-def _case_change(session: Session) -> Iterator[None]:
+def case_change(session: Session) -> Iterator[None]:
     """Commit everything in the block, or roll all of it back."""
     try:
         team_repository.set_lock_timeout(session, LOCK_TIMEOUT_MS)
@@ -52,7 +52,7 @@ def _case_change(session: Session) -> Iterator[None]:
         raise
 
 
-def _lock_eligibility(session: Session, team_id: UUID, user_id: UUID) -> EligibilityFacts:
+def lock_eligibility(session: Session, team_id: UUID, user_id: UUID) -> EligibilityFacts:
     team_active = team_repository.lock_team(session, team_id)
     if team_active is None:
         raise TeamNotFoundError
@@ -73,6 +73,53 @@ def _id(value: UUID | None) -> str | None:
     return str(value) if value else None
 
 
+def add_assignment_events(
+    session: Session,
+    caller: CallerContext,
+    case: Case,
+    old_team_id: UUID | None,
+    old_assignee_id: UUID | None,
+    *,
+    claimed: bool = False,
+) -> None:
+    """Record in the history how the saved team and assignee differ from the old ones."""
+
+    def add_event(event_type: CaseEventType, old: UUID | None, new: UUID | None) -> None:
+        session.add(
+            CaseEvent(
+                case_id=case.id,
+                actor_user_id=caller.user_id,
+                event_type=event_type,
+                visibility=CaseVisibility.INTERNAL,  # D5: customers never see these
+                details={"from": _id(old), "to": _id(new)},
+            )
+        )
+        session.flush()  # one at a time, so history keeps this order
+
+    if case.team_id != old_team_id:
+        add_event(CaseEventType.TEAM_ASSIGNED, old_team_id, case.team_id)
+    if case.assigned_to_user_id != old_assignee_id:
+        if claimed:
+            event_type = CaseEventType.CLAIMED
+        elif case.assigned_to_user_id is None:
+            event_type = CaseEventType.UNASSIGNED
+        else:
+            event_type = CaseEventType.ASSIGNED
+        add_event(event_type, old_assignee_id, case.assigned_to_user_id)
+
+
+def assignment_details(
+    case: Case, old_team_id: UUID | None, old_assignee_id: UUID | None
+) -> dict[str, str | None]:
+    """The old and new team and assignee, for the audit record."""
+    return {
+        "from_team_id": _id(old_team_id),
+        "to_team_id": _id(case.team_id),
+        "from_assignee_id": _id(old_assignee_id),
+        "to_assignee_id": _id(case.assigned_to_user_id),
+    }
+
+
 def _save(
     session: Session,
     caller: CallerContext,
@@ -87,41 +134,14 @@ def _save(
     # Checks and increments the version; waits for a simultaneous change first.
     session.flush()
 
-    def add_event(event_type: CaseEventType, old: UUID | None, new: UUID | None) -> None:
-        session.add(
-            CaseEvent(
-                case_id=case.id,
-                actor_user_id=caller.user_id,
-                event_type=event_type,
-                visibility=CaseVisibility.INTERNAL,  # D5: customers never see these
-                details={"from": _id(old), "to": _id(new)},
-            )
-        )
-        session.flush()  # one at a time, so history keeps this order
-
-    if team_id != old_team_id:
-        add_event(CaseEventType.TEAM_ASSIGNED, old_team_id, team_id)
-    if assignee_id != old_assignee_id:
-        if claimed:
-            event_type = CaseEventType.CLAIMED
-        elif assignee_id is None:
-            event_type = CaseEventType.UNASSIGNED
-        else:
-            event_type = CaseEventType.ASSIGNED
-        add_event(event_type, old_assignee_id, assignee_id)
-
+    add_assignment_events(session, caller, case, old_team_id, old_assignee_id, claimed=claimed)
     audit.record(
         session,
         action="case.claimed" if claimed else "case.assignment_changed",
         entity_type="case",
         entity_id=case.id,
         actor_user_id=caller.user_id,
-        details={
-            "from_team_id": _id(old_team_id),
-            "to_team_id": _id(team_id),
-            "from_assignee_id": _id(old_assignee_id),
-            "to_assignee_id": _id(assignee_id),
-        },
+        details=assignment_details(case, old_team_id, old_assignee_id),
     )
     session.refresh(case, ["updated_at"])  # set by the database
 
@@ -153,11 +173,11 @@ def assign_case(
     if (team_id, assignee_id) == (case.team_id, case.assigned_to_user_id):
         return case  # nothing to change or record
 
-    with _case_change(session):
+    with case_change(session):
         if team_id is not None:
             if assignee_id is not None:
                 denial = case_policy.deny_eligibility(
-                    _lock_eligibility(session, team_id, assignee_id)
+                    lock_eligibility(session, team_id, assignee_id)
                 )
             else:
                 team_active = team_repository.lock_team(session, team_id)
@@ -179,8 +199,8 @@ def claim_case(session: Session, caller: CallerContext, case_id: UUID) -> Case:
     denial = case_policy.deny_claim(caller, facts)
     if denial:
         raise denial
-    with _case_change(session):
-        eligibility = _lock_eligibility(session, case.team_id, caller.user_id)
+    with case_change(session):
+        eligibility = lock_eligibility(session, case.team_id, caller.user_id)
         denial = case_policy.deny_claim(caller, facts, eligibility)
         if denial:
             raise denial

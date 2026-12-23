@@ -2,13 +2,15 @@
 
 Customers never receive priority, team or assignee (D5). Their history also
 leaves out `details`, which can hold those values, and the acting user, who is
-often the assignee. The two families share no base class, so a field added for
-staff cannot reach customers by inheritance.
+often the assignee, and the internal reasons for escalating and reopening. They
+do receive the version (D17), which they need to confirm closure. The two
+families share no base class, so a field added for staff cannot reach customers
+by inheritance.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,13 +18,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models import (
     Case,
     CaseCategory,
+    CaseContentKind,
     CaseEvent,
+    CaseEventContent,
     CaseEventType,
     CasePriority,
     CaseStatus,
     CaseVisibility,
 )
-from app.models.case import MAX_SUBJECT_LENGTH, MAX_TEXT_LENGTH
+from app.models.case import MAX_REASON_LENGTH, MAX_SUBJECT_LENGTH, MAX_TEXT_LENGTH
 from app.services import case_policy
 from app.services.case_policy import CallerContext
 
@@ -48,6 +52,36 @@ class CaseAssignmentRequest(BaseModel):
     version: int = Field(ge=1, description="The case version this change is based on")
 
 
+CaseVersion = Annotated[int, Field(ge=1, description="The case version this change is based on")]
+
+
+class CaseStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: CaseStatus
+    version: CaseVersion
+    resolution_summary: str | None = Field(
+        default=None,
+        max_length=MAX_TEXT_LENGTH,
+        description="Required to resolve a case, refused otherwise. The customer can read it.",
+    )
+
+
+class CaseReasonRequest(BaseModel):
+    """Escalating or reopening a case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(max_length=MAX_REASON_LENGTH, description="Only staff can read it.")
+    version: CaseVersion
+
+
+class CaseClosureRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: CaseVersion
+
+
 class CustomerCaseEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -56,6 +90,7 @@ class CustomerCaseEventResponse(BaseModel):
     event_type: CaseEventType
     from_status: CaseStatus | None
     to_status: CaseStatus | None
+    resolution_summary: str | None = None
 
 
 class CustomerCaseResponse(BaseModel):
@@ -68,6 +103,7 @@ class CustomerCaseResponse(BaseModel):
     description: str
     category: CaseCategory
     status: CaseStatus
+    version: int
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
@@ -95,6 +131,8 @@ class StaffCaseEventResponse(BaseModel):
     visibility: CaseVisibility
     actor_user_id: UUID | None
     details: dict[str, Any]
+    reason: str | None = None
+    resolution_summary: str | None = None
 
 
 class StaffCaseResponse(BaseModel):
@@ -142,14 +180,35 @@ def case_list_response(
 
 
 def case_detail_response(
-    caller: CallerContext, case: Case, events: Sequence[CaseEvent]
+    caller: CallerContext,
+    case: Case,
+    events: Sequence[CaseEvent],
+    content: Mapping[UUID, CaseEventContent],
 ) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
+    def summary(event: CaseEvent) -> str | None:
+        text = content.get(event.id)
+        return text.body if text and text.kind is CaseContentKind.RESOLUTION_SUMMARY else None
+
+    def reason(event: CaseEvent) -> str | None:
+        text = content.get(event.id)
+        return text.body if text and text.kind is not CaseContentKind.RESOLUTION_SUMMARY else None
+
     if case_policy.sees_internal_fields(caller):
         return StaffCaseDetailResponse(
             case=StaffCaseResponse.model_validate(case),
-            events=[StaffCaseEventResponse.model_validate(event) for event in events],
+            events=[
+                StaffCaseEventResponse.model_validate(event).model_copy(
+                    update={"reason": reason(event), "resolution_summary": summary(event)}
+                )
+                for event in events
+            ],
         )
     return CustomerCaseDetailResponse(
         case=CustomerCaseResponse.model_validate(case),
-        events=[CustomerCaseEventResponse.model_validate(event) for event in events],
+        events=[
+            CustomerCaseEventResponse.model_validate(event).model_copy(
+                update={"resolution_summary": summary(event)}
+            )
+            for event in events
+        ],
     )

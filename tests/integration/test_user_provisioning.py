@@ -209,4 +209,8 @@ def test_no_api_route_can_create_users_or_grant_roles(client):
         ("post", "/api/v1/cases"),
         ("put", "/api/v1/cases/{case_id}/assignment"),
         ("post", "/api/v1/cases/{case_id}/claim"),
+        ("post", "/api/v1/cases/{case_id}/status"),
+        ("post", "/api/v1/cases/{case_id}/escalate"),
+        ("post", "/api/v1/cases/{case_id}/confirm-closure"),
+        ("post", "/api/v1/cases/{case_id}/reopen"),
     }

@@ -220,3 +220,46 @@ def run_cli(session, settings, monkeypatch, capsys):
         return capsys.readouterr().out
 
     return run
+
+
+@pytest.fixture
+def live(engine, password_hash):
+    """Committed data: one queued case, two agents of its team, and a manager."""
+    try:
+        with Session(engine, expire_on_commit=False) as session:
+
+            def user(name, role):
+                user = User(
+                    email=f"{name}@example.com",
+                    full_name=name,
+                    password_hash=password_hash,
+                    roles=[get_role(session, role)],
+                )
+                session.add(user)
+                session.flush()
+                return user
+
+            agents = [user(f"agent{n}", RoleName.SUPPORT_AGENT) for n in (1, 2)]
+            manager = user("manager", RoleName.MANAGER)
+            login = user("customer", RoleName.CUSTOMER)
+            customer = Customer(name="C", email="c@example.com", user_id=login.id)
+            team = SupportTeam(name="Deliveries")
+            session.add_all([customer, team])
+            session.flush()
+            session.add_all(SupportTeamMember(team_id=team.id, user_id=a.id) for a in agents)
+            case = Case(
+                customer_id=customer.id,
+                created_by_user_id=login.id,
+                team_id=team.id,
+                subject="Parcel",
+                description="Late",
+                category=CaseCategory.ORDERS_DELIVERY,
+            )
+            session.add(case)
+            session.commit()
+        yield SimpleNamespace(agents=agents, manager=manager, customer=login, team=team, case=case)
+    finally:
+        # History rows cannot be deleted, but TRUNCATE is allowed. `engine` has
+        # already made certain that this is the test database.
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE users, customers, support_teams CASCADE"))

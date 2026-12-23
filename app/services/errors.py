@@ -135,6 +135,16 @@ class MissingContentError(RuleViolationError):
     message = "A reason or resolution summary is required."
 
 
+class InvalidContentError(RuleViolationError):
+    code = "invalid_content"
+    message = "The reason or resolution summary is too long or contains invalid characters."
+
+
+class UnexpectedContentError(RuleViolationError):
+    code = "unexpected_content"
+    message = "This status change does not take a resolution summary."
+
+
 class InvalidCaseTextError(RuleViolationError):
     code = "invalid_case_text"
     message = "The subject or description is blank, too long or contains invalid characters."

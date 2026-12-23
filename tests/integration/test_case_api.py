@@ -24,21 +24,28 @@ CUSTOMER_CASE_FIELDS = {
     "description",
     "category",
     "status",
+    "version",  # D17
     "created_at",
     "updated_at",
     "resolved_at",
     "closed_at",
 }
-CUSTOMER_EVENT_FIELDS = {"id", "occurred_at", "event_type", "from_status", "to_status"}
+CUSTOMER_EVENT_FIELDS = {
+    "id",
+    "occurred_at",
+    "event_type",
+    "from_status",
+    "to_status",
+    "resolution_summary",
+}
 STAFF_CASE_FIELDS = CUSTOMER_CASE_FIELDS | {
     "customer_id",
     "created_by_user_id",
     "team_id",
     "assigned_to_user_id",
     "priority",
-    "version",
 }
-STAFF_EVENT_FIELDS = CUSTOMER_EVENT_FIELDS | {"visibility", "actor_user_id", "details"}
+STAFF_EVENT_FIELDS = CUSTOMER_EVENT_FIELDS | {"visibility", "actor_user_id", "details", "reason"}
 
 
 def count(session, model):
@@ -362,5 +369,24 @@ def test_openapi_documents_the_error_codes(client):
         },
         "422": {"inactive_team", "assignee_not_eligible"},
     }
+    changed = {"invalid_transition", "stale_version", "concurrent_update"}
+    for route, conflicts, invalid in (
+        (
+            "status",
+            {"case_closed", "assignee_required"},
+            {"missing_content", "invalid_content", "unexpected_content"},
+        ),
+        ("escalate", {"case_closed"}, {"missing_content", "invalid_content"}),
+        ("confirm-closure", {"case_closed"}, None),
+        ("reopen", set(), {"missing_content", "invalid_content"}),
+    ):
+        expected = {
+            "403": {"forbidden", "role_conflict"},
+            "404": {"case_not_found"},
+            "409": changed | conflicts,
+        }
+        if invalid:
+            expected["422"] = invalid
+        assert documented_codes(client, "post", f"{CASES}/{{case_id}}/{route}") == expected
     models = client.get("/openapi.json").json()["components"]["schemas"]
     assert set(models["DomainErrorResponse"]["required"]) == {"detail", "code"}
