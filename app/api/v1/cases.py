@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
+from app.api.v1.pagination import PageOffset
 from app.schemas.case import (
     CaseCreateRequest,
     CustomerCaseDetailResponse,
@@ -42,7 +43,7 @@ def list_cases(
     caller: CurrentCaller,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: PageOffset = 0,
 ) -> CustomerCaseListResponse | StaffCaseListResponse:
     page = case_service.list_cases(session, caller, limit, offset)
     return case_list_response(caller, page.cases, page.total)

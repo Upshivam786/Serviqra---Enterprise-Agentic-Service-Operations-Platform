@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.api.v1.pagination import PageOffset
 from app.models import RoleName, User
 from app.schemas.order import OrderResponse
 from app.security.dependencies import SessionDep, require_roles
@@ -22,7 +23,7 @@ def list_orders(
     user: OrderReader,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: PageOffset = 0,
 ) -> list[OrderResponse]:
     orders = order_service.list_orders(session, user, limit, offset)
     return [OrderResponse.model_validate(order) for order in orders]
