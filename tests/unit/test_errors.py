@@ -51,6 +51,7 @@ EXPECTED = {
     "InvalidQuestionError": (RuleViolationError, 422, "invalid_question"),
     "TooManyDocumentsError": (ConflictError, 409, "too_many_documents"),
     "SearchUnavailableError": (DomainError, 503, "unavailable"),
+    "StaleDocumentError": (ConflictError, 409, "stale_version"),
     "SampleDataOnlyError": (RuleViolationError, 422, "sample_data_only"),
     "KnowledgeSearchOffError": (ConflictError, 409, "knowledge_search_off"),
     "FileTooLargeError": (DomainError, 413, "file_too_large"),

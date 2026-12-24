@@ -6,7 +6,8 @@ Commands that change accounts or teams ask for an administrator's password.
 The one exception is `create-user --bootstrap`, for the first administrator.
 `worker` runs the background worker, and `worker-health` reports whether the one
 in the same container is working. `knowledge-worker` and `knowledge-worker-health`
-do the same for documents.
+do the same for documents. `rebuild-index` replaces the search index, for example
+after a change of the embedding model; searches use the old one until then.
 """
 
 import argparse
@@ -18,20 +19,23 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app import knowledge_worker, worker
-from app.core.config import Environment, get_settings
+from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging
 from app.db import build_engine, build_session_factory
 from app.models import RoleName, User
 from app.repositories import support_teams as team_repository
-from app.services import support_teams
+from app.services import knowledge_rebuild, support_teams
 from app.services.auth import (
     InvalidCredentialsError,
     NotAnAdministratorError,
     authenticate_administrator,
 )
+from app.services.embeddings import build_embedder
+from app.services.knowledge_rebuild import RebuildError
 from app.services.seed import seed
 from app.services.support_teams import TeamAdministrationError
 from app.services.users import UserProvisioningError, create_first_administrator, create_user
+from app.services.vector_store import build_vector_store
 
 ADMIN_EMAIL_HELP = "your administrator login; asks for its password"
 
@@ -66,6 +70,7 @@ def _parse_args() -> argparse.Namespace:
     commands.add_parser("worker", help="run the background worker until it is stopped")
     commands.add_parser("worker-health", help="fail unless this container's worker is healthy")
     commands.add_parser("knowledge-worker", help="read documents and make them searchable")
+    commands.add_parser("rebuild-index", help="fill a new search index from PostgreSQL")
     commands.add_parser("knowledge-worker-health", help="the same check for the knowledge worker")
     return parser.parse_args()
 
@@ -149,6 +154,20 @@ def _create_user(session: Session, args: argparse.Namespace) -> None:
     print(f"Created user {user.id}")
 
 
+def _rebuild_index(session: Session, settings: Settings) -> None:
+    embedder = build_embedder(settings)
+    if embedder is None:
+        sys.exit("Embeddings are off: set EMBEDDING_PROVIDER first")
+    try:
+        count = knowledge_rebuild.rebuild(session, embedder, build_vector_store(settings))
+    except RebuildError as exc:
+        sys.exit(
+            f"The rebuild stopped: {exc.code}. The old index is still in use. "
+            "Run this again to go on."
+        )
+    print(f"The new index is in use and holds {count} documents")
+
+
 def main() -> None:
     args = _parse_args()
     settings = get_settings()
@@ -174,7 +193,9 @@ def main() -> None:
         return
 
     with session_factory() as session:
-        if args.command == "list-teams":
+        if args.command == "rebuild-index":
+            _rebuild_index(session, settings)
+        elif args.command == "list-teams":
             _list_teams(session)
         elif args.command == "create-user":
             _create_user(session, args)

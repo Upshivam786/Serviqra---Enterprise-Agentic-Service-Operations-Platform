@@ -45,12 +45,10 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **You provide:** a Google Cloud project with billing and Vertex AI enabled, and access to it, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D49.
 
-**Progress:** slices 1 to 6 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, a worker puts them into Qdrant with fake embeddings, and searches return only what each person may read. What is left:
+**Progress:** slices 1 to 7 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, a worker puts them into Qdrant with fake embeddings, and searches return only what each person may read. What is left:
 
 | Slice | Adds |
 |---|---|
-| 7 | Changing readers, removing documents, and refilling or rebuilding Qdrant |
-| 8 | The `search_company_policy` tool |
 | 9 | Importing the sample policies, 40 test questions, and Google embeddings, still switched off |
 | 10 | Real embeddings, for sample data only, and measuring their quality. Needs Google Cloud |
 

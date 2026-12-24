@@ -9,6 +9,7 @@ from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from uuid import UUID
 
+import httpx
 from qdrant_client import QdrantClient, models
 from qdrant_client.common.client_exceptions import QdrantException
 from qdrant_client.http.exceptions import ApiException
@@ -17,6 +18,7 @@ from app.core.config import Settings
 
 TIMEOUT_SECONDS = 10
 VERSION_ID = "version_id"
+MAX_VERSIONS = 100_000  # how many `version_ids` can tell apart
 
 
 class VectorStoreError(Exception):
@@ -103,6 +105,42 @@ class VectorStore:
             )
         return [UUID(str(point.id)) for point in found.points]
 
+    def chunk_ids(self, collection: str, version_id: UUID) -> set[UUID]:
+        """The passages that are here for a version."""
+        found: set[UUID] = set()
+        offset = None
+        with _errors():
+            while True:
+                points, offset = self._client.scroll(
+                    collection,
+                    _of(version_id),
+                    limit=1000,
+                    offset=offset,
+                    with_payload=False,
+                )
+                found |= {UUID(str(point.id)) for point in points}
+                if offset is None:
+                    return found
+
+    def version_ids(self, collection: str) -> set[UUID]:
+        """Every version that has a point here."""
+        with _errors():
+            facet = self._client.facet(collection, VERSION_ID, limit=MAX_VERSIONS, exact=True)
+        return {UUID(str(hit.value)) for hit in facet.hits}
+
+    def delete_others(self, collection: str, version_id: UUID, keep: Collection[UUID]) -> None:
+        """Remove the version's points that are not passages of it, and wait."""
+        kept = models.HasIdCondition(has_id=[str(chunk_id) for chunk_id in keep])
+        others = models.Filter(must=_of(version_id).must, must_not=[kept])
+        with _errors():
+            self._client.delete(collection, models.FilterSelector(filter=others), wait=True)
+
+    def delete_collection(self, name: str) -> None:
+        """Safe to repeat."""
+        with _errors():
+            if self._client.collection_exists(name):
+                self._client.delete_collection(name)
+
     def delete(self, collection: str, version_id: UUID) -> None:
         """Remove every point of a version, and wait. Safe to repeat."""
         with _errors():
@@ -125,16 +163,24 @@ def _errors() -> Iterator[None]:
         raise VectorStoreError from None
 
 
-def build_vector_store(
-    settings: Settings, *, timeout_seconds: int = TIMEOUT_SECONDS
-) -> VectorStore:
+def connect(url: str, api_key: str, *, timeout_seconds: int = TIMEOUT_SECONDS) -> QdrantClient:
+    """A client that keeps its connections, whatever the host. Calls nothing yet."""
     with warnings.catch_warnings():
         # The key goes over plain HTTP, but only inside the Docker network.
         warnings.filterwarnings("ignore", message="Api key is used with an insecure connection")
-        client = QdrantClient(
-            url=settings.qdrant_url,
-            api_key=settings.qdrant_api_key.get_secret_value(),
+        return QdrantClient(
+            url=url,
+            api_key=api_key,
             timeout=timeout_seconds,
             check_compatibility=False,  # it would call Qdrant right here
+            # Qdrant closes a connection after 5 idle seconds. Given up earlier here,
+            # none is used at the moment it closes, which would look like an outage.
+            limits=httpx.Limits(keepalive_expiry=2),
         )
-    return VectorStore(client)
+
+
+def build_vector_store(
+    settings: Settings, *, timeout_seconds: int = TIMEOUT_SECONDS
+) -> VectorStore:
+    key = settings.qdrant_api_key.get_secret_value()
+    return VectorStore(connect(settings.qdrant_url, key, timeout_seconds=timeout_seconds))

@@ -131,6 +131,11 @@ class StaleCaseError(ConflictError):
     message = "The case was changed by someone else. Reload and try again."
 
 
+class StaleDocumentError(ConflictError):
+    code = "stale_version"
+    message = "The document was changed by someone else. Reload and try again."
+
+
 class ConcurrentUpdateError(ConflictError):
     """Lock timeout or deadlock; raised only after the transaction is rolled back."""
 

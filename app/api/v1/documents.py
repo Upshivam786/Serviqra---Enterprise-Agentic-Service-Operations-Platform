@@ -13,6 +13,7 @@ from app.schemas.document import (
     DocumentCreateRequest,
     DocumentListResponse,
     DocumentResponse,
+    ReadersRequest,
     VersionResponse,
     VersionReviewResponse,
     document_list_response,
@@ -37,6 +38,7 @@ from app.services.errors import (
     NotUploaderError,
     RoleConflictError,
     SampleDataOnlyError,
+    StaleDocumentError,
     TitleTakenError,
     UnsupportedFileError,
     VersionInProgressError,
@@ -91,6 +93,45 @@ def list_documents(
 def get_document(document_id: UUID, caller: CurrentCaller, session: SessionDep) -> DocumentResponse:
     """For administrators and auditors. Holds no text of the document."""
     return document_response(documents.get_document(session, caller, document_id))
+
+
+@router.put(
+    "/{document_id}/readers",
+    responses=error_responses(
+        *DENIALS,
+        DocumentNotFoundError,
+        DocumentRemovedError,
+        StaleDocumentError,
+        ConcurrentUpdateError,
+        InvalidReadersError,
+    ),
+)
+def change_readers(
+    document_id: UUID, body: ReadersRequest, caller: CurrentCaller, session: SessionDep
+) -> DocumentResponse:
+    """Any administrator. It counts from the next search on."""
+    view = documents.change_readers(
+        session,
+        caller,
+        document_id,
+        row_version=body.row_version,
+        readers=body.readers,
+        roles=body.roles,
+    )
+    return document_response(view)
+
+
+@router.post(
+    "/{document_id}/remove",
+    responses=error_responses(
+        *DENIALS, DocumentNotFoundError, DocumentRemovedError, ConcurrentUpdateError
+    ),
+)
+def remove_document(
+    document_id: UUID, caller: CurrentCaller, session: SessionDep
+) -> DocumentResponse:
+    """Any administrator. Final, and it counts from the next search on."""
+    return document_response(documents.remove_document(session, caller, document_id))
 
 
 @dataclass(frozen=True)

@@ -32,6 +32,16 @@ class DocumentCreateRequest(BaseModel):
     is_sample: IsSample = Field(description="Must be true for now: real documents are refused.")
 
 
+class ReadersRequest(BaseModel):
+    """The complete new setting."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row_version: int = Field(ge=1, description="The document's row version this is based on")
+    readers: DocumentReaders
+    roles: list[RoleName] = Field(default=[], max_length=len(RoleName))
+
+
 class VersionResponse(BaseModel):
     number: int
     status: VersionStatus

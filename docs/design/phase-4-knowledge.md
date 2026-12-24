@@ -110,9 +110,15 @@ The worker does each step so that it can be repeated:
 | Google or Qdrant away | Retried after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts it is flagged for administrators, who can retry |
 | Qdrant lost its data | Nothing new is published into an index that would then be half empty. Search answers `unavailable` if the collection is missing. The worker compares both at startup and every hour, and fills any gap |
 
+**A missing collection** is rebuilt as below, never refilled in place: a half full one would look complete.
+
 If Qdrant loses only some points, searches can miss passages until the next comparison. They can never show a wrong one.
 
-**Rebuild:** `python -m app.cli rebuild-index` creates a new collection, fills it from PostgreSQL, and makes it active in one PostgreSQL transaction once every published version is in it. Until then searches use the old one. A new embedding model or splitter works the same way, but needs new embeddings. Fake and real embeddings are therefore never mixed.
+**Rebuild:** `python -m app.cli rebuild-index` creates a new collection, fills it from PostgreSQL, and makes it active in one PostgreSQL transaction once every published version is in it. Until then searches use the old one. A new embedding model or splitter works the same way, but needs new embeddings. Fake and real embeddings are therefore never mixed. An index with the same model reuses the saved embeddings.
+
+- Only one rebuild runs at a time (`already_running`). One that was interrupted goes on when it is run again.
+- A version published meanwhile is added before the swap. The worker cannot publish into an index that was replaced: it checks this in the transaction that publishes.
+- After the swap, the old collection, its embeddings and its work are deleted. The worker finishes that if it was interrupted.
 
 **While embeddings are off,** files are read and reviewed, but approving and retrying are refused with `knowledge_search_off`: the version would otherwise wait for ever.
 

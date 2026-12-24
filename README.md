@@ -72,11 +72,17 @@ Administrators manage the documents that the knowledge search will use. **Only s
 3. The knowledge worker reads the file. `GET .../versions/{n}` then shows all of its text, for review.
 4. `POST .../versions/{n}/approve` publishes it. Only the administrator who uploaded a version can approve it. Any administrator can `discard` one that is not published yet.
 
+5. `PUT .../readers` changes who may find it, and `POST .../remove` hides it for good. Both count from the next search on, even while Qdrant is away.
+
 Publishing a new version replaces the old one. Auditors see the list and the metadata, but no text.
 
 `POST /api/v1/knowledge/search` takes a `question` and returns up to five passages, each with its document, version and section. Everyone finds only what they may read, administrators too. `found` is false when nothing relevant exists. If Qdrant is away, the answer is 503, never an empty result.
 
-The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
+The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. After each start and then every hour it compares Qdrant with PostgreSQL and repairs any difference, including a lost Qdrant volume.
+
+`python -m app.cli rebuild-index` fills a new index from PostgreSQL and then replaces the old one, which searches use until then. It is needed after changing the embedding model. If it stops, run it again and it goes on.
+
+Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
 
 ### Business tools
 

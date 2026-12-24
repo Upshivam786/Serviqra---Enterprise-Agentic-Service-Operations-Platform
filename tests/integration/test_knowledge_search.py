@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from qdrant_client import QdrantClient, models
+from qdrant_client import models
 from sqlalchemy import delete, func, select, text
 
 from app.core.logging import JsonFormatter
@@ -31,7 +31,7 @@ from app.services.embeddings import EmbeddingError, FakeEmbedder
 from app.services.errors import DocumentPermissionError, SearchUnavailableError
 from app.services.knowledge_search import SearchEngine
 from app.services.text_splitter import SPLITTER_VERSION
-from app.services.vector_store import VectorStore, build_vector_store
+from app.services.vector_store import VectorStore, build_vector_store, connect
 from tests.integration.test_case_api import documented_codes
 from tests.integration.test_case_assignment import outcome
 from tests.integration.test_knowledge_schema import PATHS, V, make_document, move
@@ -47,7 +47,7 @@ UNAVAILABLE = (503, "unavailable")
 
 @pytest.fixture(scope="module")
 def qdrant():
-    client = QdrantClient(url=QDRANT_URL, api_key=KEY, check_compatibility=False)
+    client = connect(QDRANT_URL, KEY)
     yield client
     client.close()
 
@@ -514,6 +514,52 @@ def test_changes_without_an_end_are_an_error(session, publish, search_while):
     with pytest.raises(SearchUnavailableError):
         search_while(change, times=9)
     assert not searches(session)
+
+
+# --- Changed or removed before the search: Qdrant is never up to date here ------
+
+
+def test_other_readers_count_from_the_next_search_on(client, world, auth, publish, ask):
+    found = publish("Window", ANSWER)
+    admin = auth(world.users["administrator"])
+    url, version = f"/api/v1/documents/{found.document.id}/readers", 1
+    for readers, roles, finders in (
+        ("staff", [], set(ROLES_OF) - {"customer_a", "unlinked_customer"}),
+        ("roles", ["manager"], {"manager", "agent_manager"}),
+        ("roles", ["auditor"], {"auditor"}),
+        ("everyone", [], set(ROLES_OF)),
+    ):
+        body = {"row_version": version, "readers": readers, "roles": roles}
+        response = client.put(url, json=body, headers=admin)
+        assert response.status_code == 200
+        version = response.json()["row_version"]
+        assert {name for name in ROLES_OF if titles(ask(name))} == finders
+
+
+def test_a_removed_document_is_gone_from_the_next_search_on(client, world, auth, publish, ask):
+    """Although all of its points are still in Qdrant."""
+    nothing = ask().content
+    found = publish("Window", ANSWER)
+    assert titles(ask()) == ["Window"]
+    url = f"/api/v1/documents/{found.document.id}/remove"
+    assert client.post(url, headers=auth(world.users["administrator"])).status_code == 200
+    for name in ROLES_OF:
+        assert ask(name).content == nothing
+
+
+def test_a_removal_needs_no_qdrant(client, world, auth, publish, engine_, ask):
+    gone, kept = publish("Gone", ANSWER), publish("Kept", ANSWER, readers=D.STAFF)
+    away = build_vector_store(search_settings(qdrant_url="http://127.0.0.1:1"))
+    client.app.state.search_engine = SearchEngine(engine_.embedder, away)
+    admin = auth(world.users["administrator"])
+    url = "/api/v1/documents"
+    assert client.post(f"{url}/{gone.document.id}/remove", headers=admin).status_code == 200
+    body = {"row_version": 1, "readers": "roles", "roles": ["manager"]}
+    response = client.put(f"{url}/{kept.document.id}/readers", json=body, headers=admin)
+    assert response.status_code == 200
+    assert outcome(ask("manager")) == UNAVAILABLE
+    client.app.state.search_engine = engine_
+    assert titles(ask("manager")) == ["Kept"] and titles(ask("agent")) == []
 
 
 # --- Qdrant holds something else, or does not answer ----------------------------

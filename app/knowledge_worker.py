@@ -9,7 +9,7 @@ import logging
 import tempfile
 import threading
 from collections.abc import Collection, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -19,16 +19,20 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.db import build_session_factory
 from app.models import SearchIndex
+from app.repositories import cases as case_repository
 from app.repositories import documents as document_repository
 from app.repositories import knowledge_index as index_repository
-from app.services import documents, knowledge_indexing
-from app.services.embeddings import Embedder, build_embedder
+from app.services import documents, knowledge_indexing, knowledge_rebuild
+from app.services.embeddings import Embedder, build_embedder, describes
 from app.services.knowledge_policy import MAX_ATTEMPTS
+from app.services.knowledge_rebuild import RebuildError
 from app.services.vector_store import VectorStore, build_vector_store
 from app.worker import Job, JobLoop, stop_on_signals
 
 logger = logging.getLogger(__name__)
 
+# How often Qdrant is compared with PostgreSQL, besides after each start.
+REPAIR_EVERY = timedelta(hours=1)
 HEARTBEAT = Path(tempfile.gettempdir()) / "serviqra-knowledge-worker-heartbeat"
 
 
@@ -52,9 +56,11 @@ class KnowledgeWorker(JobLoop):
         self._embedder = embedder
         self._store = store
         self._index: SearchIndex | None = None
+        self._repair_at: datetime | None = None  # at once after a start
         self._jobs = (Job("read", self._find_unread, self._read),)
         if embedder is not None and store is not None:
             self._jobs += (
+                Job("repair", self._find_repair, self._repair),
                 Job("index", self._find_waiting, self._index_version),
                 Job("delete_points", self._find_finished, self._delete_points),
             )
@@ -67,11 +73,32 @@ class KnowledgeWorker(JobLoop):
     def _read(self, session: Session, version_id: UUID) -> None:
         documents.read_version(session, self._settings, version_id)
 
+    def _find_repair(
+        self, session: Session, now: datetime, _limit: int, skip: Collection[UUID]
+    ) -> Sequence[UUID]:
+        index = index_repository.active(session)
+        is_due = self._repair_at is None or self._repair_at <= now
+        if index is None or index.id in skip or not is_due or not describes(self._embedder, index):
+            return []
+        return [index.id]
+
+    def _repair(self, session: Session, index_id: UUID) -> None:
+        now = case_repository.clock(session)
+        index = session.get_one(SearchIndex, index_id)
+        try:
+            knowledge_rebuild.repair(
+                session, self._embedder, self._store, index, on_progress=self._beat
+            )
+        except RebuildError as exc:
+            if exc.code != "already_running":
+                raise
+        self._repair_at = now + REPAIR_EVERY
+
     def _find_waiting(
         self, session: Session, now: datetime, limit: int, skip: Collection[UUID]
     ) -> Sequence[UUID]:
-        if self._index is None:
-            self._index = knowledge_indexing.open_index(session, self._embedder)
+        # Every time, because a rebuild can replace it.
+        self._index = knowledge_indexing.open_index(session, self._embedder)
         return index_repository.waiting(session, self._index.id, now, MAX_ATTEMPTS, limit, skip)
 
     def _index_version(self, session: Session, version_id: UUID) -> None:
