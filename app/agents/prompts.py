@@ -4,7 +4,7 @@ Any change needs a new PROMPT_VERSION, and a new measurement before real use. No
 text of a customer, a member of staff or a document is ever put into them.
 """
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 
 _PLACEHOLDERS = (
     "Words in square brackets, such as [CUSTOMER] or [ORDER], stand for data that was removed. "
@@ -53,3 +53,23 @@ the question what will be decided is not answered. Never use what you know from 
 Add 1 to 3 quotations that prove the verdict, or none for not_answered. Each one is copied
 character by character from one passage of the same question, in 20 to 400 characters, with the
 `passage_id` of that passage."""
+
+DRAFT_REPLY = f"""You draft a reply to a customer. A support agent decides whether to send it.
+`answers` holds the questions and quotations from company documents. State rules of the company
+only if a quotation says so, and answer every question. Write short, friendly, plain sentences in
+English, without links, addresses, phone numbers or formatting. One entry is one sentence.
+For a sentence that states a rule, a period, a condition or a fee, set `is_policy` to true and give
+the `quotation_id` of each quotation that proves it. For every other sentence, set it to false and
+give none. Copy numbers and periods exactly. Never say that anything was done, decided, approved
+or promised: nothing was. If the customer is angry, stay calm and say that you understand.
+{_PLACEHOLDERS}"""
+
+CHECK_REPLY = """You check the sentences of a drafted reply against quotations from documents.
+Give one result for each sentence, with its `sentence_id` and a verdict:
+- supported: its quotations state everything that the sentence says about rules
+- not_supported: the sentence says more, less strictly, or something else than its quotations,
+  or it states a rule and has no quotation
+- no_rule: it states no rule, period, condition, fee or promise, such as a greeting
+If you are not sure, answer not_supported. Never use what you know from elsewhere."""
+
+ALL = (CLASSIFY, SUMMARIZE, QUESTIONS, FEWER_QUESTIONS, CHECK_SOURCES, DRAFT_REPLY, CHECK_REPLY)

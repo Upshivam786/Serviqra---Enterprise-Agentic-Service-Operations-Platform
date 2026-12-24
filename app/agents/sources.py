@@ -89,6 +89,15 @@ def verified(
     return verdicts, citations
 
 
+def still_holds(citation: dict[str, Any], found: FoundPassage | None) -> bool:
+    """Whether the passage may still be read, and says what was quoted."""
+    return (
+        found is not None
+        and str(found.version.id) == citation["version_id"]
+        and citation["quotation"] in one_line(found.passage.text)
+    )
+
+
 def _citation(question: int, found: FoundPassage, text: str) -> dict[str, Any]:
     ids: dict[str, UUID] = {"chunk_id": found.passage.id, "version_id": found.version.id}
     return {"question": question, "quotation": text} | {name: str(i) for name, i in ids.items()}

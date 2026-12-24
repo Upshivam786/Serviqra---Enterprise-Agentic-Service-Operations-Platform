@@ -254,6 +254,13 @@ All of this is approved:
 
 One call can be paid for twice: if the worker dies after the answer arrived and before it was saved. Both are counted.
 
+Details of the reply (slice 6), all within sections 5 and 7:
+
+- The model writes one entry for each sentence. The reply has one line for each, so its citations can name the sentence.
+- Numbers count together with their unit: 30 days is neither 90 days nor 30 weeks. A sentence may only use numbers of the quotations it cites, and of the order.
+- "The amount is refunded within 7 days" is allowed only with a source. "Your refund is approved" and "we will refund you" are refused even then, unless a source says exactly that.
+- An answer that breaks a rule twice, one "no" of the second call, and a source that is gone meanwhile end as `not_supported`. An unusable second call and a refusal end as `no_answer`. The category, the summary and the sources found are kept.
+
 ## 14. Decisions
 
 All nine were approved as recommended:

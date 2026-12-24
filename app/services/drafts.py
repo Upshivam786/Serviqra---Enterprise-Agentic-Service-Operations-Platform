@@ -85,6 +85,7 @@ class DraftParts:
     summary: str | None = field(default=None, repr=False)
     questions: list[dict[str, Any]] = field(default_factory=list, repr=False)
     citations: list[dict[str, Any]] = field(default_factory=list, repr=False)
+    reply: str | None = field(default=None, repr=False)  # only once it passed every check
 
     @property
     def is_empty(self) -> bool:
@@ -310,6 +311,7 @@ def _save(
         run_id=run.id,
         summary=parts.summary,
         questions=parts.questions,
+        reply=None if handover or run.status is DraftRunStatus.FAILED else parts.reply,
         handover_reason=handover,
         messages_left_out=parts.messages_left_out,
         case_version=basis["case_version"],
