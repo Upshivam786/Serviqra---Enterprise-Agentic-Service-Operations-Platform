@@ -23,6 +23,7 @@ def test_the_tools_are_exactly_the_approved_ones():
         "get_case_details": (Kind.READ, False),
         "get_order_status": (Kind.READ, False),
         "get_customer_profile": (Kind.READ, False),
+        "search_company_policy": (Kind.READ, False),  # D46
         "update_case_status": (Kind.WRITE, False),
         "assign_case": (Kind.WRITE, False),
         "escalate_case": (Kind.WRITE, False),
@@ -96,6 +97,7 @@ def test_retry_advice_for_every_domain_error():
     }
     assert {name: value for name, value in advice.items() if value != "no"} == {
         "ConcurrentUpdateError": "same_request",
+        "SearchUnavailableError": "same_request",
         "StaleCaseError": "read_again",
     }
 

@@ -29,12 +29,22 @@ from app.services.caller import load_caller_context
 from app.services.errors import (
     CaseNotFoundError,
     ConcurrentUpdateError,
+    DocumentPermissionError,
     DomainError,
+    SearchUnavailableError,
     StaleCaseError,
 )
+from app.services.knowledge_search import SearchEngine, build_search_engine
 from app.services.orders import OrderNotFoundError
 from app.tools.registry import REGISTRY, ReadTool, WriteTool
-from app.tools.schemas import OrderInput, Retry, ToolError, ToolInput, ToolResult
+from app.tools.schemas import (
+    OrderInput,
+    Retry,
+    SearchCompanyPolicyInput,
+    ToolError,
+    ToolInput,
+    ToolResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +54,12 @@ _QUERY_CANCELED = "57014"
 _RETRIES: Mapping[type[DomainError], Retry] = {
     ConcurrentUpdateError: Retry.SAME_REQUEST,
     StaleCaseError: Retry.READ_AGAIN,
+    SearchUnavailableError: Retry.SAME_REQUEST,
+}
+# What a user without any access is told. For a case, that it does not exist.
+_NO_ACCESS: Mapping[type[ToolInput], type[Exception]] = {
+    OrderInput: OrderNotFoundError,
+    SearchCompanyPolicyInput: DocumentPermissionError,
 }
 
 
@@ -73,11 +89,13 @@ class ToolRunner:
         *,
         hash_key: bytes,
         timeout_seconds: float,
+        search_engine: SearchEngine | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._rules = rules
         self._hash_key = hash_key
         self._timeout_seconds = timeout_seconds
+        self._search_engine = search_engine
 
     @classmethod
     def of(cls, settings: Settings, session_factory: SessionFactory) -> "ToolRunner":
@@ -86,6 +104,7 @@ class ToolRunner:
             ApprovalRules.of(settings),
             hash_key=settings.tool_call_key,
             timeout_seconds=settings.tool_timeout_seconds,
+            search_engine=build_search_engine(settings),
         )
 
     def call(self, context: ToolContext, tool: str, arguments: Mapping[str, Any]) -> ToolResult:
@@ -124,9 +143,11 @@ class ToolRunner:
                 caller = load_caller_context(session, context.user_id)
                 if caller is None:
                     # No access at all any more: everything is hidden from them.
-                    raise OrderNotFoundError if tool.input is OrderInput else CaseNotFoundError
+                    raise _NO_ACCESS.get(tool.input, CaseNotFoundError)
                 if isinstance(tool, ReadTool):
-                    result = tool.read(session, caller, inputs).model_dump(mode="json")
+                    result = tool.read(session, caller, self._search_engine, inputs).model_dump(
+                        mode="json"
+                    )
                     tool_calls.record_call(
                         session, tool.name, caller.user_id, context.request_id, tool_calls.SUCCEEDED
                     )

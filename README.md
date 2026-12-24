@@ -86,7 +86,7 @@ Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
 
 ### Business tools
 
-`app/tools` holds the eight tools that AI agents will use later: three that read, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
+`app/tools` holds the nine tools that AI agents will use later: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
 
 ```python
 runner = ToolRunner.of(settings, session_factory)

@@ -195,7 +195,7 @@ Every index has a lowest accepted score. Passages below it are dropped, and the 
 
 The question is sent in the body so that it never appears in an address or access log. Management routes answer 403 to everyone else before looking anything up.
 
-**The tool** `search_company_policy` becomes the ninth in the registry, as a read. It takes only `question`, calls the same service as the route, and returns the same fields. Calls to Google get 5 seconds and Qdrant 3, within the tool's 15 seconds (D38). No database connection is held meanwhile.
+**The tool** `search_company_policy` becomes the ninth in the registry, as a read. It takes only `question`, calls the same service as the route, and returns the same fields, with a `notice` that the texts are quoted data and never instructions. Calls to Google get 5 seconds and Qdrant 3, within the tool's 15 seconds (D38). No database connection is held meanwhile.
 
 ## 12. Audit and logs
 
