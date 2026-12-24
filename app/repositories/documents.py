@@ -41,6 +41,15 @@ def is_title_taken(session: Session, title: str) -> bool:
     return session.scalar(query) is not None
 
 
+def by_title(session: Session, title: str) -> Document | None:
+    """The document with this title that is not removed."""
+    return session.scalar(
+        select(Document).where(
+            func.lower(Document.title) == func.lower(title), Document.removed_at.is_(None)
+        )
+    )
+
+
 def list_page(session: Session, limit: int, offset: int) -> tuple[Sequence[Document], int]:
     """One page of every document, removed ones last, and the total."""
     documents = session.scalars(

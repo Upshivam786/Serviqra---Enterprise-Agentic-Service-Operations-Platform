@@ -25,6 +25,7 @@ from app.services.errors import (
     DocumentPermissionError,
     InvalidQuestionError,
     KnowledgeSearchOffError,
+    SearchNeedsAttentionError,
     SearchUnavailableError,
     TooManyDocumentsError,
 )
@@ -146,9 +147,9 @@ def _find(
 def _embed(embedder: Embedder, question: str, index: SearchIndex) -> list[float]:
     try:
         vector = embedder.embed_question(question)
-    except EmbeddingError:
-        _log("embedding_unavailable")
-        raise SearchUnavailableError from None
+    except EmbeddingError as exc:
+        _log(exc.code)
+        raise (SearchUnavailableError if exc.is_temporary else SearchNeedsAttentionError) from None
     if len(vector) != index.dimensions:
         _log("embedding_unavailable")
         raise SearchUnavailableError

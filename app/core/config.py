@@ -6,6 +6,7 @@ validated at startup. Validation errors never include the offending value.
 
 import hashlib
 import hmac
+import re
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
@@ -17,6 +18,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
 _PLACEHOLDER_MARKER = "replace-me"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
 
 
 def _reject_placeholder(value: SecretStr) -> SecretStr:
@@ -41,7 +43,7 @@ class Environment(StrEnum):
 class EmbeddingProvider(StrEnum):
     OFF = "off"
     FAKE = "fake"  # made from the words alone, without any network
-    GOOGLE = "google"
+    OPENROUTER = "openrouter"  # a real model, for sample data only (D50)
 
 
 class DatabaseSettings(BaseSettings):
@@ -108,8 +110,16 @@ class Settings(DatabaseSettings):
 
     # Knowledge search (Phase 4). Real embeddings are never on by default (D41).
     embedding_provider: EmbeddingProvider = EmbeddingProvider.OFF
-    google_cloud_project: str = ""
-    google_cloud_location: str = ""
+    # OpenRouter (D50). Nothing here switches it on: only EMBEDDING_PROVIDER does.
+    llm_api_url: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model: str = ""  # the chat model of Phase 5, which nothing uses yet
+    embedding_model: str = Field(
+        default="google/gemini-embedding-001", pattern=r"^[\w.-]+/[\w.:-]+$", max_length=64
+    )
+    # These two belong to the model. A change of any of the three needs a rebuild.
+    embedding_dimensions: int = Field(default=768, ge=1, le=10_000)
+    embedding_min_score: float = Field(default=0.6, ge=-1, le=1)
     qdrant_url: str = ""
     qdrant_api_key: SecretStr = SecretStr("")
     # Limits for uploaded files (D47).
@@ -143,11 +153,18 @@ class Settings(DatabaseSettings):
             if self.environment is Environment.PRODUCTION:
                 raise ValueError("EMBEDDING_PROVIDER=fake is not allowed in production")
             return self
-        if not self.google_cloud_project or not self.google_cloud_location:
-            raise ValueError(
-                "EMBEDDING_PROVIDER=google needs GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION"
-            )
-        raise ValueError("EMBEDDING_PROVIDER=google is not available yet")
+        if self.environment is Environment.PRODUCTION:
+            # Real people's questions would go to OpenRouter, which is not settled (D50).
+            raise ValueError("EMBEDDING_PROVIDER=openrouter is not allowed in production yet")
+        key = self.llm_api_key.get_secret_value()
+        if not self.llm_api_url or not key:
+            raise ValueError("EMBEDDING_PROVIDER=openrouter needs LLM_API_URL and LLM_API_KEY")
+        # The key goes nowhere else, whatever is set.
+        if self.llm_api_url.rstrip("/") != OPENROUTER_URL:
+            raise ValueError(f"LLM_API_URL must be {OPENROUTER_URL}")
+        if _PLACEHOLDER_MARKER in key.lower() or not re.fullmatch(r"[!-~]+", key):
+            raise ValueError("LLM_API_KEY is a placeholder, or holds characters no key has")
+        return self
 
     @model_validator(mode="after")
     def _check_approval_rules(self) -> Self:

@@ -7,7 +7,7 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 | Phase | Goal | Needs | You provide |
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
-| 4 | Knowledge retrieval | Phase 2 | Google Cloud project, policy documents |
+| 4 | Knowledge retrieval | Phase 2 | OpenRouter key, policy documents |
 | 5 | AI agents that investigate and draft | Phases 3 and 4 | Model access and budget, Langfuse keys, labelled examples |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
@@ -43,14 +43,13 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Depends on:** Phase 2 for roles. Qdrant runs in Docker, so it needs no account.
 
-**You provide:** a Google Cloud project with billing and Vertex AI enabled, and access to it, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D49.
+**You provide:** an OpenRouter key with credit, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D55.
 
-**Progress:** slices 1 to 8 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, a worker puts them into Qdrant with fake embeddings, and searches return only what each person may read. What is left:
+**Progress:** slices 1 to 9 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, a worker puts them into Qdrant with fake embeddings, and searches return only what each person may read. The sample policies can be imported. What is left:
 
 | Slice | Adds |
 |---|---|
-| 9 | Importing the sample policies, 40 test questions, and Google embeddings, still switched off |
-| 10 | Real embeddings, for sample data only, and measuring their quality. Needs Google Cloud |
+| 10 | Real embeddings, for sample data only, and measuring their quality. Needs OpenRouter |
 
 **Done when:** an administrator uploads a document, a search for its subject returns the right passage with its source, and a person without permission gets no passage and no hint that one exists.
 
@@ -83,7 +82,7 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Depends on:** Phase 3 for the tools agents read through, and Phase 4 for knowledge.
 
-**You provide:** access to a Gemini model on Vertex AI and a monthly budget; Langfuse keys, or approval to run it ourselves; about 50 to 100 example cases with the correct category and priority; the quality you will accept; and whether staff must review drafts before customers see them.
+**You provide:** a monthly budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; Langfuse keys, or approval to run it ourselves; about 50 to 100 example cases with the correct category and priority; the quality you will accept; and whether staff must review drafts before customers see them.
 
 **Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in Langfuse without customer details.
 
@@ -139,9 +138,9 @@ No requirement in SRS section 3 covers this. It comes from the "basic enterprise
 
 Also from SRS section 4: errors, latency and token usage are measurable (4.4); API, agent and retrieval latency are benchmarked, targets are set, and the application can scale horizontally (4.5).
 
-**Depends on:** all earlier phases. The Google Cloud project comes from Phase 4.
+**Depends on:** all earlier phases.
 
-**You provide:** permission to create resources in the Google Cloud project and a hosting budget, a domain name, performance targets after the first measurements, and who receives alerts.
+**You provide:** a Google Cloud project with permission to create resources in it, and a hosting budget, a domain name, performance targets after the first measurements, and who receives alerts.
 
 **Done when:** a tagged version deploys through GitHub Actions and Terraform, passes a smoke test, can be rolled back, raises an alert when made to fail, and meets the agreed targets under load. All 14 acceptance criteria in SRS section 8 pass.
 

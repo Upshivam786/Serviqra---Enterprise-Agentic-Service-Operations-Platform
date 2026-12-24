@@ -57,7 +57,7 @@ async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResp
 
 async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
     response = JSONResponse({"detail": exc.message, "code": exc.code}, status_code=exc.status)
-    if exc.status == HTTPStatus.SERVICE_UNAVAILABLE:
+    if exc.status == HTTPStatus.SERVICE_UNAVAILABLE and exc.code == ServiceBusyError.code:
         response.headers["Retry-After"] = str(POOL_TIMEOUT_SECONDS)
     return response
 

@@ -221,6 +221,7 @@ def _attempt(
         _extend(session, claim)
         on_progress()
 
+    is_temporary = True
     try:
         _embed(session, embedder, claim.index, claim.version_id, progress)
         _copy(session, store, claim.index, claim.version_id, progress)
@@ -228,13 +229,13 @@ def _attempt(
     except ClaimLostError:
         _release(session, claim)
         return None
-    except EmbeddingError:
-        code = "embedding_unavailable"
+    except EmbeddingError as exc:
+        code, is_temporary = exc.code, exc.is_temporary
     except VectorStoreError:
         code = "search_index_unavailable"
     else:
         return None
-    _fail(session, claim, code)
+    _fail(session, claim, code, is_temporary=is_temporary)
     return code
 
 
@@ -400,11 +401,13 @@ def _release(session: Session, claim: _Claim) -> None:
         work.next_attempt_at = None
 
 
-def _fail(session: Session, claim: _Claim, code: str) -> None:
+def _fail(session: Session, claim: _Claim, code: str, *, is_temporary: bool) -> None:
     try:
         with case_change(session):
             _, work = claim.lock(session)
             work.failure_code = code
+            if not is_temporary:
+                work.attempts = MAX_ATTEMPTS  # an administrator has to look first
             work.next_attempt_at = _next_attempt(work.attempts, case_repository.clock(session))
             attempts = work.attempts
     except ClaimLostError:

@@ -1,13 +1,15 @@
 """Operator commands, run as `python -m app.cli <command>`.
 
-`seed` loads synthetic data. `create-user` manages accounts; `create-team`,
-`list-teams`, `add-team-member` and `remove-team-member` manage support teams.
+`seed` loads synthetic data, and `import-policies` the sample policies.
+`create-user` manages accounts; `create-team`, `list-teams`, `add-team-member`
+and `remove-team-member` manage support teams.
 Commands that change accounts or teams ask for an administrator's password.
 The one exception is `create-user --bootstrap`, for the first administrator.
 `worker` runs the background worker, and `worker-health` reports whether the one
 in the same container is working. `knowledge-worker` and `knowledge-worker-health`
 do the same for documents. `rebuild-index` replaces the search index, for example
 after a change of the embedding model; searches use the old one until then.
+`measure-search` measures how well the sample policies are found.
 """
 
 import argparse
@@ -24,18 +26,21 @@ from app.core.logging import configure_logging
 from app.db import build_engine, build_session_factory
 from app.models import RoleName, User
 from app.repositories import support_teams as team_repository
-from app.services import knowledge_rebuild, support_teams
+from app.services import knowledge_rebuild, policy_import, search_quality, support_teams
 from app.services.auth import (
     InvalidCredentialsError,
     NotAnAdministratorError,
     authenticate_administrator,
 )
-from app.services.embeddings import build_embedder
+from app.services.caller import build_caller_context
+from app.services.embeddings import EmbeddingError, build_embedder
+from app.services.errors import SearchUnavailableError
 from app.services.knowledge_rebuild import RebuildError
+from app.services.knowledge_search import build_search_engine
 from app.services.seed import seed
 from app.services.support_teams import TeamAdministrationError
 from app.services.users import UserProvisioningError, create_first_administrator, create_user
-from app.services.vector_store import build_vector_store
+from app.services.vector_store import VectorStoreError, build_vector_store
 
 ADMIN_EMAIL_HELP = "your administrator login; asks for its password"
 
@@ -70,6 +75,9 @@ def _parse_args() -> argparse.Namespace:
     commands.add_parser("worker", help="run the background worker until it is stopped")
     commands.add_parser("worker-health", help="fail unless this container's worker is healthy")
     commands.add_parser("knowledge-worker", help="read documents and make them searchable")
+    policies = commands.add_parser("import-policies", help="upload the sample policies for review")
+    policies.add_argument("--admin-email", required=True, help=ADMIN_EMAIL_HELP)
+    commands.add_parser("measure-search", help="ask the fixed questions on the sample policies")
     commands.add_parser("rebuild-index", help="fill a new search index from PostgreSQL")
     commands.add_parser("knowledge-worker-health", help="the same check for the knowledge worker")
     return parser.parse_args()
@@ -154,6 +162,39 @@ def _create_user(session: Session, args: argparse.Namespace) -> None:
     print(f"Created user {user.id}")
 
 
+def _import_policies(session: Session, email: str) -> None:
+    administrator = _authenticate_administrator(session, email)
+    caller = build_caller_context(session, administrator)
+    print("Sample data, not real company policy:")
+    for title, outcome in policy_import.import_policies(session, caller).items():
+        print(f"  {title}: {outcome}")
+    print("New ones wait for your review. Only you can approve them.")
+
+
+def _measure_search(session: Session, settings: Settings) -> None:
+    engine = build_search_engine(settings)
+    if engine is None:
+        sys.exit("Embeddings are off: set EMBEDDING_PROVIDER first")
+    try:
+        answers = search_quality.ask_all(session, engine, search_quality.load_questions())
+    except EmbeddingError as exc:
+        sys.exit(f"No embeddings: {exc.code}")
+    except (SearchUnavailableError, VectorStoreError):
+        sys.exit("The search index is not available, or needs `rebuild-index`")
+    by_use = {use: [a for a in answers if a.question.use == use] for use in ("tune", "measure")}
+    current = engine.embedder.min_score
+    best = search_quality.choose_min_score(by_use["tune"])
+    print(f"Lowest score in the settings: {current}. Best for the tuning half: {best:.3f}")
+    quality = search_quality.measure(by_use["measure"], current)
+    print("The measuring half, with the score in the settings:")
+    for name, target in search_quality.TARGETS.items():
+        print(f"  {name}: {getattr(quality, name):.1%} (target {target:.0%})")
+    print(f"  hidden_shown: {quality.hidden_shown} (target 0)")
+    for question, titles in quality.failed:
+        print(f"  failed: {question.id}. {question.question} | {question.policy} | {titles}")
+    print("All targets met" if quality.meets_targets else "Not all targets met")
+
+
 def _rebuild_index(session: Session, settings: Settings) -> None:
     embedder = build_embedder(settings)
     if embedder is None:
@@ -193,7 +234,13 @@ def main() -> None:
         return
 
     with session_factory() as session:
-        if args.command == "rebuild-index":
+        if args.command == "import-policies":
+            if settings.environment is Environment.PRODUCTION:
+                sys.exit("Refusing to import sample policies in production")
+            _import_policies(session, args.admin_email)
+        elif args.command == "measure-search":
+            _measure_search(session, settings)
+        elif args.command == "rebuild-index":
             _rebuild_index(session, settings)
         elif args.command == "list-teams":
             _list_teams(session)

@@ -58,7 +58,7 @@ Migration `0006` adds these tables and changes no existing one.
 
 - A trigger makes a version's file, text and chunks unchangeable once saved, as for approval requests. What was approved is what is searched.
 - **Files are stored in PostgreSQL.** They are small and few, and this keeps one source of truth and one backup.
-- **Embeddings are stored in PostgreSQL too,** about 3 KB per passage. Rebuilding Qdrant then needs no Google call and gives the same results.
+- **Embeddings are stored in PostgreSQL too,** about 3 KB per passage. Rebuilding Qdrant then needs no call to the provider and gives the same results.
 - A title cannot be changed, because it is part of what is embedded and cited. Titles of documents that are not removed are unique.
 - The downgrade destroys documents. It counts them and refuses unless the loss is accepted, as in 0004 and 0005.
 
@@ -107,7 +107,7 @@ The worker does each step so that it can be repeated:
 | Crash after step 2 | The points exist, but the version is not published, so no search includes it. Step 2 repeats |
 | Crash after step 3 | Old points remain, but no search includes them. Step 4 repeats |
 | Removed while being indexed | Step 3 checks again under a lock and does not publish |
-| Google or Qdrant away | Retried after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts it is flagged for administrators, who can retry |
+| The embedding provider or Qdrant away | Retried after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts it is flagged for administrators, who can retry. What trying again cannot help, such as an invalid key or no credit, is flagged at once |
 | Qdrant lost its data | Nothing new is published into an index that would then be half empty. Search answers `unavailable` if the collection is missing. The worker compares both at startup and every hour, and fills any gap |
 
 **A missing collection** is rebuilt as below, never refilled in place: a half full one would look complete.
@@ -154,7 +154,7 @@ In Phase 5 a model will read these passages. It will get them marked as quoted m
 - Text is split at Markdown headings first. In PDFs each page is a section, because headings cannot be recognized reliably.
 - A section longer than 1,600 characters is split between paragraphs, then sentences. Neighbouring passages of a section share one sentence. A passage never crosses a section.
 - The title and section are embedded together with the passage, so that "30 days" is found under "Return window".
-- Google cuts off text that is too long without saying so, unless told otherwise. We tell it to refuse instead.
+- The model takes at least 2,048 tokens, and OpenRouter does not say clearly whether it cuts off longer texts. A passage stays far below that.
 
 Each result has exactly these fields:
 
@@ -175,7 +175,7 @@ Every index has a lowest accepted score. Passages below it are dropped, and the 
 ```
 
 - There is no "closest match" below the limit.
-- If Google or Qdrant is away, the answer is an `unavailable` error that can be retried, never `found: false`.
+- If the embedding provider or Qdrant is away, the answer is an `unavailable` error that can be retried, never `found: false`. What trying again cannot help is `search_needs_attention`, without the reason.
 - A high score means the same subject, not that the passage answers the question. Judging that is part of Phase 5 (FR-023).
 
 ## 11. API and tool
@@ -207,48 +207,51 @@ The question is sent in the body so that it never appears in an address or acces
 | `knowledge.searched` | Whether something was found, and the IDs of the versions returned. Saved before the answer is released |
 | `knowledge.index_activated` | Provider, model, dimensions |
 
-**Never in logs, audit or errors:** questions, passages, titles, file content, vectors, keys, or messages from Google, Qdrant or the PDF reader. Only their error type is logged. The question is not stored anywhere.
+**Never in logs, audit or errors:** questions, passages, titles, file content, vectors, keys, or messages from OpenRouter, Qdrant or the PDF reader. Only their error type is logged. The question is not stored anywhere.
 
 ## 13. Embeddings, settings and packages
 
-**Only sample data may go to Google** until the owner approves otherwise (D41). Each document records whether it is sample data. With `google`, the worker embeds only those, and refuses the others with a clear reason.
+**Only sample data may go to OpenRouter** until the owner approves otherwise (D41, D50). It replaced Google Vertex AI, which this design first planned with. Each document records whether it is sample data. With `openrouter`, the worker embeds only those, and refuses the others with a clear reason.
 
 One small interface with two functions, for passages and for questions. Two implementations:
 
 - **Fake:** turns words into a vector by hashing. The same text always gives the same vector, and shared words give similar ones. Needs no network.
-- **Google:** `gemini-embedding-001` (**given**) with 768 dimensions (**proposed**), using its separate modes for documents and questions.
+- **OpenRouter:** `google/gemini-embedding-001` with 768 dimensions, asking for its separate modes for documents and questions. The key goes only to `https://openrouter.ai`, redirects are not followed, and only providers that do not collect data are allowed. A vector of another size is refused, never cut.
+
+Its failures have stable codes, for logs and administrators:
+
+| Code | Cause | Tried again |
+|---|---|---|
+| `embedding_invalid_key`, `embedding_no_credit`, `embedding_forbidden` | The key, the credit or a rule of the account | No |
+| `embedding_no_provider` | No provider offers the model without collecting data (404), or none does at the moment (503) | Only after 503 |
+| `embedding_wrong_size`, `embedding_refused` | The size or the request is not accepted | No |
+| `embedding_rate_limited`, `embedding_overloaded`, `embedding_timeout`, `embedding_unavailable`, `embedding_invalid_response` | Temporary | Yes |
 
 | Setting | Values |
 |---|---|
-| `EMBEDDING_PROVIDER` | `off` (default), `fake`, `google`. Production refuses to start with `fake`. `google` is refused until slice 9 builds it |
-| `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Startup fails if either is missing with `google` |
+| `EMBEDDING_PROVIDER` | `off` (default), `fake`, `openrouter`. Production refuses to start with `fake`, and with `openrouter` until its data handling is settled |
+| `LLM_API_URL`, `LLM_API_KEY` | Startup fails with `openrouter` if either is missing, or if the address is not OpenRouter's |
+| `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MIN_SCORE` | They belong together. Stored with each index: a search with another model or size is refused until a rebuild |
+| `LLM_MODEL` | The chat model for Phase 5. Not used yet, and never for embeddings |
 | `QDRANT_URL`, `QDRANT_API_KEY` | Qdrant accepts anyone by default, so a key is required and its port stays inside Docker |
 
-**Packages:** nothing new is installed. `qdrant-client` and `pypdf` are already in `requirements.txt`. `google-genai` is already installed through another package and becomes a direct requirement, because [Google retired the older SDK's modules](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/deprecations). The Qdrant image is new, for Compose, the test setup and CI, pinned to one version by its digest.
+**Packages:** nothing new is installed. `qdrant-client` and `pypdf` are already in `requirements.txt`. OpenRouter is called with `httpx`, which the project already had. The Qdrant image is new, for Compose, the test setup and CI, pinned to one version by its digest.
 
-### Google: findings, checked 24 December 2026
+### OpenRouter: findings, checked 24 December 2026
 
 | Question | Finding | Source |
 |---|---|---|
-| Price of `gemini-embedding-001` | $0.00015 per 1,000 input tokens, so $0.15 per million. Batches $0.00012. The table names only the region "Global" | [Prices](https://cloud.google.com/vertex-ai/generative-ai/pricing?hl=en) |
-| Is it available in Mumbai? | **Yes**, `asia-south1` is marked as supported. So are Singapore, Hong Kong, Taiwan, Tokyo, Sydney and Seoul | [Locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations) |
-| Does Google commit to processing in India? | **No.** For this model it commits only for the US and EU | [Data residency](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency) |
-| An embedding model with that commitment | `text-embedding-005` is marked for India, but retires on 1 April 2027 | Same, and [Versions](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions) |
-| How long it lasts | Retires no sooner than 20 May 2028 | [Versions](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions) |
-| Chat models in Mumbai, for Phase 5 | `gemini-3.5-flash` (until at least 19 May 2027) and `gemini-3.5-flash-lite` (at least 21 July 2027). Both are also marked for processing in India | Locations, Data residency, Versions |
-| Also marked in Mumbai, but unsuitable | `gemini-2.5-flash`: its retirement date, 20 October 2026, has passed. `gemini-3.8-live`: for live conversations | Same |
-| Newest Flash model | `gemini-3.8-flash` is not in Mumbai. Tokyo is marked, and so is the global endpoint, which gives no choice of region | Locations |
-| Training on our data | Not without permission, according to Google | [Data governance](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance) |
-
-For chat models, the data residency page adds that regional processing outside the US and EU requires "Single Zone Provisioned Throughput", which is reserved capacity. What that costs, and whether ordinary calls to Mumbai are enough for us, must be settled before Phase 5.
+| Which providers offer the model? | Google Vertex AI (`us-central1`) and Google AI Studio | [Model endpoints](https://openrouter.ai/api/v1/models/google/gemini-embedding-001/endpoints) |
+| Price | $0.15 per million input tokens | Same |
+| Can a smaller vector be asked for? | There is a `dimensions` field. Which sizes this model accepts is not documented | [Embeddings](https://openrouter.ai/docs/api/reference/embeddings) |
+| Providers that do not collect data | `provider.data_collection: "deny"` | [Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) |
 
 **Cost:** the sample policies are under 1,000 tokens. Even a million tokens a month costs $0.15. Qdrant runs in our own Docker for free.
 
-**Unverified:**
-- whether the price is the same for Mumbai as for "Global";
-- whether 768 dimensions is an accepted size. The pages read say only that the size can be reduced from 3,072. The first real call will show it;
-- whether shortened vectors are normalized. We normalize them ourselves, so it does not matter;
-- whether a new Google Cloud project has access and enough quota in Mumbai.
+**Could not be verified** (D50 accepts this for sample data only):
+- what "collect" covers exactly, and whether a provider may still keep data for safety checks. OpenRouter calls its labels for providers' policies not definitive;
+- where the data is processed. One of the two providers names a region in the US;
+- how OpenRouter picks the prompts it samples to categorize them. It says that it stores no prompts otherwise.
 
 ## 14. Measuring quality
 
@@ -296,7 +299,7 @@ All nine recommended answers were approved on 24 December 2026.
 
 Each is one commit with its own tests, and leaves everything working.
 
-| # | Slice | Main tests | Google Cloud |
+| # | Slice | Main tests | OpenRouter |
 |---|---|---|---|
 | 1 | Migration 0006 and models | Upgrade, downgrade, every constraint, unchangeable versions | No |
 | 2 | `knowledge_policy.py` and settings | Every role with every kind of reader and status | No |
@@ -306,7 +309,7 @@ Each is one commit with its own tests, and leaves everything working.
 | 6 | Search service and route | Every role; hidden, removed and outdated text; roles lost during a search; 2,000 documents | No |
 | 7 | Replace, change readers, remove, compare, rebuild | Searches during each change, Qdrant emptied, removal during indexing | No |
 | 8 | `search_company_policy` tool | Same answers and errors as the route, time limit | No |
-| 9 | Policy import, test questions, Google adapter switched off, documentation, full run in Docker | The adapter against a stand-in | No |
+| 9 | Policy import, test questions, OpenRouter adapter switched off, documentation, full run in Docker | The adapter against a stand-in | No |
 | 10 | Real embeddings: rebuild, set the lowest score, measure | The 40 questions | **Yes** |
 
 **Requirements:** FR-017, FR-018, FR-020 and FR-024 can be completed by slice 9. FR-019 stays partial until slice 10, because fake embeddings do not prove it.

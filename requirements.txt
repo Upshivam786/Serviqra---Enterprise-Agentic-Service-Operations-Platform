@@ -9,9 +9,6 @@ pydantic-settings>=2,<3
 langchain-google-vertexai>=2,<4
 google-cloud-aiplatform>=1,<2
 
-# Embeddings: the current Google SDK (Phase 4)
-google-genai>=2,<3
-
 # LangChain and LangGraph
 langchain-core>=0.3,<2
 langgraph>=0.2,<2

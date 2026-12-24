@@ -85,7 +85,7 @@ class Document(TimestampMixin, Base):
     # Part of what is embedded and cited, so it never changes.
     title: Mapped[str] = mapped_column(String(MAX_TITLE_LENGTH))
     readers: Mapped[DocumentReaders] = mapped_column(checked_enum(DocumentReaders, "readers"))
-    # Made up for development, and the only kind that may be sent to Google (D41).
+    # Made up for development, and the only kind that may be sent to OpenRouter (D50).
     is_sample: Mapped[bool] = mapped_column(default=False, server_default="false")
     created_by_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), index=True

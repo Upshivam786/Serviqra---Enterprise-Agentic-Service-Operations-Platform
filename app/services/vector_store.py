@@ -85,6 +85,22 @@ class VectorStore:
         without: Collection[UUID] = (),
     ) -> list[UUID]:
         """The IDs of the closest passages of these versions only, best first."""
+        found = self.search_scored(
+            collection, version_ids, vector, min_score=min_score, limit=limit, without=without
+        )
+        return [chunk_id for chunk_id, _ in found]
+
+    def search_scored(
+        self,
+        collection: str,
+        version_ids: Collection[UUID],
+        vector: list[float],
+        *,
+        min_score: float,
+        limit: int,
+        without: Collection[UUID] = (),
+    ) -> list[tuple[UUID, float]]:
+        """The same, with the score of each."""
         if not version_ids:
             raise ValueError("a search needs the versions it may look in")
         allowed = models.MatchAny(any=[str(version_id) for version_id in version_ids])
@@ -103,7 +119,7 @@ class VectorStore:
                 limit=limit,
                 with_payload=False,
             )
-        return [UUID(str(point.id)) for point in found.points]
+        return [(UUID(str(point.id)), point.score) for point in found.points]
 
     def chunk_ids(self, collection: str, version_id: UUID) -> set[UUID]:
         """The passages that are here for a version."""

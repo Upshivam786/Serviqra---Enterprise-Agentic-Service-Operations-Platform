@@ -341,7 +341,8 @@ def test_switched_off(client, ask):
 
 
 def test_openapi_documents_the_error_codes(client):
-    assert documented_codes(client, "post", SEARCH) == {
+    unavailable = {"unavailable", "search_needs_attention"}
+    assert documented_codes(client, "post", SEARCH, unavailable=unavailable) == {
         "403": {"forbidden", "role_conflict"},
         "409": {"knowledge_search_off", "too_many_documents"},
         "422": {"invalid_question"},
@@ -637,6 +638,22 @@ def test_embeddings_that_fail(client, session, publish, engine_, ask, kind):
 
     client.app.state.search_engine = SearchEngine(Failing(), engine_.store)
     assert outcome(ask()) == UNAVAILABLE
+
+
+def test_a_failure_that_needs_an_administrator(client, publish, engine_, ask, caplog):
+    """An invalid key, for example. "Try again shortly" would be wrong."""
+    publish("Window", ANSWER)
+
+    class Failing(FakeEmbedder):
+        def embed_question(self, text):
+            raise EmbeddingError("embedding_invalid_key", is_temporary=False)
+
+    client.app.state.search_engine = SearchEngine(Failing(), engine_.store)
+    response = ask()
+    assert outcome(response) == (503, "search_needs_attention")
+    assert "Retry-After" not in response.headers
+    assert "embedding_invalid_key" not in response.text
+    assert "embedding_invalid_key" in [getattr(r, "reason", None) for r in caplog.records]
 
 
 @pytest.mark.parametrize("change", [{"model": "another"}, {"provider": "x"}, {"dimensions": 767}])

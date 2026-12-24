@@ -509,6 +509,29 @@ def test_embeddings_that_fail(engine, replacing, make_worker, kind):
         assert session.scalar(select(func.count()).select_from(ChunkEmbedding)) == 5
 
 
+@pytest.mark.parametrize("is_temporary", [True, False])
+def test_only_temporary_failures_are_tried_again(
+    engine, replacing, make_worker, later, do, people, is_temporary
+):
+    class Failing(FakeEmbedder):
+        def embed_passages(self, texts):
+            asked.append(texts)
+            raise knowledge_indexing.EmbeddingError("embedding_x", is_temporary=is_temporary)
+
+    asked = []
+    for _ in range(3):
+        make_worker(Failing()).run_once()
+        later(timedelta(hours=1))
+    assert len(asked) == (3 if is_temporary else 1)
+    view = do(people.other, documents.get_document, replacing.document_id).versions[0]
+    assert (view.needs_attention, view.indexing_failure_code) == (not is_temporary, "embedding_x")
+    retry = (knowledge_indexing.retry_version, replacing.document_id, 2)
+    if not is_temporary:
+        do(people.other, *retry, embeddings_on=True)
+        make_worker().run_once()
+        assert statuses(engine) == {1: V.REPLACED, 2: V.PUBLISHED}
+
+
 def test_an_unexpected_error_leaves_the_others_alone(
     engine, make_document, upload, approve, make_worker, caplog
 ):

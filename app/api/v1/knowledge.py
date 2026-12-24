@@ -11,6 +11,8 @@ from app.services.errors import (
     InvalidQuestionError,
     KnowledgeSearchOffError,
     RoleConflictError,
+    SearchNeedsAttentionError,
+    SearchUnavailableError,
     TooManyDocumentsError,
 )
 
@@ -24,6 +26,8 @@ router = APIRouter(prefix="/knowledge", tags=["knowledge"])
         DocumentPermissionError,
         RoleConflictError,
         KnowledgeSearchOffError,
+        SearchUnavailableError,
+        SearchNeedsAttentionError,
         TooManyDocumentsError,
         InvalidQuestionError,
     ),

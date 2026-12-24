@@ -180,32 +180,6 @@ def test_policy_module_is_pure():
 # --- Settings -------------------------------------------------------------------
 
 QDRANT = {"qdrant_url": "http://qdrant.invalid:6333", "qdrant_api_key": "synthetic-key-31x"}
-GOOGLE = QDRANT | {
-    "embedding_provider": "google",
-    "google_cloud_project": "synthetic-project",
-    "google_cloud_location": "asia-south1",
-}
-
-
-def test_real_embeddings_are_off_by_default(monkeypatch):  # D41
-    assert make_settings().embedding_provider is EmbeddingProvider.OFF
-    monkeypatch.setenv("EMBEDDING_PROVIDER", "")
-    # Google's own variables never switch it on.
-    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "synthetic-project")
-    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "asia-south1")
-    assert make_settings().embedding_provider is EmbeddingProvider.OFF
-
-
-@pytest.mark.parametrize("missing", ["google_cloud_project", "google_cloud_location", *QDRANT])
-def test_an_incomplete_google_setting_stops_startup(missing):
-    with pytest.raises(ValidationError, match=missing.upper()) as error:
-        make_settings(**GOOGLE | {missing: ""})
-    assert "synthetic-key-31x" not in str(error.value)
-
-
-def test_even_a_complete_google_setting_is_refused_for_now():
-    with pytest.raises(ValidationError, match="not available yet"):
-        make_settings(**GOOGLE)
 
 
 def test_fake_embeddings_are_for_development_only():

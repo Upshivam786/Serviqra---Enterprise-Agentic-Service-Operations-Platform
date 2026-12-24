@@ -263,6 +263,14 @@ class SearchUnavailableError(DomainError):
     message = "The knowledge search is not available. Try again shortly."
 
 
+class SearchNeedsAttentionError(DomainError):
+    """For example an invalid key or no credit. Trying again does not help."""
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "search_needs_attention"
+    message = "The knowledge search does not work at the moment. Contact an administrator."
+
+
 # --- 422: a business rule about the request's values ----------------------------
 
 
