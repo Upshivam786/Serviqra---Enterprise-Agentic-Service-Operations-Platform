@@ -154,6 +154,12 @@ Also from SRS section 4: errors, latency and token usage are measurable (4.4); A
 
 **To decide:** the SRS names Google Cloud deployment as an objective (section 1.3), but also lists production deployment as a future enhancement (section 9), and gives it no requirement ID. If the MVP should only run in Docker, this phase shrinks to monitoring and benchmarks.
 
+## Before any real payment provider
+
+Refunds are only simulated, and real payments are outside the MVP. Before a real provider is connected, this must exist:
+
+- **Settling a refund that needs attention.** After every attempt is used, a refund with an unknown outcome stays `executing` and blocks its case and order (D32). Authorized staff need a way to settle it as refunded or not refunded, after checking with the provider. Each settlement is audited with who decided, when, and what the provider answered. Who may do this is still to be decided.
+
 ## Not planned
 
 The other future enhancements in SRS section 9, and everything excluded from the MVP in section 7.
