@@ -234,7 +234,7 @@ Refund execution in the MVP must be simulated.
 | Frontend | React + TypeScript |
 | Agent orchestration | LangGraph |
 | LLM platform | OpenRouter |
-| Initial model family | Embeddings: Gemini (`google/gemini-embedding-001`). Chat: OpenAI GPT (`openai/gpt-4.1-mini`) |
+| Initial model family | Embeddings: Gemini (`google/gemini-embedding-001`). Chat: OpenAI GPT (`openai/gpt-6-luna`) |
 | Primary database | PostgreSQL |
 | Vector database | Qdrant |
 | Cache | Redis |
@@ -474,3 +474,17 @@ Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.m
 - **D56, lowest score:** it stays 0.58 until new questions support another one. A second set of questions supported none: no single score meets every target, and 0.58 never hid the right policy.
 - **D57, production:** OpenRouter is refused in production until its data handling is settled.
 - **D58, limit on searches:** one person may start 10 searches in any 60 seconds and 200 in any 24 hours, through the API and the tools together. Both are settings. Beyond that the answer is `search_limit_reached` (429) with the time to wait.
+
+### Decisions on AI drafts
+
+Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-agents.md) describes how they fit together.
+
+- **D59, chat model:** `openai/gpt-6-luna` replaces `openai/gpt-4.1-mini`, which OpenAI shuts down on 14 January 2027. `anthropic/claude-haiku-5.5` is measured on the same cases for comparison. This changes section 5.
+- **D60, sources of a reply:** a reply may use and cite only documents that customers may read.
+- **D61, Langfuse:** it waits for Phase 8. Until then our own records hold the steps, tokens, cost, time and errors of each run. FR-054 and acceptance criterion 12 stay open.
+- **D62, new parts:** migration 0007, a separate `draft-worker`, and the mark `customers.is_sample`, which only the `seed` command sets. Cases of customers without it never go to a model.
+- **D63, who classifies:** a category and priority that the AI suggests and a person accepts fulfil the category part of FR-003, and FR-004. Intent stays open until the intents are chosen.
+- **D64, limits:** those of section 8 of the design, all of them settings. Slices 9 and 10 may cost at most $3 together.
+- **D65, targets:** those of section 9 of the design. The owner, or a person they name, checks the labels of the example cases before anything is run.
+- **D66, half an answer:** if the documents do not answer every question, no reply is drafted and a person takes over.
+- **D67, texts of drafts:** they are deleted 90 days after the decision, until Phase 6 sets the periods. The numbers and decisions stay.

@@ -8,7 +8,7 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
-| 5 | AI agents that investigate and draft | Phases 3 and 4 | Model access and budget, Langfuse keys, labelled examples |
+| 5 | AI agents that investigate and draft | Phases 3 and 4 | A budget, and checking the labels of the example cases |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
 | 8 | Monitoring and deployment | Phases 6 and 7 | Hosting account, domain, performance targets |
@@ -63,7 +63,6 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 | FR-022 | Answers name their sources |
 | FR-023 | Say so when information is missing |
 | FR-053 | A traceable ID for each workflow |
-| FR-054 | Traces in Langfuse |
 | FR-056 | Token usage and cost |
 | FR-057 | Agent errors are observable |
 | FR-058 | Evaluate classification and retrieval |
@@ -73,9 +72,9 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Depends on:** Phase 3 for the tools agents read through, and Phase 4 for knowledge.
 
-**You provide:** a monthly budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; Langfuse keys, or approval to run it ourselves; about 50 to 100 example cases with the correct category and priority; the quality you will accept; and whether staff must review drafts before customers see them.
+**You provide:** a budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; and a person who checks the labels of the example cases (D65). Decisions D59 to D67 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
 
-**Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in Langfuse without customer details.
+**Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in our own records without customer details.
 
 ## Phase 6: AI agents that act, with memory
 
@@ -125,6 +124,7 @@ No requirement in SRS section 3 covers this. It comes from the "basic enterprise
 
 | ID | Requirement in short |
 |---|---|
+| FR-054 | Traces in Langfuse |
 | FR-055 | Measure latency and workflow outcomes |
 
 Also from SRS section 4: errors, latency and token usage are measurable (4.4); API, agent and retrieval latency are benchmarked, targets are set, and the application can scale horizontally (4.5).

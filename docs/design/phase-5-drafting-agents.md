@@ -1,10 +1,10 @@
 # Phase 5 design: AI that drafts
 
-**Status:** proposed on 24 December 2026, waiting for the owner's approval. Nothing here is built. Section 14 lists what needs a decision.
+**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D67 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
 
 **Goal:** a support agent asks for help on a case. The AI suggests a category and priority, summarizes the case, and drafts a reply that cites company policy, or says that the policies do not answer the question. The agent decides about every part.
 
-**How to read values:** choices marked **given** were made by the owner. Everything else is **proposed**. Prices and model facts were checked on 24 December 2026.
+**How to read values:** choices marked **given** were made by the owner. Everything else was proposed here and then approved. Prices and model facts were checked on 24 December 2026.
 
 ## 1. The main idea
 
@@ -240,9 +240,11 @@ Slices 9 and 10 should cost less than $1.50. **Proposed ceiling: $3 in total.** 
 
 **Not in this phase:** acting on cases, asking for refunds, memory between cases, drafts for managers or customers, other languages, and screens.
 
-## 14. Decisions needed
+## 14. Decisions
 
-1. **Which model replaces `gpt-4.1-mini`?** Recommended: measure `gpt-6-luna` and `claude-haiku-5.5`, and start with `gpt-6-luna`. SRS section 5 and D50 name the old model, so both need new wording, and `LLM_MODEL` in your `.env` a new value.
+All nine were approved as recommended:
+
+1. **Which model replaces `gpt-4.1-mini`?** Recommended: measure `gpt-6-luna` and `claude-haiku-5.5`, and start with `gpt-6-luna`. SRS section 5 and `.env.example` now name the new model (D59).
 2. **May a reply use only documents that customers may read?** Recommended: yes. Otherwise text for staff could reach a customer.
 3. **Langfuse now or later?** Recommended: in Phase 8, with our own records until then. The roadmap must then say so.
 4. **Migration 0007, the `draft-worker` and the column `customers.is_sample`?** Recommended: yes. Without the column, "sample data only" is a promise and not a rule.
