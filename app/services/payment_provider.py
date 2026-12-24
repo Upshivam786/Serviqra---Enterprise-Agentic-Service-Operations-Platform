@@ -8,6 +8,8 @@ An implementation has three ways to answer:
 - raise ProviderRefusedError: the refund was certainly not made and will not be;
 - raise anything else, a timeout for example: the outcome is UNKNOWN. The
   refund may have been made, so nobody may treat this as a failure.
+
+It must give up well before a claim can end (REFUND_CLAIM_SECONDS, at least 30).
 """
 
 from collections.abc import Callable
@@ -16,7 +18,7 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -32,6 +34,13 @@ class PaymentProvider(Protocol):
         """Refund once per key, however often it is called, and return the reference."""
         ...
 
+    def find(self, key: UUID) -> str | None:
+        """The reference of the refund made with this key, if any. Never pays."""
+        ...
+
+
+TIMEOUT_MS = 10_000
+
 
 class SimulatedPaymentProvider:
     """Pretends to pay by writing a row to `simulated_refunds`.
@@ -45,15 +54,32 @@ class SimulatedPaymentProvider:
 
     def refund(self, key: UUID, amount: Decimal, currency: str) -> str:
         with self._session_factory() as session:
+            _limit_time(session)
             session.execute(
                 insert(SimulatedRefund)
                 .values(idempotency_key=key, amount=amount, currency=currency)
                 .on_conflict_do_nothing(index_elements=["idempotency_key"])
             )
-            session.commit()
-            made = session.scalars(
-                select(SimulatedRefund).where(SimulatedRefund.idempotency_key == key)
-            ).one()
-            if (made.amount, made.currency) != (amount, currency):
+            made = _made_with(session, key)
+            if made is None or (made.amount, made.currency) != (amount, currency):
                 raise ProviderRefusedError("the key was used for another refund")
-            return f"simulated-{made.id}"
+            session.commit()
+            return _reference(made)
+
+    def find(self, key: UUID) -> str | None:
+        with self._session_factory() as session:
+            _limit_time(session)
+            made = _made_with(session, key)
+            return _reference(made) if made else None
+
+
+def _limit_time(session: Session) -> None:
+    session.execute(select(func.set_config("statement_timeout", str(TIMEOUT_MS), True)))
+
+
+def _made_with(session: Session, key: UUID) -> SimulatedRefund | None:
+    return session.scalar(select(SimulatedRefund).where(SimulatedRefund.idempotency_key == key))
+
+
+def _reference(made: SimulatedRefund) -> str:
+    return f"simulated-{made.id}"

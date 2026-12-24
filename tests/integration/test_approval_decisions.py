@@ -1,6 +1,7 @@
 """Approving and rejecting approval requests (Phase 3, slice 4)."""
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -315,13 +316,7 @@ def test_the_approval_limit(session, shop, case, ask, decide, amount, expected):
     set_order(session, shop.a.order, amount=Decimal(amount))
     session.refresh(shop.a.order)
     # Proposed while the limit was higher; the application's limit is the default.
-    higher = type(RULES)(
-        Decimal(90_000),
-        Decimal(90_000),
-        RULES.overdue_after,
-        RULES.expires_after,
-        RULES.start_within,
-    )
+    higher = replace(RULES, agent_limit=Decimal(90_000), manager_limit=Decimal(90_000))
     request_id = ask("agent_manager", rules=higher).id
     before = saved(session, case)
     assert outcome(decide("manager", "approve", request_id)) == expected

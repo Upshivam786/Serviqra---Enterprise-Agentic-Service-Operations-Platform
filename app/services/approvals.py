@@ -265,6 +265,40 @@ def _decide(
     return ApprovalView(request=request, now=now)
 
 
+def expire_request(session: Session, request_id: UUID) -> bool:
+    """End a pending request nobody decided in time, and release its case (D21, D25)."""
+    with case_change(session):
+        request = approval_repository.get_any(session, request_id)
+        if request is None:
+            raise ApprovalNotFoundError
+        case = case_repository.lock(session, request.case_id)
+        request = approval_repository.lock(session, request_id)
+        now = case_repository.clock(session)
+        if request.status is not ApprovalStatus.PENDING or not approval_policy.is_expired(
+            request.expires_at, now
+        ):
+            return False  # decided or cancelled meanwhile
+        finish(session, request, case, ApprovalStatus.EXPIRED, "approval.expired", None, now)
+    return True
+
+
+def mark_overdue(session: Session, request_id: UUID) -> bool:
+    """Record once that a pending request is overdue. Its case does not change (FR-039)."""
+    with case_change(session):
+        request = approval_repository.lock(session, request_id)
+        now = case_repository.clock(session)
+        if (
+            request is None
+            or request.overdue_recorded_at is not None
+            or not approval_policy.is_overdue(request.status, request.overdue_after, now)
+        ):
+            return False
+        request.overdue_recorded_at = now
+        session.flush()
+        record_audit(session, request, "approval.overdue", None)
+    return True
+
+
 def finish(
     session: Session,
     request: ApprovalRequest,
@@ -380,6 +414,7 @@ def _record_case_move(
 def list_requests(
     session: Session,
     caller: CallerContext,
+    rules: ApprovalRules,
     limit: int,
     offset: int,
     *,
@@ -391,7 +426,7 @@ def list_requests(
         raise denial
     scope = approval_policy.approval_scope(caller)
     now = case_repository.clock(session)
-    filters = {"now": now, "status": status, "case_id": case_id}
+    filters = {"now": now, "max_attempts": rules.max_attempts, "status": status, "case_id": case_id}
     requests: Sequence[ApprovalRequest] = []
     total = 0
     if scope.every_request:

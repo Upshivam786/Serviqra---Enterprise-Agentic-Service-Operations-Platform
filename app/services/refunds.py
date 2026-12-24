@@ -11,11 +11,15 @@ at any point can be recovered from what is saved:
 If the outcome is unknown, or the process stops after step 1, the request
 stays `executing`. It is never called failed, its order cannot get another
 request, and the same key can be sent again without paying twice.
+
+The background worker does that with `continue_refund`: again after each delay,
+up to the maximum number of attempts. Then the request is flagged for staff, and
+the worker only asks the provider, every hour, whether the refund was made (D32).
 """
 
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -36,8 +40,8 @@ from app.services.payment_provider import PaymentProvider, ProviderRefusedError
 
 logger = logging.getLogger(__name__)
 
-# How long one attempt may take before another process may take it over.
-CLAIM = timedelta(minutes=5)
+# How often the provider is asked about a refund that has no attempts left.
+CHECK_AGAIN_AFTER = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,7 @@ class StartedRefund:
     key: UUID  # the request's ID: the same for every attempt
     amount: Decimal
     currency: str
+    attempt: int  # only the latest attempt may report a refusal or an unknown result
 
 
 def approve_and_refund(
@@ -83,7 +88,7 @@ def run_refund(
     """Start an approved refund and make one attempt. Does nothing if it already started."""
     started = start_refund(session, rules, request_id)
     if started is not None:
-        attempt_refund(session, provider, started)
+        attempt_refund(session, rules, provider, started)
 
 
 def start_refund(session: Session, rules: ApprovalRules, request_id: UUID) -> StartedRefund | None:
@@ -113,38 +118,146 @@ def start_refund(session: Session, rules: ApprovalRules, request_id: UUID) -> St
             _fail(session, request, case, denial.code)
             return None
         request.status = ApprovalStatus.EXECUTING
-        request.attempts += 1
-        request.claimed_until = now + CLAIM
-        session.flush()
-        approvals.record_audit(session, request, "approval.execution_started", None)
-        return StartedRefund(key=request.id, amount=request.amount, currency=request.currency)
+        return _claim(session, request, now, rules)
 
 
-def attempt_refund(session: Session, provider: PaymentProvider, started: StartedRefund) -> None:
+def continue_refund(
+    session: Session, rules: ApprovalRules, provider: PaymentProvider, request_id: UUID
+) -> None:
+    """Take up an executing refund whose claim ended or whose delay passed.
+
+    Nothing is checked again: the refund may already have been made, so the only
+    way forward is to find out, with the same key (D30).
+    """
+    started = None
+    with case_change(session):
+        request = approval_repository.lock(session, request_id)
+        now = case_repository.clock(session)
+        if (
+            request is None
+            or request.status is not ApprovalStatus.EXECUTING
+            or not approval_policy.is_due_again(request.claimed_until, request.next_attempt_at, now)
+        ):
+            return  # another worker was faster
+        if approval_policy.retry_at(request.attempts, now, rules) is not None:
+            started = _claim(session, request, now, rules)
+        else:
+            _give_up(session, request, now)
+    if started is not None:
+        attempt_refund(session, rules, provider, started)
+    else:
+        _ask_provider(session, provider, request_id)
+
+
+def _claim(
+    session: Session, request: ApprovalRequest, now: datetime, rules: ApprovalRules
+) -> StartedRefund:
+    """Make the next attempt belong to this process alone, until the claim ends."""
+    request.attempts += 1
+    request.claimed_until = now + rules.claim
+    request.next_attempt_at = None
+    session.flush()
+    approvals.record_audit(session, request, "approval.execution_started", None)
+    return StartedRefund(
+        key=request.id,
+        amount=request.amount,
+        currency=request.currency,
+        attempt=request.attempts,
+    )
+
+
+def _give_up(session: Session, request: ApprovalRequest, now: datetime) -> None:
+    """No attempts are left. The request stays `executing` and is flagged for staff."""
+    first_time = request.claimed_until is not None
+    request.claimed_until = None
+    request.next_attempt_at = now + CHECK_AGAIN_AFTER
+    session.flush()
+    if first_time:
+        approvals.record_audit(session, request, "approval.needs_attention", None)
+
+
+def _ask_provider(session: Session, provider: PaymentProvider, request_id: UUID) -> None:
+    """Whether the refund was made after all. This never pays."""
+    try:
+        reference = provider.find(request_id)
+    except Exception as exc:
+        _log_needs_attention(request_id, type(exc).__name__)
+        return
+    if reference is None:
+        _log_needs_attention(request_id, None)
+    else:
+        _save_success(session, request_id, reference)
+
+
+def _log_needs_attention(request_id: UUID, error_type: str | None) -> None:
+    logger.error(
+        "refund needs attention: its outcome is unknown and no attempts are left",
+        extra={"approval_id": str(request_id), "error_type": error_type},
+    )
+
+
+def attempt_refund(
+    session: Session, rules: ApprovalRules, provider: PaymentProvider, started: StartedRefund
+) -> None:
     """Steps 2 and 3. Safe to repeat for a request that is still `executing`."""
+    details = {"approval_id": str(started.key), "attempt": started.attempt}
+    logger.info("refund attempt started", extra=details)
     try:
         reference = provider.refund(started.key, started.amount, started.currency)
     except ProviderRefusedError:
         with case_change(session):
             case, request, _ = _lock(session, started.key)
-            if request.status is ApprovalStatus.EXECUTING:
+            if _is_latest(request, started):
                 _fail(session, request, case, "provider_refused")
-        return
     except Exception as exc:
-        # Unknown: the refund may have been made. Leave everything as it is.
-        logger.warning(
-            "refund outcome unknown",
-            extra={"approval_id": str(started.key), "error_type": type(exc).__name__},
-        )
-        return
+        logger.warning("refund outcome unknown", extra=details | {"error_type": type(exc).__name__})
+        _save_unknown(session, rules, started)
+    else:
+        # True whichever attempt reports it: the key belongs to this refund only.
+        _save_success(session, started.key, reference)
 
+
+def _is_latest(request: ApprovalRequest, started: StartedRefund) -> bool:
+    """Whether nobody took over since this attempt began."""
+    return (
+        request.status is ApprovalStatus.EXECUTING
+        and request.attempts == started.attempt
+        and request.claimed_until is not None
+    )
+
+
+def _save_unknown(session: Session, rules: ApprovalRules, started: StartedRefund) -> None:
+    """The refund may have been made: plan the next attempt, or ask staff to look."""
     with case_change(session):
-        case, request, order = _lock(session, started.key)
-        if request.status is not ApprovalStatus.EXECUTING:
+        request = approval_repository.lock(session, started.key)
+        if request is None or not _is_latest(request, started):
+            return
+        now = case_repository.clock(session)
+        again = approval_policy.retry_at(request.attempts, now, rules)
+        if again is None:
+            _give_up(session, request, now)
+        else:
+            request.claimed_until = None
+            request.next_attempt_at = again
+    if again is None:
+        _log_needs_attention(started.key, None)
+
+
+def _save_success(session: Session, request_id: UUID, reference: str) -> None:
+    with case_change(session):
+        case, request, order = _lock(session, request_id)
+        if request.status is ApprovalStatus.EXECUTED:
             return  # another attempt with the same key has saved this result
+        if request.status is not ApprovalStatus.EXECUTING:
+            # Impossible while the provider keeps its word that a refusal is final.
+            logger.error(
+                "refund made for a request that had ended",
+                extra={"approval_id": str(request_id), "status": request.status.value},
+            )
+            return
         order.refunded = True
         request.provider_reference = reference
-        request.claimed_until = None
+        request.claimed_until = request.next_attempt_at = None
         status, now = ApprovalStatus.EXECUTED, case_repository.clock(session)
         approvals.finish(session, request, case, status, "approval.executed", None, now)
 
@@ -162,6 +275,6 @@ def _lock(session: Session, request_id: UUID) -> tuple[Case, ApprovalRequest, Or
 def _fail(session: Session, request: ApprovalRequest, case: Case, code: str) -> None:
     """The refund certainly had no effect. A new one needs a new request."""
     request.failure_code = code
-    request.claimed_until = None
+    request.claimed_until = request.next_attempt_at = None
     status, now = ApprovalStatus.FAILED, case_repository.clock(session)
     approvals.finish(session, request, case, status, "approval.failed", None, now)

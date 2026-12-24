@@ -50,22 +50,30 @@ router = APIRouter(prefix="/approvals", tags=["approvals"])
 def list_requests(
     caller: CurrentCaller,
     session: SessionDep,
+    rules: ApprovalRulesDep,
     status: ApprovalStatus | None = None,
     case_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: PageOffset = 0,
 ) -> ApprovalListResponse:
-    """Overdue requests first, then the newest. Agents see those on cases assigned to them."""
-    page = approvals.list_requests(session, caller, limit, offset, status=status, case_id=case_id)
-    return approval_list_response(page)
+    """Refunds that need attention first, then overdue requests, then the newest.
+
+    Agents see those on cases assigned to them.
+    """
+    page = approvals.list_requests(
+        session, caller, rules, limit, offset, status=status, case_id=case_id
+    )
+    return approval_list_response(page, rules)
 
 
 @router.get(
     "/{approval_id}",
     responses=error_responses(CasePermissionError, RoleConflictError, ApprovalNotFoundError),
 )
-def get_request(approval_id: UUID, caller: CurrentCaller, session: SessionDep) -> ApprovalResponse:
-    return approval_response(approvals.get_request(session, caller, approval_id))
+def get_request(
+    approval_id: UUID, caller: CurrentCaller, session: SessionDep, rules: ApprovalRulesDep
+) -> ApprovalResponse:
+    return approval_response(approvals.get_request(session, caller, approval_id), rules)
 
 
 @router.post(
@@ -79,10 +87,10 @@ def get_request(approval_id: UUID, caller: CurrentCaller, session: SessionDep) -
     ),
 )
 def cancel_request(
-    approval_id: UUID, caller: CurrentCaller, session: SessionDep
+    approval_id: UUID, caller: CurrentCaller, session: SessionDep, rules: ApprovalRulesDep
 ) -> ApprovalResponse:
     """Withdraw a pending request, as its proposer or a manager. The case returns to work."""
-    return approval_response(approvals.cancel_request(session, caller, approval_id))
+    return approval_response(approvals.cancel_request(session, caller, approval_id), rules)
 
 
 # Possible for both decisions.
@@ -125,7 +133,7 @@ def approve_request(
     that nothing was refunded.
     """
     view = refunds.approve_and_refund(session, caller, rules, provider, approval_id, note=body.note)
-    return approval_response(view)
+    return approval_response(view, rules)
 
 
 @router.post("/{approval_id}/reject", responses=error_responses(*_DECISION_ERRORS))
@@ -138,4 +146,4 @@ def reject_request(
 ) -> ApprovalResponse:
     """Reject someone else's request, as a manager. The case returns to work."""
     view = approvals.reject_request(session, caller, rules, approval_id, note=body.note)
-    return approval_response(view)
+    return approval_response(view, rules)

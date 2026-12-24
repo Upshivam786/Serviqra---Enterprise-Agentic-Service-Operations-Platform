@@ -1,6 +1,6 @@
 # Phase 3 design: approvals and business tools
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions from D19 on are in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Slices 1 to 5 are built. Written 23 December 2026.
+**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions from D19 on are in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Slices 1 to 6 are built. Written 23 December 2026.
 
 **Goal:** a manager approves or rejects each sensitive action, and an approved action takes effect exactly once. No AI in this phase.
 
@@ -74,7 +74,7 @@ The policy files contain **no amounts and no deadlines**, so all of these are **
 | A pending request is marked overdue after | 24 hours | FR-039, "escalation": it moves to the top of the managers' list. The case status does not change |
 | A pending request expires after | 72 hours | FR-039, "timeouts": nothing runs |
 | An approved action must start within | 24 hours | Otherwise it expires too, for example after a long outage |
-| Attempts to run | 5, after 0, 1, 5, 15 and 60 minutes | Then it fails for good |
+| Attempts to run | 5, after 0, 1, 5, 15 and 60 minutes | Then it needs attention (D32); it is never called failed (D30) |
 
 The sample orders cost between INR 19.99 and 399, so tests will use lower limits. Nothing is ever approved automatically.
 
@@ -154,11 +154,11 @@ If the recheck when approving fails, the request stays pending, and a manager ca
 
 | What happens | Result |
 |---|---|
-| Provider temporarily unavailable | Retried on the schedule in section 3 |
+| Provider unavailable, or no answer | Retried on the schedule in section 3 (D31) |
 | Provider refuses | `failed`, with its code |
-| Crash before or during step 2 | After the claim ends, the worker asks the provider about the key, and calls it only if the key is unknown |
+| Crash before or during step 2 | After the claim ends, the worker sends the same key again (D30). The provider answers with the refund it already made, or makes it |
 | Crash before step 3, or the result cannot be saved | The provider reports the refund as done; step 3 runs. The recheck is skipped, because the money has already moved |
-| Outcome still unknown after 5 attempts | Stays `executing`, is flagged for managers, and is checked hourly. It is never called failed while it might have worked |
+| Outcome still unknown after 5 attempts | Stays `executing`, is flagged for staff, and is checked hourly without paying (D32). It is never called failed while it might have worked |
 
 The simulated provider has its own table with a unique key, saves separately from our records, and can be told to fail in tests. With a real provider, "once" would also depend on it honouring the key.
 
@@ -169,7 +169,7 @@ The simulated provider has its own table with a unique key, saves separately fro
 | Audit record | Actor |
 |---|---|
 | `approval.proposed`, `approval.approved`, `approval.rejected`, `approval.cancelled` | The person |
-| `approval.overdue`, `approval.expired`, `approval.execution_started`, `approval.executed`, `approval.failed` | System |
+| `approval.overdue`, `approval.expired`, `approval.execution_started`, `approval.needs_attention`, `approval.executed`, `approval.failed` | System |
 | `approval.listed`, `approval.viewed` | Administrators and auditors (as D10) |
 
 Records hold IDs, action, amount, currency, states, codes and the attempt number. They never hold the reason or the note. Each is saved in the same transaction as its change.
@@ -188,7 +188,7 @@ Records hold IDs, action, amount, currency, states, codes and the attempt number
 | Method and path | Who | Body |
 |---|---|---|
 | `POST /cases/{id}/approvals` | Assigned agent, manager | action, reason code, reason, case version |
-| `GET /approvals` | Staff, as in section 2 | Filters: state, case. Paged, overdue first |
+| `GET /approvals` | Staff, as in section 2 | Filters: state, case. Paged, those that need attention first, then overdue |
 | `GET /approvals/{id}` | Staff, as in section 2 | – |
 | `POST /approvals/{id}/approve` | Manager, not the proposer | note, required if flagged |
 | `POST /approvals/{id}/reject` | Manager, not the proposer | note, required |

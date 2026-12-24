@@ -2,6 +2,7 @@
 
 import ast
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from itertools import product
@@ -32,6 +33,7 @@ from app.services.errors import (
     ProposerNotEligibleError,
     UnsupportedCurrencyError,
 )
+from tests.conftest import make_settings
 from tests.unit.test_case_policy import (
     CALLERS,
     CUSTOMER_ID,
@@ -55,6 +57,9 @@ RULES = ApprovalRules(
     overdue_after=timedelta(hours=24),
     expires_after=timedelta(hours=72),
     start_within=timedelta(hours=24),
+    claim=timedelta(minutes=5),
+    max_attempts=5,
+    retry_delays=tuple(timedelta(minutes=minutes) for minutes in (1, 5, 15, 60)),
 )
 AGENT = context(RoleName.SUPPORT_AGENT, teams=[TEAM])
 MANAGER = context(RoleName.MANAGER)
@@ -195,9 +200,7 @@ def test_proposal_limits(roles, limit):  # D20
 
 
 def test_limits_come_from_the_rules():
-    rules = ApprovalRules(
-        Decimal(5), Decimal(6), RULES.overdue_after, RULES.expires_after, RULES.start_within
-    )
+    rules = replace(RULES, agent_limit=Decimal(5), manager_limit=Decimal(6))
     for caller, amount, expected in (
         (AGENT, "5", None),
         (AGENT, "5.01", AmountOverLimitError),
@@ -479,6 +482,43 @@ def test_the_last_moment_to_start():  # D21
     start_by = NOW + RULES.start_within
     assert not policy.is_too_late_to_start(start_by, start_by - timedelta(microseconds=1))
     assert policy.is_too_late_to_start(start_by, start_by)
+
+
+# --- Running again after an unknown result (D31, D32) -----------------------------
+
+MOMENT = timedelta(microseconds=1)
+
+
+def test_the_default_settings_are_the_approved_rules():
+    assert ApprovalRules.of(make_settings()) == RULES
+
+
+def test_the_last_moment_of_a_pending_request():
+    assert not policy.is_expired(NOW, NOW - MOMENT)
+    assert policy.is_expired(NOW, NOW)
+
+
+@pytest.mark.parametrize(
+    ("claimed_until", "next_attempt_at"), [(NOW, None), (None, NOW), (NOW, NOW - MOMENT)]
+)
+def test_when_an_executing_request_may_be_taken_up(claimed_until, next_attempt_at):
+    assert not policy.is_due_again(claimed_until, next_attempt_at, NOW - MOMENT)
+    assert policy.is_due_again(claimed_until, next_attempt_at, NOW)
+
+
+def test_the_delays_between_attempts():
+    waits = [policy.retry_at(attempts, NOW, RULES) for attempts in (1, 2, 3, 4)]
+    assert waits == [NOW + timedelta(minutes=minutes) for minutes in (1, 5, 15, 60)]
+    assert policy.retry_at(5, NOW, RULES) is None
+    assert policy.retry_at(6, NOW, RULES) is None  # the setting was lowered since
+
+
+@pytest.mark.parametrize("status", list(A))
+def test_which_requests_need_attention(status):
+    executing = status is A.EXECUTING
+    assert policy.needs_attention(status, 5, None, RULES) is executing
+    assert not policy.needs_attention(status, 4, None, RULES)
+    assert not policy.needs_attention(status, 5, NOW, RULES)  # the last attempt is running
 
 
 # --- Purity ---------------------------------------------------------------------

@@ -1,7 +1,6 @@
 """Centralized authentication and authorization dependencies."""
 
 from collections.abc import Callable
-from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -30,13 +29,7 @@ SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 
 
 def get_approval_rules(settings: SettingsDep) -> ApprovalRules:
-    return ApprovalRules(
-        agent_limit=settings.refund_agent_limit,
-        manager_limit=settings.refund_manager_limit,
-        overdue_after=timedelta(hours=settings.approval_overdue_hours),
-        expires_after=timedelta(hours=settings.approval_expiry_hours),
-        start_within=timedelta(hours=settings.approval_start_hours),
-    )
+    return ApprovalRules.of(settings)
 
 
 ApprovalRulesDep = Annotated[ApprovalRules, Depends(get_approval_rules)]

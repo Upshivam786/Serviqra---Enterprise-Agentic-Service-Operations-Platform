@@ -11,6 +11,7 @@ from app.models import ApprovalAction, ApprovalRequest, ApprovalStatus, RefundRe
 from app.models.case import MAX_REASON_LENGTH
 from app.schemas.case import CaseVersion
 from app.services import approval_policy
+from app.services.approval_policy import ApprovalRules
 from app.services.approvals import ApprovalPage, ApprovalView
 
 
@@ -58,6 +59,9 @@ class ApprovalResponse(BaseModel):
     )
     status: ApprovalStatus
     overdue: bool
+    needs_attention: bool = Field(
+        description="Every attempt was used and it is still unknown whether the refund was made."
+    )
     requested_by_user_id: UUID
     created_at: datetime
     overdue_after: datetime
@@ -80,7 +84,7 @@ class ApprovalListResponse(BaseModel):
     total: int
 
 
-def _response(request: ApprovalRequest, now: datetime) -> ApprovalResponse:
+def _response(request: ApprovalRequest, now: datetime, rules: ApprovalRules) -> ApprovalResponse:
     return ApprovalResponse(
         id=request.id,
         action=request.action_type,
@@ -94,6 +98,9 @@ def _response(request: ApprovalRequest, now: datetime) -> ApprovalResponse:
         outside_window=request.outside_window,
         status=request.status,
         overdue=approval_policy.is_overdue(request.status, request.overdue_after, now),
+        needs_attention=approval_policy.needs_attention(
+            request.status, request.attempts, request.claimed_until, rules
+        ),
         requested_by_user_id=request.requested_by_user_id,
         created_at=request.created_at,
         overdue_after=request.overdue_after,
@@ -110,11 +117,11 @@ def _response(request: ApprovalRequest, now: datetime) -> ApprovalResponse:
     )
 
 
-def approval_response(view: ApprovalView) -> ApprovalResponse:
-    return _response(view.request, view.now)
+def approval_response(view: ApprovalView, rules: ApprovalRules) -> ApprovalResponse:
+    return _response(view.request, view.now, rules)
 
 
-def approval_list_response(page: ApprovalPage) -> ApprovalListResponse:
+def approval_list_response(page: ApprovalPage, rules: ApprovalRules) -> ApprovalListResponse:
     return ApprovalListResponse(
-        items=[_response(request, page.now) for request in page.requests], total=page.total
+        items=[_response(request, page.now, rules) for request in page.requests], total=page.total
     )

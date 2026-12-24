@@ -4,6 +4,8 @@
 `list-teams`, `add-team-member` and `remove-team-member` manage support teams.
 Commands that change accounts or teams ask for an administrator's password.
 The one exception is `create-user --bootstrap`, for the first administrator.
+`worker` runs the background worker, and `worker-health` reports whether the one
+in the same container is working.
 """
 
 import argparse
@@ -14,7 +16,9 @@ from uuid import UUID
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from app import worker
 from app.core.config import Environment, get_settings
+from app.core.logging import configure_logging
 from app.db import build_engine, build_session_factory
 from app.models import RoleName, User
 from app.repositories import support_teams as team_repository
@@ -58,6 +62,8 @@ def _parse_args() -> argparse.Namespace:
         command.add_argument("--email", required=True, help="the member's email")
     for command in (create_team, add_member, remove_member):
         command.add_argument("--admin-email", required=True, help=ADMIN_EMAIL_HELP)
+    commands.add_parser("worker", help="run the background worker until it is stopped")
+    commands.add_parser("worker-health", help="fail unless this container's worker is healthy")
     return parser.parse_args()
 
 
@@ -143,7 +149,14 @@ def _create_user(session: Session, args: argparse.Namespace) -> None:
 def main() -> None:
     args = _parse_args()
     settings = get_settings()
-    session_factory = build_session_factory(build_engine(settings))
+    if args.command == "worker-health":
+        sys.exit(0 if worker.is_healthy(settings.worker_poll_seconds) else "Worker is not healthy")
+    engine = build_engine(settings)
+    if args.command == "worker":
+        configure_logging(settings.log_level)
+        worker.run(settings, engine)
+        return
+    session_factory = build_session_factory(engine)
 
     if args.command == "seed":
         if settings.environment is Environment.PRODUCTION:

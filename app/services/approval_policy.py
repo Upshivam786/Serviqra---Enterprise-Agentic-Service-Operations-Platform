@@ -52,13 +52,31 @@ WINDOW_DAYS = {RefundReason.RETURN: 30, RefundReason.DAMAGED_OR_INCORRECT: 7}
 
 @dataclass(frozen=True)
 class ApprovalRules:
-    """The adjustable limits and deadlines (D20, D21), validated by the settings."""
+    """The adjustable limits, deadlines and retries (D20, D21, D31), validated by the settings."""
 
     agent_limit: Decimal
     manager_limit: Decimal
     overdue_after: timedelta
     expires_after: timedelta
     start_within: timedelta
+    claim: timedelta  # how long one attempt belongs to one process
+    max_attempts: int
+    retry_delays: tuple[timedelta, ...]  # after the first attempt, the second, ...
+
+    @classmethod
+    def of(cls, settings: Any) -> "ApprovalRules":
+        return cls(
+            agent_limit=settings.refund_agent_limit,
+            manager_limit=settings.refund_manager_limit,
+            overdue_after=timedelta(hours=settings.approval_overdue_hours),
+            expires_after=timedelta(hours=settings.approval_expiry_hours),
+            start_within=timedelta(hours=settings.approval_start_hours),
+            claim=timedelta(seconds=settings.refund_claim_seconds),
+            max_attempts=settings.refund_max_attempts,
+            retry_delays=tuple(
+                timedelta(seconds=delay) for delay in settings.refund_retry_delays_seconds
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -261,6 +279,36 @@ def deny_execution(
     return None
 
 
+def is_expired(expires_at: datetime, now: datetime) -> bool:
+    return now >= expires_at
+
+
+def is_due_again(
+    claimed_until: datetime | None, next_attempt_at: datetime | None, now: datetime
+) -> bool:
+    """Whether an executing request may be taken up: its claim ended, or its delay passed."""
+    due = claimed_until or next_attempt_at
+    return due is None or now >= due
+
+
+def retry_at(attempts: int, now: datetime, rules: ApprovalRules) -> datetime | None:
+    """When to try again after this many attempts, or None if none are left (D31)."""
+    if attempts >= rules.max_attempts:
+        return None
+    return now + rules.retry_delays[attempts - 1]
+
+
+def needs_attention(
+    status: ApprovalStatus, attempts: int, claimed_until: datetime | None, rules: ApprovalRules
+) -> bool:
+    """Every attempt was used and the outcome is still unknown: a person must look (D32)."""
+    return (
+        status is ApprovalStatus.EXECUTING
+        and attempts >= rules.max_attempts
+        and claimed_until is None
+    )
+
+
 def is_too_late_to_start(start_by: datetime, now: datetime) -> bool:
     return now >= start_by
 
@@ -312,7 +360,7 @@ def deny_decision(
         return OwnProposalError()
     if request.status is not ApprovalStatus.PENDING:
         return AlreadyDecidedError()
-    if now >= request.expires_at:
+    if is_expired(request.expires_at, now):
         return ApprovalExpiredError()
     if approve and unmet:
         return unmet

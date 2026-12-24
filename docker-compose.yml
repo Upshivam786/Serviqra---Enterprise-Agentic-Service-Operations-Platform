@@ -11,6 +11,24 @@ x-database-env: &database-env
   POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
 
+# The API and the worker apply the same rules, so they share their settings.
+x-app-env: &app-env
+  <<: *database-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set it in .env}
+  ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+  # Empty means the default in app/core/config.py.
+  REFUND_AGENT_LIMIT: ${REFUND_AGENT_LIMIT:-}
+  REFUND_MANAGER_LIMIT: ${REFUND_MANAGER_LIMIT:-}
+  APPROVAL_OVERDUE_HOURS: ${APPROVAL_OVERDUE_HOURS:-}
+  APPROVAL_EXPIRY_HOURS: ${APPROVAL_EXPIRY_HOURS:-}
+  APPROVAL_START_HOURS: ${APPROVAL_START_HOURS:-}
+  REFUND_CLAIM_SECONDS: ${REFUND_CLAIM_SECONDS:-}
+  REFUND_MAX_ATTEMPTS: ${REFUND_MAX_ATTEMPTS:-}
+  REFUND_RETRY_DELAYS_SECONDS: ${REFUND_RETRY_DELAYS_SECONDS:-}
+  WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-}
+
 services:
   postgres:
     image: postgres:17
@@ -43,20 +61,28 @@ services:
   # Health check: see HEALTHCHECK in the Dockerfile.
   api:
     <<: *app
-    environment:
-      <<: *database-env
-      ENVIRONMENT: ${ENVIRONMENT:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set it in .env}
-      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
-      # Empty means the default in app/core/config.py.
-      REFUND_AGENT_LIMIT: ${REFUND_AGENT_LIMIT:-}
-      REFUND_MANAGER_LIMIT: ${REFUND_MANAGER_LIMIT:-}
-      APPROVAL_OVERDUE_HOURS: ${APPROVAL_OVERDUE_HOURS:-}
-      APPROVAL_EXPIRY_HOURS: ${APPROVAL_EXPIRY_HOURS:-}
-      APPROVAL_START_HOURS: ${APPROVAL_START_HOURS:-}
+    environment: *app-env
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Deadlines, retries and recovery of refunds. Several may run at once, for
+  # example with `--scale worker=2`.
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.cli", "worker"]
+    environment: *app-env
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.cli", "worker-health"]
+      interval: 15s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+    # Longer than one provider call, so that stopping never interrupts one.
+    stop_grace_period: 40s
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -5,6 +5,7 @@ what is left in the database when something stops halfway.
 """
 
 import threading
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -87,7 +88,7 @@ class Provider:
     def __init__(self, engine, *, before=None, after=None):
         self.real = SimulatedPaymentProvider(sessionmaker(engine, expire_on_commit=False))
         self.before, self.after = before, after
-        self.calls = []
+        self.calls, self.lookups = [], []
 
     def refund(self, key, amount, currency):
         self.calls.append((key, amount, currency))
@@ -95,6 +96,10 @@ class Provider:
         reference = self.real.refund(key, amount, currency)
         self._happen(self.after)
         return reference
+
+    def find(self, key):
+        self.lookups.append(key)
+        return self.real.find(key)
 
     @staticmethod
     def _happen(step):
@@ -138,6 +143,7 @@ def state(engine, live):
             status=request.status.value,
             attempts=request.attempts,
             claimed_until=request.claimed_until,
+            next_attempt_at=request.next_attempt_at,
             reference=request.provider_reference,
             failure_code=request.failure_code,
             finished=request.finished_at is not None,
@@ -151,7 +157,8 @@ def state(engine, live):
 def assert_refunded_once(engine, live):
     now = state(engine, live)
     assert (now.status, now.refunded, now.payments, now.finished) == ("executed", True, 1, True)
-    assert now.reference and now.claimed_until is None and now.failure_code is None
+    assert now.claimed_until is now.next_attempt_at is now.failure_code is None
+    assert now.reference
     assert now.case is S.IN_PROGRESS
     assert audited(engine, "approval.executed") == 1
     assert audited(engine, "approval.failed") == 0
@@ -281,7 +288,7 @@ def test_a_refusal_is_recorded_and_releases_the_case(engine, pending):
     now = state(engine, pending)
     assert (now.status, now.refunded, now.payments, now.finished) == ("failed", False, 0, True)
     assert (now.case, now.version) == (S.IN_PROGRESS, version + 1)
-    assert now.reference is now.claimed_until is None
+    assert now.reference is now.claimed_until is now.next_attempt_at is None
     with Session(engine) as session:
         record = session.scalars(
             select(AuditEvent).where(AuditEvent.action == "approval.failed")
@@ -302,11 +309,13 @@ def test_a_refusal_is_recorded_and_releases_the_case(engine, pending):
 # --- An unknown outcome ---------------------------------------------------------
 
 
-def assert_unresolved(engine, live):
+def assert_unresolved(engine, live, attempts=1):
     """Still `executing`: nobody can end it, replace it or finish its case."""
     now = state(engine, live)
-    assert (now.status, now.attempts, now.finished) == ("executing", 1, False)
-    assert now.claimed_until is not None and now.failure_code is None
+    assert (now.status, now.attempts, now.finished) == ("executing", attempts, False)
+    # Either an attempt may still be running, or the next one is planned.
+    assert (now.claimed_until is None) != (now.next_attempt_at is None)
+    assert now.failure_code is None
     assert (now.case, now.refunded) == (S.WAITING_FOR_APPROVAL, False)
     for user, operation, args, kwargs, error in (
         (*proposal(live.manager, live.second.id, 1), ApprovalOpenError),
@@ -333,10 +342,22 @@ def assert_unresolved(engine, live):
     return now
 
 
+def make_due(engine, live):
+    """Let the claim end, or the delay pass, right now."""
+    now = func.now()
+    with engine.begin() as connection:
+        for column in (ApprovalRequest.claimed_until, ApprovalRequest.next_attempt_at):
+            connection.execute(
+                update(ApprovalRequest)
+                .where(ApprovalRequest.id == live.request.id, column.is_not(None))
+                .values({column: now})
+            )
+
+
 def recover(engine, live):
-    """What the worker will do: send the same key again and save the answer."""
-    started = refunds.StartedRefund(live.request.id, live.request.amount, live.request.currency)
-    in_session(engine, refunds.attempt_refund, Provider(engine), started)
+    """What the worker does: send the same key again and save the answer."""
+    make_due(engine, live)
+    in_session(engine, refunds.continue_refund, RULES, Provider(engine), live.request.id)
 
 
 @pytest.mark.parametrize("paid", [False, True])
@@ -438,9 +459,7 @@ def lower_limits(session, live):
     """Nothing in the database changes: the test uses other rules."""
 
 
-LOWERED = type(RULES)(
-    Decimal(1), Decimal(10), RULES.overdue_after, RULES.expires_after, RULES.start_within
-)
+LOWERED = replace(RULES, agent_limit=Decimal(1), manager_limit=Decimal(10))
 
 
 @pytest.mark.parametrize(
@@ -527,7 +546,7 @@ def test_two_simultaneous_attempts_pay_and_save_once(engine, approved):
     provider = Provider(engine, before=together.wait, after=paid.wait)
 
     def attempt():
-        in_session(engine, refunds.attempt_refund, provider, started)
+        in_session(engine, refunds.attempt_refund, RULES, provider, started)
 
     # The slower one finds the result saved: that is not an error.
     assert run_together(attempt, attempt) == [None, None]

@@ -343,4 +343,4 @@ def propose_action(
         reason_code=body.reason_code,
         reason=body.reason,
     )
-    return approval_response(view)
+    return approval_response(view, rules)

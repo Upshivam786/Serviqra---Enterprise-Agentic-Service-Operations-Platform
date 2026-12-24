@@ -1,10 +1,10 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds are proposed, approved or rejected, and run with a simulated payment provider. Recovery after an interruption comes next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds are proposed, approved or rejected, and run with a simulated payment provider, and a background worker handles deadlines, retries and recovery. The tool layer comes next.
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, and managing support teams through the CLI.
-- **Not built yet:** the background worker that expires old requests and finishes interrupted refunds, agents, RAG and the frontend screens.
+- **Not built yet:** agents and their tools, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -14,7 +14,7 @@ Needs Docker with Compose.
 
 ```bash
 cp .env.example .env        # then replace every "replace-me" value
-docker compose up --build -d --wait api
+docker compose up --build -d --wait api worker
 curl http://localhost:8000/health
 ```
 
@@ -49,9 +49,19 @@ A support agent proposes a refund on a case assigned to them, or a manager on an
 
 After any of these results the case returns to in progress. Refunds are always the full order amount and are **only simulated**: no real payment provider is connected, and no money moves.
 
-If the provider's answer is unknown, for example after a timeout or a crash, the request stays `executing` and the order cannot get another refund request. Nothing finishes such a request until the background worker is built.
+If the provider's answer is unknown, for example after a timeout or a crash, the request stays `executing` and the order cannot get another refund request. It is never reported as failed, and the background worker finishes it.
 
-Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. An expired request can no longer be approved or rejected. Until the background worker is built it stays pending, and a manager can cancel it.
+The **background worker** is the `worker` service in Compose, or `python -m app.cli worker`. It:
+
+- marks a pending request as overdue after 24 hours, and expires it after 72, which returns its case to in progress;
+- starts an approved refund that a crash kept from starting, or ends it if it no longer holds or is too late;
+- repeats a refund with an unknown result after 1, 5, 15 and 60 minutes, always with the same key, so it is never paid twice.
+
+After 5 attempts without a clear result the refund **needs attention**: `needs_attention` is true in `GET /api/v1/approvals`, such requests are listed first, and the worker logs an error. The worker then asks the provider every hour whether the refund was made, but does not try to pay again. To allow more attempts, raise `REFUND_MAX_ATTEMPTS`, add a delay to `REFUND_RETRY_DELAYS_SECONDS`, and restart the API and the worker.
+
+Several workers may run at once, for example with `docker compose up -d --scale worker=2 worker`. A worker is unhealthy in `docker compose ps` when it cannot reach the database or stops making progress.
+
+Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. An expired request can no longer be approved or rejected, even if the worker is not running.
 
 ## Develop locally
 
