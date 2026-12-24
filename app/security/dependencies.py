@@ -15,6 +15,8 @@ from app.security.tokens import InvalidTokenError, decode_access_token
 from app.services.approval_policy import ApprovalRules
 from app.services.caller import build_caller_context
 from app.services.case_policy import CallerContext
+from app.services.draft_limits import DraftLimits
+from app.services.drafts import DraftModel
 from app.services.knowledge_search import SearchEngine
 from app.services.payment_provider import PaymentProvider
 
@@ -48,6 +50,18 @@ def get_search_engine(request: Request) -> SearchEngine | None:
 
 
 SearchEngineDep = Annotated[SearchEngine | None, Depends(get_search_engine)]
+
+
+def get_draft_model(request: Request) -> DraftModel | None:
+    return request.app.state.draft_model
+
+
+def get_draft_limits(request: Request) -> DraftLimits:
+    return request.app.state.draft_limits
+
+
+DraftModelDep = Annotated[DraftModel | None, Depends(get_draft_model)]
+DraftLimitsDep = Annotated[DraftLimits, Depends(get_draft_limits)]
 
 
 def get_current_user(

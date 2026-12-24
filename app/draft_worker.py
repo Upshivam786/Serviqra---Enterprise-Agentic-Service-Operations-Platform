@@ -17,6 +17,7 @@ from app.agents.fake_answers import FAKE_ANSWERS
 from app.core.config import Settings
 from app.db import build_session_factory
 from app.repositories import drafts as draft_repository
+from app.services import draft_decisions
 from app.services.chat_models import ChatModel, build_chat_model
 from app.services.draft_limits import DraftLimits
 from app.tools.runner import ToolRunner
@@ -57,6 +58,8 @@ class DraftWorker(JobLoop):
         self._jobs = (
             Job("draft", draft_repository.due, self._draft),
             Job("clean_up", draft_repository.finished_with_checkpoints, self._clean_up),
+            Job("expire", draft_decisions.to_expire, draft_decisions.expire),
+            Job("forget", draft_decisions.to_forget, draft_decisions.forget),
         )
 
     def _draft(self, _session: Session, run_id: UUID) -> None:

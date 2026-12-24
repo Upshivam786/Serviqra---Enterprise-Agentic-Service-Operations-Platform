@@ -373,27 +373,27 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 |---|---|---|
 | FR-001 | Complete | `POST /api/v1/cases`. Only customers create cases, by approved decision. |
 | FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
-| FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The draft worker suggests a category, but nobody can accept it yet, and its quality is not measured. Intent is never set. |
-| FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The draft worker suggests one, but nobody can accept it yet, and its quality is not measured. |
+| FR-003 | Partial | Drafts suggest one of the six categories, and the assigned agent accepts, changes or rejects it. Intent is never set (D63). How good the suggestions of a real model are is not measured. |
+| FR-004 | Complete | Every case has a priority. Drafts suggest one, and the assigned agent accepts, changes or rejects it (D63). How good the suggestions of a real model are is measured under FR-058. |
 | FR-005 | Complete | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Proposing a refund moves a case to waiting for approval, and every way that request can end returns it to in progress. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
 | FR-010 | Complete | AI drafts are made by a LangGraph workflow in a worker of its own. |
-| FR-011 | Partial | Code coordinates the steps for classification, investigation and knowledge (design section 2). Drafting a reply is missing. |
-| FR-012 | Partial | Each step has fixed instructions, one form for its answer and its own list of reading tools. The steps that write and check a reply are missing. |
+| FR-011 | Partial | Code coordinates the steps for classification, investigation, knowledge and the reply (design section 2). Agents that act do not exist yet. |
+| FR-012 | Complete | Each step has fixed instructions, one form for its answer and its own list of reading tools. No step can write. |
 | FR-013 | Complete | The steps exchange one typed state of IDs and checked answers, saved after each step and encrypted. |
 | FR-014 | Complete | Code branches on checked values: go on, ask once more, hand over to a person, or stop. |
 | FR-015 | Complete | A failed run leaves the case unchanged and keeps what was finished. Tested with a crash at every step, simultaneous workers, lost access, and models that refuse, fail or answer wrongly. |
-| FR-016 | Partial | Every run is stored with its last step, attempts, result and model calls, and its start and end are audited. Nobody can read this through the API yet. |
+| FR-016 | Complete | Every run is stored with its last step, attempts, result, model calls and decisions, and is audited. Staff who may read the internal notes of a case can read its drafts through the API. |
 | FR-017 | Complete | Administrators create documents and upload versions. Only the uploader can approve one (D42), and only approved versions are published. |
 | FR-018 | Complete | Text, Markdown and PDF files, read in a separate process with limits. Scans, encrypted, damaged and too long files are refused with a reason. |
 | FR-019 | Complete | Documents are split into passages and embedded with a real model through OpenRouter (D50). That is off by default and limited to sample data (D55). |
 | FR-020 | Complete | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL from which Qdrant is repaired or rebuilt. |
-| FR-021 | Partial | The workflow asks up to two questions about policies and searches documents that the agent and customers may both read. How well it does this with a real model is not measured. |
-| FR-022 | Partial | Literal quotations with their passage and version are checked by code and saved. There is no reply yet that shows them. |
-| FR-023 | Partial | A question that the documents do not fully answer ends as a handover to a person. No route shows that yet, and its quality is not measured. |
+| FR-021 | Partial | The workflow asks up to two questions about policies, searches documents that the agent and customers may both read, and drafts only from proven quotations. How well it does this with a real model is not measured. |
+| FR-022 | Complete | Every policy sentence of a draft names a quotation that code checked. An accepted reply ends with the titles and sections of its sources (D75). An edited sentence loses its source, and the agent must confirm that (D74). |
+| FR-023 | Complete | A case that the documents do not fully answer gets no reply and ends as a handover to a person, with the reason in words. How often a real model recognizes this is measured under FR-058. |
 | FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
 | FR-025 | Partial | The draft workflow reads cases, orders, customers and documents through the tools. Messages, notes and quoted passages come from the same services, with the same permissions. No agent changes anything yet. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
@@ -419,7 +419,8 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data. The draft workflow reads only the case it was asked about, as the person who asked, and only cases of synthetic customers. Memory does not exist yet. |
 | FR-053 | Complete | Each run has an ID, which is in its log lines, its model calls and its audit records. |
 | FR-056 | Complete | Tokens and cost of every model call are stored. An unknown cost counts as the highest possible one. Tested against stand-ins, not yet with a real provider. |
-| FR-057 | Partial | Failed calls and runs are stored and logged with a fixed code. No route or screen shows them yet. |
+| FR-057 | Complete | Failed calls and runs are stored and logged with a fixed code, and the API shows staff the code and what to do. |
+| FR-058 | Partial | `measure-search` measured the retrieval with a real model. `measure-drafts` compares category, priority, handovers and citations with 60 labelled cases, so far only with the fake model. The labels are proposals until a person has checked them. |
 | FR-059 | Partial | Logs, audit records and stored errors hold no text of cases, prompts, answers or documents, and sending traces to LangSmith is switched off in code. Traces do not exist yet (D61). |
 
 ### Decisions on case changes
@@ -508,3 +509,5 @@ Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-ag
 - **D71, more than two policy questions:** the model gets one more try. If it still lists more than two, a person takes over with the reason "more than two policy questions". The category, the summary and every question are kept. No question is ever dropped silently.
 - **D72, cost of searches:** it does not count towards the limits on cost. It is below $0.00001 per draft, and the limit on searches covers it.
 - **D73, searches per attempt:** the limit of two searches applies to each attempt of a draft. With three attempts there can be six, and each counts towards the person's limit on searches.
+- **D74, editing a sentence with a source:** staff may change any sentence. One that was changed or removed loses its source, so no document is named as proof for words it was not checked against. Before accepting, staff see a warning that names each of these sentences and must confirm exactly those. Without that, the API refuses with `source_loss_not_confirmed`. The audit records the confirmation by the numbers of the sentences, never with the text.
+- **D75, sources for the customer:** the app adds one line under an accepted reply, such as "Sources: Returns policy (Part 2)". It names only documents of sentences that kept their source. Staff see it before they accept, and cannot write it themselves.

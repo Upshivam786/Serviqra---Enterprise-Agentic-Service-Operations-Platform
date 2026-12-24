@@ -20,7 +20,7 @@ _FORMS = (
     (re.compile(rf"(?<!\d){_DIGITS}{{12,18}}(?!\d)"), "[CARD]"),
     (re.compile(rf"(?<!\d)\+?{_DIGITS}{{8,14}}(?!\d)"), "[PHONE]"),
 )
-_PLACEHOLDER = re.compile(
+PLACEHOLDER = re.compile(
     r"(\[(?:CUSTOMER|ORDER|CASE|EMAIL|ID|OTHER CASE|OTHER ORDER|CARD|PHONE|PERSON)\])"
 )
 _COMMON = {"customer", "user", "agent", "the"}  # parts of names that are ordinary words here
@@ -50,6 +50,11 @@ class Redactor:
                 text = _replace(text, part, CUSTOMER, flags=0)
         return text
 
+    @staticmethod
+    def without_own_placeholders(text: str) -> str:
+        """Without those that `restore` can put back, if there is an order."""
+        return re.sub("|".join(map(re.escape, (CUSTOMER, ORDER, CASE))), "", text)
+
     def restore(self, text: str) -> str:
         """Put back what staff may see anyway: the case's own customer, order and number."""
         known = {CASE: self.case_number, CUSTOMER: self.customer_name}
@@ -60,6 +65,11 @@ class Redactor:
         )
 
 
+def has_personal_data(text: str) -> bool:
+    """Whether anything in it has the form of an address, a number or an ID."""
+    return any(pattern.search(text) for pattern, _ in _FORMS)
+
+
 def _replace(text: str, known: str, placeholder: str, flags: re.RegexFlag | int = re.I) -> str:
     known = known.strip()
     if not known:
@@ -67,6 +77,6 @@ def _replace(text: str, known: str, placeholder: str, flags: re.RegexFlag | int 
     pattern = r"\s+".join(map(re.escape, known.split()))
     found = re.compile(rf"(?<!\w){pattern}(?!\w)", flags)
     # Never inside a placeholder: "Order" could be somebody's name.
-    parts = _PLACEHOLDER.split(text)
+    parts = PLACEHOLDER.split(text)
     parts[::2] = [found.sub(lambda _: placeholder, part) for part in parts[::2]]
     return "".join(parts)

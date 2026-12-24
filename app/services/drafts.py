@@ -85,6 +85,7 @@ class DraftParts:
     summary: str | None = field(default=None, repr=False)
     questions: list[dict[str, Any]] = field(default_factory=list, repr=False)
     citations: list[dict[str, Any]] = field(default_factory=list, repr=False)
+    reply: str | None = field(default=None, repr=False)  # only once it passed every check
 
     @property
     def is_empty(self) -> bool:
@@ -103,7 +104,7 @@ def request_draft(
 ) -> DraftRun:
     """The case's unfinished run, or a new one. `model` is None while drafts are off."""
     # Checked before locking too, so nobody can hold up a case that is not theirs.
-    _check(session, caller, case_repository.get_any(session, case_id))
+    check_access(session, caller, case_repository.get_any(session, case_id))
     if model is None:
         raise DraftsOffError
     with case_change(session):
@@ -111,7 +112,7 @@ def request_draft(
         current = reload_caller_context(session, caller)
         if current is None:
             raise CaseNotFoundError
-        _check(session, current, case)
+        check_access(session, current, case)
         run = draft_repository.lock_unfinished(session, case_id)
         if run is not None:
             if run.requested_by_user_id == current.user_id:
@@ -150,7 +151,8 @@ def _denial(session: Session, caller: CallerContext, case: Case | None) -> Domai
     return draft_policy.deny_draft(caller, CaseFacts.of(case), is_sample=customer.is_sample)
 
 
-def _check(session: Session, caller: CallerContext, case: Case | None) -> None:
+def check_access(session: Session, caller: CallerContext, case: Case | None) -> None:
+    """For asking and for deciding: only the assigned support agent."""
     denial = _denial(session, caller, case)
     if denial:
         raise denial
@@ -310,6 +312,7 @@ def _save(
         run_id=run.id,
         summary=parts.summary,
         questions=parts.questions,
+        reply=None if handover or run.status is DraftRunStatus.FAILED else parts.reply,
         handover_reason=handover,
         messages_left_out=parts.messages_left_out,
         case_version=basis["case_version"],
