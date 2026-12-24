@@ -1,6 +1,12 @@
 """Importing this package registers every model on `Base.metadata`."""
 
-from app.models.approval import ApprovalRequest, ApprovalStatus
+from app.models.approval import (
+    ApprovalAction,
+    ApprovalRequest,
+    ApprovalStatus,
+    RefundReason,
+    SimulatedRefund,
+)
 from app.models.audit import AuditEvent
 from app.models.base import Base
 from app.models.case import (
@@ -21,6 +27,7 @@ from app.models.support_team import SupportTeam, SupportTeamMember
 from app.models.user import Role, RoleName, User, UserRole
 
 __all__ = [
+    "ApprovalAction",
     "ApprovalRequest",
     "ApprovalStatus",
     "AuditEvent",
@@ -38,8 +45,10 @@ __all__ = [
     "Customer",
     "Order",
     "OrderStatus",
+    "RefundReason",
     "Role",
     "RoleName",
+    "SimulatedRefund",
     "SupportTeam",
     "SupportTeamMember",
     "User",

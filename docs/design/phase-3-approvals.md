@@ -1,10 +1,10 @@
 # Phase 3 design: approvals and business tools
 
-**Status:** proposal, waiting for approval. Nothing here is built. Written 23 December 2026.
+**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions are D19 to D27 in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Written 23 December 2026.
 
 **Goal:** a manager approves or rejects each sensitive action, and an approved action takes effect exactly once. No AI in this phase.
 
-**How to read values:** each limit, deadline and rule names its source. Anything marked **proposed** is only a suggestion.
+**How to read values:** each limit, deadline and rule names its source. Anything marked **proposed** came from this design rather than a policy file.
 
 ## 1. Actions
 
@@ -63,7 +63,7 @@ The reason code is `not_delivered`, `return` or `damaged_or_incorrect` (**propos
 
 ## 3. Limits and deadlines
 
-The policy files contain **no amounts and no deadlines**, so all of these are **proposed**. They become settings with these defaults.
+The policy files contain **no amounts and no deadlines**, so all of these are **proposed**. They are settings with these defaults, and the application refuses to start with invalid ones.
 
 | Value | Proposed | Note |
 |---|---|---|
@@ -82,7 +82,8 @@ The sample orders cost between INR 19.99 and 399, so tests will use lower limits
 ```
 pending ──► approved ──► executing ──► executed
    │            │            │
-   ├► rejected  └► expired   └► failed
+   ├► rejected  ├► expired   └► failed
+   │            └► failed
    ├► cancelled
    └► expired
 ```
@@ -98,7 +99,7 @@ pending ──► approved ──► executing ──► executed
 | `expired` | Too late; nothing ran | System |
 | `failed` | Certainly had no effect | System |
 
-The last five are final. To try again, someone makes a new proposal, which needs a new approval. An approval cannot be withdrawn once given, because running starts at once.
+The last five are final. If the recheck before running fails, a request goes from `approved` straight to `failed`. To try again, someone makes a new proposal, which needs a new approval. An approval cannot be withdrawn once given, because running starts at once.
 
 ### Effect on the case
 
@@ -113,6 +114,8 @@ Only transitions already in `case_policy.TRANSITIONS` are used, all through `den
 | Final state, but the case was escalated meanwhile | Stays escalated; only a manager moves it on (D6) |
 
 No other status allows a proposal. The outcome never resolves the case: a person does, with a summary.
+
+**A request never leaves its case blocked (D25).** Every final state releases the case in the same transaction. A manager can cancel any pending request, including one past its deadline.
 
 **One new rule is needed (proposed).** Today a manager could resolve an escalated case while its refund is still open, and the refund could then run on a resolved or closed case. So an escalated case with an open approval cannot change status until the approval is decided or cancelled. The error is `approval_open`. Replies, notes, assignment, category and priority stay possible.
 
@@ -256,4 +259,4 @@ Each is one commit with its own tests, and leaves everything working.
 5. **Escalated cases with an open approval cannot change status until it is decided or cancelled?** Recommended: yes. This adds a rule to `case_policy.py`.
 6. **Migration 0004 and a background worker service?** Recommended: yes. Without the worker, deadlines and crash recovery would depend on someone opening the request.
 
-Approved answers will be added to the decisions list from D19.
+All six recommended answers were approved on 24 December 2026.

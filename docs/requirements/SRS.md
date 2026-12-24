@@ -398,3 +398,17 @@ Approved on 23 December 2026. The numbers continue the project's decision list, 
 - **D16, reopening:** a reopened case is in progress. It keeps its assignee only if they are active, are still a support agent and still belong to the case's team. Otherwise the case returns unassigned to its team's queue, or to triage if the team is inactive. The history (staff only) and the audit record show this. All other status changes keep the team and assignee.
 - **D17, case version for customers:** customers receive the case version and must send it to confirm closure, so they cannot close a case that has changed since they last saw it.
 - **D18, simultaneous notes:** replies and internal notes need no case version, as before (R2), but a simultaneous change no longer refuses them. They wait up to 5 seconds for the case, then are checked against what it has become: its visibility, the writer's permission and its status. A reply increases the case version, so changes based on an older view are refused. An internal note changes nothing a customer can see, including the version. A note to a case closed meanwhile is refused with `case_closed`. If the wait is too long, nothing is saved and the answer is `concurrent_update`, which can be retried. R2 still applies to every other change.
+
+### Decisions on approvals
+
+Approved on 24 December 2026. The [Phase 3 design](../design/phase-3-approvals.md) describes how they fit together.
+
+- **D19, what is refunded:** always the full order amount. The amount and currency come from the order, never from the request, and only orders in INR can be refunded.
+- **D20, limits:** a support agent proposes refunds up to INR 10,000; a manager proposes and approves up to INR 50,000. Anything higher is refused. Both are settings, and a limit itself is still allowed.
+- **D21, deadlines:** a pending request is overdue after 24 hours and expires after 72. An approved refund must start within 24 hours. All three are settings. A changed setting applies to new requests and decisions, not to deadlines already given.
+- **D22, late requests:** returns after 30 days and damage reports after 7 days may still be proposed. They are flagged, and approving one needs a note.
+- **D23, escalated cases:** an escalated case cannot change status while its approval request is open (`approval_open`).
+- **D24, one refund per order:** an order has at most one open or successful refund request, and a case at most one open request. The database enforces both.
+- **D25, no blocked cases:** cancelling, rejecting or expiring a request returns the case from waiting for approval to in progress, in the same transaction. A case escalated meanwhile stays escalated, and a manager can move it on again. A manager can cancel any pending request, even one past its deadline.
+- **D26, settings:** the application refuses to start with invalid limits or deadlines.
+- **D27, storage and timing:** migration 0004 stores the workflow, and a background worker will handle deadlines, retries and recovery.

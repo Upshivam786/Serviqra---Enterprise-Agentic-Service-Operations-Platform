@@ -112,7 +112,8 @@ def phase_1_rows(engine, alembic_config, password_hash):
             )
         yield ids
     finally:
-        command.upgrade(alembic_config, "head")
+        # Not to head yet: 0004 refuses approval requests from before it.
+        command.upgrade(alembic_config, "0003")
         with engine.begin() as connection:
             for sql in (
                 "DELETE FROM audit_events WHERE id = :audit_id",
@@ -123,6 +124,7 @@ def phase_1_rows(engine, alembic_config, password_hash):
                 "DELETE FROM users WHERE id IN (:user_id, :manager_id)",
             ):
                 connection.execute(text(sql), ids)
+        command.upgrade(alembic_config, "head")
 
 
 def test_0002_preserves_phase_1_data_up_and_down(engine, alembic_config, phase_1_rows):

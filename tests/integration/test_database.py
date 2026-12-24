@@ -7,8 +7,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.models import (
-    ApprovalRequest,
-    ApprovalStatus,
     Customer,
     Order,
     OrderStatus,
@@ -121,29 +119,6 @@ def test_customer_order_relationship(session, shop):
     with pytest.raises(IntegrityError) as error, session.begin_nested():
         session.execute(text("DELETE FROM customers WHERE id = :id"), {"id": shop.a.customer.id})
     assert error.value.orig.diag.constraint_name == "fk_orders_customer_id_customers"
-
-
-def test_approval_decision_constraints(session, make_user):
-    agent = make_user(email="agent@example.com")
-    manager = make_user(email="manager@example.com")
-
-    def approval(**overrides):
-        return ApprovalRequest(
-            action_type="refund", action_payload={}, requested_by_user_id=agent.id, **overrides
-        )
-
-    approved = {"status": ApprovalStatus.APPROVED, "decided_at": datetime.now(UTC)}
-    rejects(session, "ck_approval_requests_decision_complete", approval(**approved))
-    rejects(
-        session,
-        "ck_approval_requests_no_self_approval",
-        approval(**approved, decided_by_user_id=agent.id),
-    )
-    valid = approval(**approved, decided_by_user_id=manager.id)
-    pending = approval()
-    session.add_all([valid, pending])
-    session.flush()
-    assert pending.status is ApprovalStatus.PENDING
 
 
 def test_seed_links_every_order_and_is_repeatable(session):

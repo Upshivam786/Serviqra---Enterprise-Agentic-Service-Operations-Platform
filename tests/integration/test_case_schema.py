@@ -15,7 +15,6 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.models import (
-    ApprovalRequest,
     Case,
     CaseCategory,
     CaseContentKind,
@@ -567,22 +566,3 @@ def test_team_membership(session, team, staff):
         {"id": team.id},
         "fk_support_team_members_team_id_support_teams",
     )
-
-
-# --- Approval requests can point at a case -----------------------------------------
-
-
-def test_approval_request_links_to_a_case(session, case, staff):
-    def approval(case_id):
-        return ApprovalRequest(
-            case_id=case_id,
-            action_type="refund",
-            action_payload={},
-            requested_by_user_id=staff.agent.id,
-        )
-
-    rejects(session, "fk_approval_requests_case_id_cases", approval(uuid4()))
-    linked, unlinked = approval(case.id), approval(None)
-    session.add_all([linked, unlinked])
-    session.flush()
-    assert linked.case_id == case.id and unlinked.case_id is None
