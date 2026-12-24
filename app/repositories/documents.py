@@ -90,6 +90,18 @@ def lock_version(session: Session, version_id: UUID) -> DocumentVersion | None:
     )
 
 
+def lock_shared(session: Session, version_ids: Collection[UUID]) -> None:
+    """Keep these versions and who may read them as they are, until the transaction ends."""
+    of_versions = select(DocumentVersion.document_id).where(DocumentVersion.id.in_(version_ids))
+    for query in (
+        select(Document.id).where(Document.id.in_(of_versions)).order_by(Document.id),
+        select(DocumentVersion.id)
+        .where(DocumentVersion.id.in_(version_ids))
+        .order_by(DocumentVersion.id),
+    ):
+        session.execute(query.with_for_update(read=True)).all()
+
+
 def published_version(session: Session, document_id: UUID) -> DocumentVersion | None:
     return session.scalar(
         select(DocumentVersion)

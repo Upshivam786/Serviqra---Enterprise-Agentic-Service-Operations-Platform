@@ -53,7 +53,7 @@ x-knowledge-env: &knowledge-env
   LLM_API_KEY:
   LLM_MODEL:
 
-# Only for what asks the chat model.
+# Only for what asks for drafts and what makes them.
 x-draft-env: &draft-env
   <<: *knowledge-env
   CHAT_PROVIDER:
@@ -102,7 +102,7 @@ services:
   # Health check: see HEALTHCHECK in the Dockerfile.
   api:
     <<: *app
-    environment: *knowledge-env
+    environment: *draft-env
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:

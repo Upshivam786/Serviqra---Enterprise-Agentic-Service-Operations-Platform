@@ -12,12 +12,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
+from app.agents.prompts import PROMPT_VERSION
 from app.api import health
 from app.api.v1.router import router as v1_router
 from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
 from app.db import POOL_TIMEOUT_SECONDS, build_engine, build_session_factory
 from app.schemas.error import error_responses
+from app.services.chat_models import build_chat_model
+from app.services.draft_limits import DraftLimits
+from app.services.drafts import DraftModel
 from app.services.errors import DomainError, LimitReachedError, ServiceBusyError
 from app.services.knowledge_search import build_search_engine
 from app.services.payment_provider import SimulatedPaymentProvider
@@ -94,6 +98,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.payment_provider = SimulatedPaymentProvider(app.state.session_factory)
 
     app.state.search_engine = build_search_engine(settings)
+    # Only to save with a request what will make it. The draft worker asks the model.
+    chat = build_chat_model(settings, {})
+    app.state.draft_model = chat and DraftModel(chat.provider, chat.model, PROMPT_VERSION)
+    app.state.draft_limits = DraftLimits.of(settings)
 
     app.middleware("http")(_log_request)
     app.add_exception_handler(RequestValidationError, _validation_error)

@@ -66,7 +66,7 @@ _RULE_OR_CLAIM = re.compile(
     re.IGNORECASE,
 )
 _ADDRESS = re.compile(r"https?:|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b(?!\.)", re.IGNORECASE)
-_MARKUP = re.compile(r"<\s*[/!a-z]|&#?\w+;|\]\(|```|\*\*|^\s*#", re.IGNORECASE)
+_MARKUP = re.compile(r"<\s*[/!a-z]|&#?\w+;|\]\(|```|\*\*|^\s*#|^\s*sources?\s*:", re.IGNORECASE)
 _COPIED_WORDS = 8
 
 

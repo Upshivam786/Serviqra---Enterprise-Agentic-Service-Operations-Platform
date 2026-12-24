@@ -44,6 +44,11 @@ class ApprovalNotFoundError(NotFoundError):
     message = "Approval request not found."
 
 
+class DraftNotFoundError(NotFoundError):
+    code = "draft_not_found"
+    message = "AI draft not found."
+
+
 class DocumentNotFoundError(NotFoundError):
     code = "document_not_found"
     message = "Document or version not found."
@@ -224,6 +229,26 @@ class DraftsOffError(ConflictError):
     message = "AI drafts are switched off."
 
 
+class NothingToDecideError(ConflictError):
+    code = "nothing_to_decide"
+    message = "This part of the draft is not finished, or there is none."
+
+
+class DraftDecidedError(ConflictError):
+    code = "draft_already_decided"
+    message = "This part of the draft was already decided."
+
+
+class DraftExpiredError(ConflictError):
+    code = "draft_expired"
+    message = "The draft is too old. Request a new one."
+
+
+class DraftOutdatedError(ConflictError):
+    code = "draft_outdated"
+    message = "The case or a source changed after the draft was made. Request a new draft."
+
+
 class TooManyDocumentsError(ConflictError):
     """D54: never a search over a part of them."""
 
@@ -380,6 +405,23 @@ class SampleCaseOnlyError(RuleViolationError):
 
     code = "sample_data_only"
     message = "AI drafts are only available for cases of synthetic customers."
+
+
+class SourceLossNotConfirmedError(RuleViolationError):
+    """D74"""
+
+    code = "source_loss_not_confirmed"
+    message = (
+        "Changed sentences lose their source. Preview the reply, and confirm exactly the "
+        "sentences it names."
+    )
+
+
+class SourcesNotEditableError(RuleViolationError):
+    """D75"""
+
+    code = "sources_not_editable"
+    message = "The line with the sources is added by the app. Remove it from the text."
 
 
 class InvalidReadersError(RuleViolationError):

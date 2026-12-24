@@ -1,6 +1,6 @@
 # Phase 5 design: AI that drafts
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D73 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
+**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D75 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
 
 **Goal:** a support agent asks for help on a case. The AI suggests a category and priority, summarizes the case, and drafts a reply that cites company policy, or says that the policies do not answer the question. The agent decides about every part.
 
@@ -260,6 +260,23 @@ Details of the reply (slice 6), all within sections 5 and 7:
 - Numbers count together with their unit: 30 days is neither 90 days nor 30 weeks. A sentence may only use numbers of the quotations it cites, and of the order.
 - "The amount is refunded within 7 days" is allowed only with a source. "Your refund is approved" and "we will refund you" are refused even then, unless a source says exactly that.
 - An answer that breaks a rule twice, one "no" of the second call, and a source that is gone meanwhile end as `not_supported`. An unusable second call and a refusal end as `no_answer`. The category, the summary and the sources found are kept.
+
+Reading and deciding (slice 7). All addresses start with `/api/v1/cases/{case_id}/drafts`:
+
+| Route | Does |
+|---|---|
+| `POST` | Asks for a draft. Answers 202 |
+| `GET`, `GET /{draft_id}` | The list without texts, and one draft with its sources and decisions |
+| `POST /{draft_id}/classification/accept`, `/reject` | Sets the category and priority the agent sends, or neither |
+| `POST /{draft_id}/reply/preview` | Shows what the customer would get, and a warning for each sentence that lost its source. Changes nothing |
+| `POST /{draft_id}/reply/accept`, `/reject` | Sends the agent's final text, or nothing |
+
+- **Editing (D74).** A cited sentence keeps its source only if its line is still there word for word. Joining two lines counts as a change too. `confirmed_sentences` must name exactly the sentences from the preview, or the answer is `source_loss_not_confirmed`.
+- **Sources (D75).** The app adds the line. A text that has its own is refused with `sources_not_editable`.
+- **A source that is gone** stops the reply only, and even if the agent deletes its sentence. The category rests on no document and can still be accepted. A new message, another assignee, a closed case or a changed order stop both parts. The reply of the same draft does not stop its category.
+- **The final category and priority** are saved in the audit record of the decision, because `draft_decisions` has no columns for them. Staff see them next to the suggestion.
+- **Rejecting** is possible for an outdated draft too, because the reason still tells how good it was.
+- **The draft worker** closes drafts after 7 days, and deletes their texts 90 days after they were decided, outdated or expired.
 
 ## 14. Decisions
 
