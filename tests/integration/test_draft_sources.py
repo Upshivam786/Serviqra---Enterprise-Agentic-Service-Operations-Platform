@@ -32,6 +32,7 @@ from app.models import (
 from app.repositories.users import get_role
 from app.services import knowledge_search
 from app.services.chat_errors import ChatError, ChatRefusedError
+from app.services.draft_messages import handover_code, handover_message
 from app.services.draft_policy import CLAIM, RETRY_DELAYS
 from app.services.embeddings import FakeEmbedder
 from app.services.vector_store import VectorStore, connect
@@ -275,15 +276,47 @@ def test_no_question_about_policies(engine, library, asks, make):
     assert result(engine) == handed_over("no_policy_question")
 
 
-def test_more_questions_than_allowed(engine, library, asks, make):
+def questions(count):
+    return json.dumps({"questions": [f"{QUESTION[:-1]} {n}?" for n in range(count)]})
+
+
+def test_exactly_two_questions_are_asked(engine, library, asks, make):
     library("Returns", RULE)
-    many = json.dumps({"questions": [QUESTION] * (MAX_QUESTIONS + 1)})
-    asks(QUESTION)
-    chat = make(Chat({3: many, 4: many}))
-    assert len(chat.requests) == 4
+    assert make(Chat({3: questions(MAX_QUESTIONS)})).steps == STEPS
+    assert len(rows(engine, Draft)[0].questions) == MAX_QUESTIONS
+
+
+@pytest.mark.parametrize("count", [MAX_QUESTIONS + 1, 40])
+def test_too_many_questions_go_to_a_person_and_none_is_dropped(
+    engine, library, asks, make, count
+):  # D71
+    library("Returns", RULE)
+    chat = make(Chat({3: questions(MAX_QUESTIONS + 1), 4: questions(count)}))
+    assert chat.steps == [*STEPS[:3], Questions]  # nothing is searched for
+    assert "Never leave one out" in chat.requests[3].instructions
+    assert result(engine) == handed_over("no_answer", *[None] * count)
+    (draft,) = rows(engine, Draft)
+    assert draft.category and draft.summary
+    assert [q["text"] for q in draft.questions] == json.loads(questions(count))["questions"]
+    code = handover_code(draft.handover_reason, draft.questions)
+    assert code == "too_many_questions"
+    assert "more than two policy questions" in handover_message(code)
+    (audit,) = [a for a in rows(engine, base.AuditEvent) if a.action == "draft.finished"]
+    assert audit.details["handover_reason"] == code and "zebra" not in str(audit.details)
+
+
+def test_fewer_questions_on_the_second_try(engine, library, asks, make):
+    library("Returns", RULE)
+    chat = make(Chat({3: questions(3), 4: json.dumps({"questions": [QUESTION]})}))
+    assert chat.steps == [*STEPS[:3], Questions, SourceCheck]
+    assert result(engine) == (R.READY, None, ["answered"])
+
+
+def test_another_unusable_answer_after_too_many_questions(engine, library, asks, make):
+    make(Chat({3: questions(3), 4: "no JSON"}))
     run = only_run(engine)
     assert (run.status, run.failure_code) == (R.FAILED, "chat_unusable_answer")
-    assert rows(engine, Draft)[0].summary  # what was finished stays
+    assert rows(engine, Draft)[0].summary
 
 
 # --- Answers that are not true --------------------------------------------------

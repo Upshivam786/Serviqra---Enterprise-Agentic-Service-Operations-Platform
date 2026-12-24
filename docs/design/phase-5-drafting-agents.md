@@ -1,6 +1,6 @@
 # Phase 5 design: AI that drafts
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D68 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
+**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D73 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
 
 **Goal:** a support agent asks for help on a case. The AI suggests a category and priority, summarizes the case, and drafts a reply that cites company policy, or says that the policies do not answer the question. The agent decides about every part.
 
@@ -148,7 +148,7 @@ All are settings.
 |---|---|---|
 | Calls to a model per draft | 6 normally, at most 10 | "The AI could not finish this draft", with the finished parts |
 | Tokens per call | 8,000 in, 2,000 out | Older messages are left out first, and the draft says so |
-| Searches per draft | 2 | Nothing. More questions are not asked |
+| Searches per attempt | 2, so at most 6 in the 3 attempts of a draft (D73) | If the customer needs more than two answers: "more than two policy questions", with all of them (D71) |
 | Time per call, per draft | 20 seconds, 3 minutes | "This took too long. You can try again" |
 | Cost per draft | $0.05 | As for the calls |
 | Drafts per person | 10 an hour, 50 a day | 429 `draft_limit_reached`, and when they can go on |
@@ -231,7 +231,7 @@ Slices 1 to 5 are built. Each is one commit with its own tests, and leaves every
 | 6 | Reply, citation checks, hostile text | Every rule of sections 5 and 7 | No |
 | 7 | API: ask, read, decide | Outdated drafts, decisions sent twice, 404 for customers | No |
 | 8 | Labelled cases, the measuring command, documentation, full run in Docker | The command with the fake | No |
-| 9 | Real calls: one tiny one, then both models on the first half of the cases | Prompts improved on that half only | **Yes** |
+| 9 | Real calls: one tiny one, then both models on the first half of the cases. The estimated tokens are compared with the real ones (D70) | Prompts improved on that half only | **Yes** |
 | 10 | The final half, once per chosen model | The targets | **Yes** |
 
 Slices 9 and 10 should cost less than $1.50. **Proposed ceiling: $3 in total.** No new package is needed: LangGraph and its PostgreSQL store are already required.
@@ -242,14 +242,15 @@ Slices 9 and 10 should cost less than $1.50. **Proposed ceiling: $3 in total.** 
 
 ### What was settled while building
 
-These details differ from the sections above, or add to them. They wait for confirmation. That messages, notes and quoted passages are read through the services is confirmed (D68, section 3).
+All of this is approved:
 
-- **`search_company_policy` also returns the ID of each passage.** Code needs it to check a quotation. The route does not return it.
-- **Checkpoints are encrypted with AES-256-GCM from the package `cryptography`,** through the interface of LangGraph's serializer. LangGraph's own cipher needs a package we do not have. The key is derived from `JWT_SECRET_KEY`, so changing that secret ends unfinished runs as failed.
-- **Tokens are estimated before a call,** a little above what normal text needs, because the model's own way of counting is not public. The money that is reserved does not depend on this: it counts every byte as a token.
-- **More than two questions are an unusable answer.** Leaving the others out silently could hide that half of the message stays unanswered.
-- **The embeddings of the questions are not part of the cost of a draft.** They cost less than $0.00001, and the limit on searches covers them.
-- **Until slice 6, an answered case ends as `ready` with its quotations, but without a reply.**
+- **Messages, notes and quoted passages** are read through the services (D68, section 3).
+- **Saved steps** are encrypted with AES-256-GCM from the package `cryptography`, through LangGraph's serializer. The key is derived from `JWT_SECRET_KEY`. Changing that secret ends unfinished drafts as failed, with the message "Please request the draft again" (D69).
+- **Tokens** are estimated before a call, a little above what normal text needs. The reserved money does not depend on this: it counts every byte as a token (D70).
+- **More than two questions** after the second try are a handover with the reason "more than two policy questions". The category, the summary and all questions are kept (D71). In the database the reason is `no_answer`, and the saved questions tell it apart; the audit record names it.
+- **The embeddings of the questions** are not part of the cost of a draft (D72).
+- **Two searches** are allowed for each attempt, so at most six for a draft (D73).
+- **`search_company_policy`** also returns the ID of each passage, for checking quotations. The route does not.
 
 One call can be paid for twice: if the worker dies after the answer arrived and before it was saved. Both are counted.
 

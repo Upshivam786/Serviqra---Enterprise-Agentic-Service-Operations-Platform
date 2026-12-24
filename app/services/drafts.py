@@ -32,6 +32,7 @@ from app.services.caller import load_caller_context, reload_caller_context
 from app.services.case_assignment import case_change
 from app.services.case_policy import CallerContext, CaseFacts
 from app.services.draft_limits import DraftLimits
+from app.services.draft_messages import handover_code
 from app.services.draft_policy import CLAIM, MAX_ATTEMPTS, RETRY_DELAYS
 from app.services.errors import (
     CaseNotFoundError,
@@ -267,14 +268,21 @@ def finish(
             status = DraftRunStatus.FAILED
         else:
             status = DraftRunStatus.HANDED_OVER if handover else DraftRunStatus.READY
-        _end(session, run, status, failure_code)
+        questions = parts.questions if parts else []
+        _end(session, run, status, failure_code, handover_code(handover, questions))
         # Of a failed run, what was finished before is still useful.
         if parts is not None and not (failure_code and parts.is_empty):
             _save(session, run, parts, handover)
     return status
 
 
-def _end(session: Session, run: DraftRun, status: DraftRunStatus, code: str | None) -> None:
+def _end(
+    session: Session,
+    run: DraftRun,
+    status: DraftRunStatus,
+    code: str | None,
+    handover: str | None = None,
+) -> None:
     run.status, run.failure_code = status, code
     run.next_attempt_at = None
     run.finished_at = case_repository.clock(session)
@@ -285,7 +293,12 @@ def _end(session: Session, run: DraftRun, status: DraftRunStatus, code: str | No
         action="draft.finished",
         entity_type="draft_run",
         entity_id=run.id,
-        details={"case_id": str(run.case_id), "status": status.value, "failure_code": code},
+        details={
+            "case_id": str(run.case_id),
+            "status": status.value,
+            "failure_code": code,
+            "handover_reason": handover,
+        },
     )
 
 

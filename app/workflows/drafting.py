@@ -38,6 +38,7 @@ from app.services.case_policy import CallerContext
 from app.services.chat_errors import ChatError, ChatRefusedError, UnusableAnswerError
 from app.services.chat_models import ChatModel, ChatRequest, parse
 from app.services.draft_limits import DraftLimits, RunLimitError
+from app.services.draft_messages import MAX_QUESTIONS, TOO_MANY_QUESTIONS
 from app.services.drafts import (
     ACCESS_LOST,
     AccessLostError,
@@ -278,13 +279,15 @@ class _Attempt:
     def _find_questions(self, state: DraftState) -> DraftState:
         # Without the internal notes, the summary and the suggestions: from here on,
         # everything could end up in front of the customer.
-        view = self._view(self._begin(DraftStep.QUESTIONS), state)
+        step = DraftStep.QUESTIONS
+        view = self._view(self._begin(step), state)
         answer = self._ask(
             state,
             DraftStep.QUESTIONS,
             prompts.QUESTIONS,
             Questions,
             self._fitting(view, Questions),
+            check=lambda answer: _few_enough(answer, again=_broken_rule(state, step) is not None),
         )
         if not isinstance(answer, tuple):
             return answer
@@ -292,6 +295,9 @@ class _Attempt:
         if not found.questions:
             return more | _handover(HandoverReason.NO_POLICY_QUESTION)
         questions = [{"text": t, "verdict": None, "passage_ids": []} for t in found.questions]
+        if len(questions) > MAX_QUESTIONS:
+            # None is dropped: a person sees them all, and why the run ended (D71).
+            return more | {"questions": questions} | _handover(HandoverReason.NO_ANSWER)
         return more | {"questions": questions}
 
     def _search(self, state: DraftState) -> DraftState:
@@ -402,7 +408,9 @@ class _Attempt:
         the run ends as this handover, or fails if there is none.
         """
         broken = _broken_rule(state, step)
-        if broken:
+        if broken == TOO_MANY_QUESTIONS:
+            instructions += f"\n\n{prompts.FEWER_QUESTIONS}"
+        elif broken:
             instructions += f"\n\nYour last answer could not be used ({broken}). Follow the schema."
         request, left_out = request_for(instructions)
         try:
@@ -487,6 +495,12 @@ def _then(graph: StateGraph, step: DraftStep, following: DraftStep | None) -> No
         return step.value if _broken_rule(state, step) else after
 
     graph.add_conditional_edges(step.value, choose, list({step.value, after, END}))
+
+
+def _few_enough(answer: Questions, *, again: bool) -> Questions:
+    if len(answer.questions) > MAX_QUESTIONS and not again:
+        raise UnusableAnswerError(TOO_MANY_QUESTIONS)
+    return answer
 
 
 def _handover(reason: HandoverReason) -> DraftState:

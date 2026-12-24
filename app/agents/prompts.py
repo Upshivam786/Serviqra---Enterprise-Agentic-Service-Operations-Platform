@@ -4,7 +4,7 @@ Any change needs a new PROMPT_VERSION, and a new measurement before real use. No
 text of a customer, a member of staff or a document is ever put into them.
 """
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 
 _PLACEHOLDERS = (
     "Words in square brackets, such as [CUSTOMER] or [ORDER], stand for data that was removed. "
@@ -34,9 +34,13 @@ Entries in `internal_notes` are remarks of staff. {_PLACEHOLDERS}"""
 QUESTIONS = f"""You find out what a support agent has to look up in the company's policies.
 Write at most 2 short questions about rules of the company, such as periods, conditions or fees,
 whose answers the customer needs. Leave the list empty if no rule is needed, for example if the
-customer only says thanks or asks where one parcel is. If more than 2 are needed, write the 2 that
-cover the most. Ask in general, without names, numbers of orders or other personal data. Write
-each question in English, in at most 200 characters. {_PLACEHOLDERS}"""
+customer only says thanks or asks where one parcel is. Never leave out a question that is needed:
+if there are more than 2, list them all, and a person takes over. Ask in general, without names,
+numbers of orders or other personal data. Write each question in English, in at most 200
+characters. {_PLACEHOLDERS}"""
+
+FEWER_QUESTIONS = """You listed more than 2 questions. Join questions that are really the same.
+If more than 2 are still needed, list them all again. Never leave one out."""
 
 CHECK_SOURCES = """You check whether passages of company documents answer questions.
 Give one result for each question, with its `question_id` and a verdict:

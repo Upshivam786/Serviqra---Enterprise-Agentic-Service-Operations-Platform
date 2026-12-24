@@ -360,7 +360,12 @@ def test_a_draft_is_made_and_the_case_stays_as_it_is(engine, desk, ask, work):
     assert [(c.outcome, c.cost, c.input_tokens) for c in calls] == [("answered", COST, 5)] * 3
     finished = [a for a in rows(engine, AuditEvent) if a.action == "draft.finished"]
     assert [a.details for a in finished] == [
-        {"case_id": str(desk.case.id), "status": "handed_over", "failure_code": None}
+        {
+            "case_id": str(desk.case.id),
+            "status": "handed_over",
+            "failure_code": None,
+            "handover_reason": "no_policy_question",
+        }
     ]
     work(chat)
     assert len(chat.requests) == 3  # nothing is left to do

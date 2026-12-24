@@ -103,6 +103,7 @@ Not usable yet: there is no route to ask for a draft. What exists is the service
 - **Only cases of synthetic customers are accepted.** After an upgrade from before Phase 5, run `python -m app.cli seed` again: it marks them.
 - Names, contact details and numbers are removed from what the model gets. This cannot find everything, so it is no permission to send real data.
 - The limits on calls, tokens, time and money are listed in [.env.example](.env.example), and checked before each call.
+- Changing `JWT_SECRET_KEY` ends drafts that are being made as failed. Request them again.
 - After a crash, another worker goes on with the first unfinished step within five minutes.
 
 The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what comes next.

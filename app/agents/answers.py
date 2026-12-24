@@ -13,8 +13,8 @@ from app.models.draft import (
     MAX_SUMMARY_LENGTH,
     MIN_QUOTATION_LENGTH,
 )
+from app.services.draft_messages import MAX_QUESTIONS
 
-MAX_QUESTIONS = 2
 MAX_QUOTATIONS = 3
 
 
@@ -48,9 +48,8 @@ class CaseSummary(Answer):
 
 
 class Questions(Answer):
-    questions: Annotated[
-        list[Annotated[PlainText, Field(max_length=200)]], Field(max_length=MAX_QUESTIONS)
-    ]
+    # The workflow refuses more than MAX_QUESTIONS, but keeps them for a person.
+    questions: list[Annotated[PlainText, Field(max_length=200)]]
 
 
 class Verdict(StrEnum):

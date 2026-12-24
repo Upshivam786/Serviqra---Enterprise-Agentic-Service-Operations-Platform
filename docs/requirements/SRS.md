@@ -381,7 +381,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
 | FR-010 | Complete | AI drafts are made by a LangGraph workflow in a worker of its own. |
-| FR-011 | Partial | Code coordinates the steps for classification, investigation and knowledge (D59 to D67, design section 2). Drafting a reply is missing. |
+| FR-011 | Partial | Code coordinates the steps for classification, investigation and knowledge (design section 2). Drafting a reply is missing. |
 | FR-012 | Partial | Each step has fixed instructions, one form for its answer and its own list of reading tools. The steps that write and check a reply are missing. |
 | FR-013 | Complete | The steps exchange one typed state of IDs and checked answers, saved after each step and encrypted. |
 | FR-014 | Complete | Code branches on checked values: go on, ask once more, hand over to a person, or stop. |
@@ -503,3 +503,8 @@ Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-ag
 - **D66, half an answer:** if the documents do not answer every question, no reply is drafted and a person takes over.
 - **D67, texts of drafts:** they are deleted 90 days after the decision, until Phase 6 sets the periods. The numbers and decisions stay.
 - **D68, reads without a tool:** the draft workflow reads messages, notes and quoted passages through the existing services, not through a tool, with the same permissions of the agent who asked.
+- **D69, saved steps:** the steps of unfinished drafts are encrypted with AES-256-GCM. The key is derived from `JWT_SECRET_KEY`. Changing that secret ends unfinished drafts as failed, and staff are asked to request the draft again.
+- **D70, counting tokens:** the limit of 8,000 tokens uses a careful estimate, because the model's own way of counting is not public. The money limits count every byte as a token and do not depend on it. Slice 9 compares the estimate with the real numbers.
+- **D71, more than two policy questions:** the model gets one more try. If it still lists more than two, a person takes over with the reason "more than two policy questions". The category, the summary and every question are kept. No question is ever dropped silently.
+- **D72, cost of searches:** it does not count towards the limits on cost. It is below $0.00001 per draft, and the limit on searches covers it.
+- **D73, searches per attempt:** the limit of two searches applies to each attempt of a draft. With three attempts there can be six, and each counts towards the person's limit on searches.
