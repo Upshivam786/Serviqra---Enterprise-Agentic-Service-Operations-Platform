@@ -29,6 +29,17 @@ x-app-env: &app-env
   REFUND_RETRY_DELAYS_SECONDS: ${REFUND_RETRY_DELAYS_SECONDS:-}
   WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-}
   TOOL_TIMEOUT_SECONDS: ${TOOL_TIMEOUT_SECONDS:-}
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-}
+  GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+  GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-}
+  QDRANT_API_KEY: ${QDRANT_API_KEY:?set it in .env}
+  KNOWLEDGE_MAX_FILE_BYTES: ${KNOWLEDGE_MAX_FILE_BYTES:-}
+  KNOWLEDGE_MAX_PAGES: ${KNOWLEDGE_MAX_PAGES:-}
+  KNOWLEDGE_MAX_CHARACTERS: ${KNOWLEDGE_MAX_CHARACTERS:-}
+  KNOWLEDGE_MAX_PASSAGES: ${KNOWLEDGE_MAX_PASSAGES:-}
+  KNOWLEDGE_READ_SECONDS: ${KNOWLEDGE_READ_SECONDS:-}
+  KNOWLEDGE_READ_MEMORY_MB: ${KNOWLEDGE_READ_MEMORY_MB:-}
+  QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
 
 services:
   postgres:
@@ -89,5 +100,43 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Copies of the embeddings for the knowledge search. No port is published, and
+  # without a key it would let anyone in.
+  qdrant:
+    image: qdrant/qdrant:v1.20.4-unprivileged@sha256:da8c67842e3d12bf4c553f43187e5777a23eaa73a40ed9014a14f6d7198a048c
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set it in .env}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": > /dev/tcp/127.0.0.1/6333"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Reads uploaded files and makes approved versions searchable. Apart from the
+  # worker for refunds, so that a harmful file can never delay one.
+  knowledge-worker:
+    <<: *app
+    command: ["python", "-m", "app.cli", "knowledge-worker"]
+    environment: *app-env
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.cli", "knowledge-worker-health"]
+      interval: 15s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+    # Longer than reading one file, so that stopping never interrupts it.
+    stop_grace_period: 40s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      qdrant:  # it can go away later: everything is tried again
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  qdrant-data:

@@ -38,6 +38,12 @@ class Environment(StrEnum):
     PRODUCTION = "production"
 
 
+class EmbeddingProvider(StrEnum):
+    OFF = "off"
+    FAKE = "fake"  # made from the words alone, without any network
+    GOOGLE = "google"
+
+
 class DatabaseSettings(BaseSettings):
     """Database-only settings, so migrations do not need the JWT secret."""
 
@@ -100,18 +106,48 @@ class Settings(DatabaseSettings):
     # The most time one tool call may take.
     tool_timeout_seconds: int = Field(default=15, ge=1, le=120)
 
+    # Knowledge search (Phase 4). Real embeddings are never on by default (D41).
+    embedding_provider: EmbeddingProvider = EmbeddingProvider.OFF
+    google_cloud_project: str = ""
+    google_cloud_location: str = ""
+    qdrant_url: str = ""
+    qdrant_api_key: SecretStr = SecretStr("")
+    # Limits for uploaded files (D47).
+    knowledge_max_file_bytes: int = Field(default=5_000_000, ge=1, le=50_000_000)
+    knowledge_max_pages: int = Field(default=200, ge=1, le=2000)
+    knowledge_max_characters: int = Field(default=500_000, ge=1, le=5_000_000)
+    knowledge_max_passages: int = Field(default=2000, ge=1, le=20_000)
+    knowledge_read_seconds: int = Field(default=30, ge=1, le=300)
+    knowledge_read_memory_mb: int = Field(default=512, ge=128, le=4096)
+
     @property
     def tool_call_key(self) -> bytes:
         """The key for the hashes in `tool_calls` (D36), derived so that no other use shares it."""
         secret = self.jwt_secret_key.get_secret_value().encode()
         return hmac.new(secret, b"serviqra:tool-call-inputs:v1", hashlib.sha256).digest()
 
-    _check_jwt_secret = field_validator("jwt_secret_key")(_reject_placeholder)
+    _check_secrets = field_validator("jwt_secret_key", "qdrant_api_key")(_reject_placeholder)
 
     @field_validator("refund_retry_delays_seconds", mode="before")
     @classmethod
     def _split_delays(cls, value: object) -> object:
         return value.split(",") if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _check_knowledge_search(self) -> Self:
+        if self.embedding_provider is EmbeddingProvider.OFF:
+            return self
+        if not self.qdrant_url or not self.qdrant_api_key.get_secret_value():
+            raise ValueError("EMBEDDING_PROVIDER needs QDRANT_URL and QDRANT_API_KEY")
+        if self.embedding_provider is EmbeddingProvider.FAKE:
+            if self.environment is Environment.PRODUCTION:
+                raise ValueError("EMBEDDING_PROVIDER=fake is not allowed in production")
+            return self
+        if not self.google_cloud_project or not self.google_cloud_location:
+            raise ValueError(
+                "EMBEDDING_PROVIDER=google needs GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION"
+            )
+        raise ValueError("EMBEDDING_PROVIDER=google is not available yet")
 
     @model_validator(mode="after")
     def _check_approval_rules(self) -> Self:

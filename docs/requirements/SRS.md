@@ -233,8 +233,8 @@ Refund execution in the MVP must be simulated.
 | Backend | FastAPI |
 | Frontend | React + TypeScript |
 | Agent orchestration | LangGraph |
-| LLM platform | Google Vertex AI |
-| Initial model family | Gemini |
+| LLM platform | OpenRouter |
+| Initial model family | Embeddings: Gemini (`google/gemini-embedding-001`). Chat: OpenAI GPT (`openai/gpt-4.1-mini`) |
 | Primary database | PostgreSQL |
 | Vector database | Qdrant |
 | Cache | Redis |
@@ -380,6 +380,11 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
+| FR-017 | Complete | Administrators create documents and upload versions. Only the uploader can approve one (D42), and only approved versions are published. |
+| FR-018 | Complete | Text, Markdown and PDF files, read in a separate process with limits. Scans, encrypted, damaged and too long files are refused with a reason. |
+| FR-019 | Partial | Documents are split into passages. The embeddings are fake ones that compare words; no real model is used yet. |
+| FR-020 | Partial | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL. They are fake so far, and Qdrant cannot be refilled yet if it loses its data. |
+| FR-024 | Partial | The rules for each role and kind of reader exist and are tested. There is no search yet that applies them. |
 | FR-025 | Partial | The controlled tools exist. No agent uses them yet. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
 | FR-027 | Partial | Every tool call checks the current permissions of its user. Agents have no permissions of their own yet. |
@@ -400,8 +405,8 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-048 | Complete | Refunds are checked against the policy when proposed, when approved and again before they start. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, and every tool call. Later phases add more sensitive actions. |
-| FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, every tool call, and every change to and look at a document. Later phases add more sensitive actions. |
+| FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data and cannot be searched yet. Memory and workflows do not exist yet. |
 
 ### Decisions on case changes
 
@@ -446,3 +451,23 @@ Approved on 24 December 2026.
 - **D38, time limit:** one tool call may take 15 seconds. This is a setting, `TOOL_TIMEOUT_SECONDS`.
 - **D39, busy database:** when every database connection is in use, any request or tool call waits at most 5 seconds for one. The API then answers 503 with the code `unavailable` and a `Retry-After` header, and a tool answers `unavailable`. Both may be retried. A retried approval is never paid twice: if the first one was saved, the answer is `already_decided`.
 - **D40, key for repeated calls:** the key for the hashes in `tool_calls` is derived from `JWT_SECRET_KEY`, as D36 describes. Changing that secret means that repeats of older calls are refused.
+
+### Decisions on knowledge search
+
+Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.md) describes how they fit together.
+
+- **D41, what may go to Google:** only sample data, until the owner approves otherwise. Processing it outside India is acceptable. Real embedding calls are off by default, need `EMBEDDING_PROVIDER=google`, and the application refuses to start if that setting is incomplete.
+- **D42, approval:** only the administrator who uploaded a version can approve it, even if they are away or have left. Another administrator can discard it and upload it again.
+- **D43, auditors:** they see the list of documents and their metadata, but no text beyond what they may search.
+- **D44, removed documents:** the file and text are kept for administrators only, until Phase 6 sets a retention period. An audited way to delete them permanently must exist before real documents are uploaded.
+- **D45, audit of searches:** every search is audited, for customers too, with the versions returned and never the question.
+- **D46, new parts:** migration 0006, Qdrant, a separate `knowledge-worker`, a ninth tool, `search_company_policy`, and `google-genai` as a direct requirement. This extends the eight tools of D35. Qdrant has a pinned version and is not reachable from outside the Docker network by default.
+- **D47, limits and targets:** the file limits in section 7 of the design are settings with those defaults, and section 14 holds the quality targets.
+- **D48, language:** English first. Other languages need their own test questions.
+- **D49, policies:** `data/policies.json` is sample data, and is labelled so wherever it is loaded or shown to staff. The owner supplies the real policies before real use.
+- **D50, provider:** OpenRouter provides the embeddings now and the chat models in Phase 5, instead of Google Vertex AI. This replaces the Google parts of D41 and D46: only sample data may go to OpenRouter and the providers behind it, and real calls stay off by default. Its data handling is accepted for sample data only.
+- **D51, length:** a file with more than 2,000 passages is refused. This is a setting.
+- **D52, embeddings off:** approving and retrying are refused while embeddings are off, because the version would wait for ever.
+- **D53, failed indexing:** it is tried again after 30 seconds, then 2, 10 and 30 minutes. Then an administrator has to look.
+- **D54, very many documents:** if the list of documents a person may read is too long for one search, the answer is an error, never a search over part of them.
+- **D55, sample data only:** documents that are not marked as sample data are refused with `sample_data_only`, until a document can be deleted permanently.

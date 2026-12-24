@@ -1,10 +1,10 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, comes next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is half built: administrators upload, review and approve documents, and a second worker prepares them for the search, which comes next.
 
-- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, and managing support teams through the CLI.
-- **Not built yet:** AI agents, RAG and the frontend screens.
+- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing the documents of the knowledge search. Those documents cannot be searched yet.
+- **Not built yet:** searching documents, AI agents and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -14,11 +14,11 @@ Needs Docker with Compose.
 
 ```bash
 cp .env.example .env        # then replace every "replace-me" value
-docker compose up --build -d --wait api worker
+docker compose up --build -d --wait api worker knowledge-worker
 curl http://localhost:8000/health
 ```
 
-This starts PostgreSQL, applies migrations, then starts the API. Outside production, API docs are at <http://localhost:8000/docs>.
+This starts PostgreSQL and Qdrant, applies migrations, then starts the API and the two workers. An `.env` from before Phase 4 needs a `QDRANT_API_KEY`: without one, no Compose command runs. Outside production, API docs are at <http://localhost:8000/docs>.
 
 No accounts exist by default. Load the synthetic data, then create the first administrator with `--bootstrap`, which works only while no administrator exists. Every later account needs an administrator's password:
 
@@ -63,6 +63,19 @@ Several workers may run at once, for example with `docker compose up -d --scale 
 
 Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. An expired request can no longer be approved or rejected, even if the worker is not running.
 
+### Documents
+
+Administrators manage the documents that the knowledge search will use. **Only sample documents are accepted for now:** others are refused with `sample_data_only`, because a way to delete one permanently does not exist yet. To publish anything, set `EMBEDDING_PROVIDER=fake`, which compares words without understanding them and never calls Google.
+
+1. `POST /api/v1/documents` creates a document: its title, who may find it (`everyone`, `staff` or chosen `roles`), and `is_sample`, which every answer about it repeats.
+2. `POST /api/v1/documents/{id}/versions` takes the file itself as the request body, for example `curl --data-binary @returns.md -H "Content-Type: text/markdown"`. Text, Markdown and PDF work, up to 5 MB and 200 pages. Scans and encrypted files do not.
+3. The knowledge worker reads the file. `GET .../versions/{n}` then shows all of its text, for review.
+4. `POST .../versions/{n}/approve` publishes it. Only the administrator who uploaded a version can approve it. Any administrator can `discard` one that is not published yet.
+
+Publishing a new version replaces the old one. Auditors see the list and the metadata, but no text.
+
+The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
+
 ### Business tools
 
 `app/tools` holds the eight tools that AI agents will use later: three that read, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
@@ -92,7 +105,7 @@ uvicorn app.main:create_app --factory --reload
 
 The frontend runs separately: see [frontend/README.md](frontend/README.md).
 
-Downgrading below migration 0005 destroys the saved tool calls, so a call repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
+Downgrading below migration 0006 destroys every uploaded document with its files, text and embeddings; Qdrant keeps its copies until its volume is deleted. Downgrading below migration 0005 destroys the saved tool calls, so a call repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 
@@ -103,7 +116,7 @@ uv pip compile requirements-dev.txt --python-version 3.12 --generate-hashes -o r
 
 ## Test
 
-Tests use their own in-memory database on port 5435 and never read `.env`.
+Tests use their own in-memory database on port 5435 and Qdrant on port 6335. They never read `.env`, and cannot reach the network.
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --wait

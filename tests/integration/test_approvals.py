@@ -813,7 +813,7 @@ def test_customers_only_see_the_case_status(client, session, world, auth, case, 
                 REASON,
                 "approval_requested",
                 "approval_finished",
-                "7654",
+                "7654.32",  # in full, or it can match the microseconds of a time
                 "not_delivered",
             ):
                 assert secret not in response.text

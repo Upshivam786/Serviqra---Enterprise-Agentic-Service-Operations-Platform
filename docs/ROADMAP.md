@@ -1,6 +1,6 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phase 3, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phase 3 and half of Phase 4, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
@@ -37,15 +37,23 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 | ID | Requirement in short |
 |---|---|
-| FR-017 | Administrators add approved documents |
-| FR-018 | Extract text from supported documents |
 | FR-019 | Split documents and create embeddings |
 | FR-020 | Store embeddings in Qdrant |
 | FR-024 | Retrieval respects document permissions |
 
 **Depends on:** Phase 2 for roles. Qdrant runs in Docker, so it needs no account.
 
-**You provide:** a Google Cloud project with billing and Vertex AI enabled, and credentials for creating embeddings; the policy documents, or approval to use the synthetic ones in `data/policies.json`; which file types to support; and who may read which documents.
+**You provide:** a Google Cloud project with billing and Vertex AI enabled, and access to it, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D49.
+
+**Progress:** slices 1 to 5 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, and a worker puts them into Qdrant with fake embeddings. What is left:
+
+| Slice | Adds |
+|---|---|
+| 6 | The search, limited to what each person may read |
+| 7 | Changing readers, removing documents, and refilling or rebuilding Qdrant |
+| 8 | The `search_company_policy` tool |
+| 9 | Importing the sample policies, 40 test questions, and Google embeddings, still switched off |
+| 10 | Real embeddings, for sample data only, and measuring their quality. Needs Google Cloud |
 
 **Done when:** an administrator uploads a document, a search for its subject returns the right passage with its source, and a person without permission gets no passage and no hint that one exists.
 
@@ -147,6 +155,12 @@ Also from SRS section 4: errors, latency and token usage are measurable (4.4); A
 Refunds are only simulated, and real payments are outside the MVP. Before a real provider is connected, this must exist:
 
 - **Settling a refund that needs attention.** After every attempt is used, a refund with an unknown outcome stays `executing` and blocks its case and order (D32). Authorized staff need a way to settle it as refunded or not refunded, after checking with the provider. Each settlement is audited with who decided, when, and what the provider answered. Who may do this is still to be decided.
+
+## Before real documents are uploaded
+
+Until then, only sample documents may be used.
+
+- **Permanent deletion.** Removing a document hides it at once, but its file, text and embeddings stay in PostgreSQL (D44). An administrator needs an audited way to delete all three for good, for example when a document holds personal data. The audit record keeps who, when and which document, and none of its text.
 
 ## Not planned
 

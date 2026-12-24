@@ -22,6 +22,20 @@ from app.models.case import (
     CaseVisibility,
 )
 from app.models.customer import Customer
+from app.models.knowledge import (
+    ChunkEmbedding,
+    Document,
+    DocumentChunk,
+    DocumentReaders,
+    DocumentRole,
+    DocumentVersion,
+    IndexingState,
+    IndexState,
+    MediaType,
+    SearchIndex,
+    VersionIndexing,
+    VersionStatus,
+)
 from app.models.order import Order, OrderStatus
 from app.models.support_team import SupportTeam, SupportTeamMember
 from app.models.tool_call import ToolCall
@@ -43,16 +57,28 @@ __all__ = [
     "CasePriority",
     "CaseStatus",
     "CaseVisibility",
+    "ChunkEmbedding",
     "Customer",
+    "Document",
+    "DocumentChunk",
+    "DocumentReaders",
+    "DocumentRole",
+    "DocumentVersion",
+    "IndexState",
+    "IndexingState",
+    "MediaType",
     "Order",
     "OrderStatus",
     "RefundReason",
     "Role",
     "RoleName",
+    "SearchIndex",
     "SimulatedRefund",
     "SupportTeam",
     "SupportTeamMember",
     "ToolCall",
     "User",
     "UserRole",
+    "VersionIndexing",
+    "VersionStatus",
 ]

@@ -44,6 +44,11 @@ class ApprovalNotFoundError(NotFoundError):
     message = "Approval request not found."
 
 
+class DocumentNotFoundError(NotFoundError):
+    code = "document_not_found"
+    message = "Document or version not found."
+
+
 # --- 403: visible, but not permitted --------------------------------------------
 
 
@@ -68,6 +73,18 @@ class RoleConflictError(PermissionDeniedError):
 class OwnProposalError(PermissionDeniedError):
     code = "own_proposal"
     message = "You cannot decide on your own proposal."
+
+
+class DocumentPermissionError(PermissionDeniedError):
+    code = "forbidden"
+    message = "Insufficient permissions."
+
+
+class NotUploaderError(PermissionDeniedError):
+    """D42"""
+
+    code = "not_uploader"
+    message = "Only the administrator who uploaded this version can approve it."
 
 
 # --- 409: the case's state or a concurrent change prevents it -------------------
@@ -167,6 +184,51 @@ class ApproverNotEligibleError(ConflictError):
     message = "The approver may no longer approve this refund."
 
 
+class DocumentRemovedError(ConflictError):
+    code = "document_removed"
+    message = "The document has been removed."
+
+
+class TitleTakenError(ConflictError):
+    code = "title_taken"
+    message = "Another document already has this title."
+
+
+class VersionInProgressError(ConflictError):
+    code = "version_in_progress"
+    message = "Another version of this document is not finished yet."
+
+
+class DuplicateVersionError(ConflictError):
+    code = "duplicate_version"
+    message = "This file is the same as the current version."
+
+
+class VersionStateError(ConflictError):
+    code = "version_state"
+    message = "The version's current status does not allow this."
+
+
+class KnowledgeSearchOffError(ConflictError):
+    code = "knowledge_search_off"
+    message = "The knowledge search is switched off, so nothing can be published."
+
+
+# --- 413 and 415: an uploaded file that is refused at once -----------------------
+
+
+class FileTooLargeError(DomainError):
+    status = HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    code = "file_too_large"
+    message = "The file is too large."
+
+
+class UnsupportedFileError(DomainError):
+    status = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    code = "unsupported_file"
+    message = "The file must be a PDF, or text or Markdown in UTF-8, and match its declared type."
+
+
 # --- 503: temporary, and not the fault of the request ----------------------------
 
 
@@ -223,6 +285,28 @@ class InvalidCaseTextError(RuleViolationError):
 class InvalidNoteTextError(RuleViolationError):
     code = "invalid_note_text"
     message = "The text is blank, too long or contains invalid characters."
+
+
+class EmptyFileError(RuleViolationError):
+    code = "file_empty"
+    message = "The file is empty."
+
+
+class InvalidTitleError(RuleViolationError):
+    code = "invalid_title"
+    message = "The title is blank, too long or contains invalid characters."
+
+
+class SampleDataOnlyError(RuleViolationError):
+    """D55"""
+
+    code = "sample_data_only"
+    message = "Only sample documents are accepted until documents can be deleted permanently."
+
+
+class InvalidReadersError(RuleViolationError):
+    code = "invalid_readers"
+    message = "Name at least one role when the readers are chosen roles, and none otherwise."
 
 
 class OrderNotAvailableError(RuleViolationError):

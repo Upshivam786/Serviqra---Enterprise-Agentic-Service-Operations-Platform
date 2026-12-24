@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
-      # Mirrors docker-compose.test.yml: throwaway database, reached on port 5435.
+      # Mirrors docker-compose.test.yml: throwaway services on ports 5435 and 6335.
       postgres:
         image: postgres:17
         env:
@@ -31,6 +31,19 @@ jobs:
           - 5435:5432
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U serviqra_test -d serviqra_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      # The same image as in docker-compose.yml. The key is not a secret.
+      qdrant:
+        image: qdrant/qdrant:v1.20.4-unprivileged@sha256:da8c67842e3d12bf4c553f43187e5777a23eaa73a40ed9014a14f6d7198a048c
+        env:
+          QDRANT__SERVICE__API_KEY: synthetic-test-key
+          QDRANT__TELEMETRY_DISABLED: "true"
+        ports:
+          - 6335:6333
+        options: >-
+          --health-cmd "bash -c ': > /dev/tcp/127.0.0.1/6333'"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
@@ -89,19 +102,26 @@ jobs:
           jwt_secret="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
           echo "::add-mask::$db_password"
           echo "::add-mask::$jwt_secret"
+          qdrant_key="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$qdrant_key"
           {
             echo "POSTGRES_DB=serviqra"
             echo "POSTGRES_USER=serviqra"
             echo "POSTGRES_PASSWORD=$db_password"
             echo "JWT_SECRET_KEY=$jwt_secret"
+            echo "QDRANT_API_KEY=$qdrant_key"
+            echo "EMBEDDING_PROVIDER=fake"
           } >> "$GITHUB_ENV"
       - name: Start the stack
-        run: docker compose up --build --detach --wait --wait-timeout 180 api worker
+        run: docker compose up --build --detach --wait --wait-timeout 180 api worker knowledge-worker
       - name: Check health and authentication
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8000/health
           status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/api/v1/orders)"
           test "$status" = "401"
+          # Qdrant must not be reachable from outside the Docker network.
+          ports="$(docker compose ps qdrant --format 'running{{range .Publishers}}{{if .PublishedPort}} {{.PublishedPort}}{{end}}{{end}}')"
+          test "$ports" = "running"
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color

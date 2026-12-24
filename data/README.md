@@ -1,0 +1,8 @@
+# Sample data
+
+Everything in this folder is made up for development and tests. None of it is real, and none of it may be shown to real customers.
+
+| File | Holds |
+|---|---|
+| `customers.json`, `orders.json` | Invented customers and orders, loaded by `python -m app.cli seed` |
+| `policies.json` | **Sample policies, not real company policy.** Real ones must be supplied before real use |
