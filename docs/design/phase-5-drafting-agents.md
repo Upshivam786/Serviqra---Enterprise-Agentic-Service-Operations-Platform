@@ -56,7 +56,7 @@ Each part is decided on its own: category and priority, and the reply.
 
 ## 4. What is saved
 
-Migration `0007` adds these tables. It is not written yet.
+Migration `0007` adds these tables.
 
 | Table | Holds |
 |---|---|
@@ -219,7 +219,7 @@ Embedding the questions adds less than $0.00001 per draft. Fees for buying credi
 
 ## 13. Build slices
 
-Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
+Slices 1 to 5 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
 
 | # | Slice | Main tests | Paid calls |
 |---|---|---|---|
@@ -239,6 +239,20 @@ Slices 9 and 10 should cost less than $1.50. **Proposed ceiling: $3 in total.** 
 **Requirements:** FR-010 to FR-016, FR-021 to FR-023, FR-053, FR-056, FR-057 and FR-059 can be completed here. FR-058 needs slice 10. FR-054 waits for Langfuse. For FR-003 and FR-004 see question 5.
 
 **Not in this phase:** acting on cases, asking for refunds, memory between cases, drafts for managers or customers, other languages, and screens.
+
+### What was settled while building
+
+These details differ from the sections above, or add to them. They wait for confirmation:
+
+- **Messages, notes and quoted passages are read through the services, not through a tool.** Sections 2 and 3 say that every read goes through `ToolRunner`, but no tool reads messages or notes, or a passage by its ID. The services check the same permissions.
+- **`search_company_policy` also returns the ID of each passage.** Code needs it to check a quotation. The route does not return it.
+- **Checkpoints are encrypted with AES-256-GCM from the package `cryptography`,** through the interface of LangGraph's serializer. LangGraph's own cipher needs a package we do not have. The key is derived from `JWT_SECRET_KEY`, so changing that secret ends unfinished runs as failed.
+- **Tokens are estimated before a call,** a little above what normal text needs, because the model's own way of counting is not public. The money that is reserved does not depend on this: it counts every byte as a token.
+- **More than two questions are an unusable answer.** Leaving the others out silently could hide that half of the message stays unanswered.
+- **The embeddings of the questions are not part of the cost of a draft.** They cost less than $0.00001, and the limit on searches covers them.
+- **Until slice 6, an answered case ends as `ready` with its quotations, but without a reply.**
+
+One call can be paid for twice: if the worker dies after the answer arrived and before it was saved. Both are counted.
 
 ## 14. Decisions
 

@@ -422,6 +422,7 @@ class _Attempt:
         chat, limits, claim = self._workflow.chat, self._limits, self._claim
         if request.estimated_tokens > limits.input_tokens:
             raise RunLimitError("draft_too_long")
+        limits.seconds_for_call(claim.worked_now())  # no money is set aside without time left
         with self._sessions() as session:
             call_id = draft_limits.reserve(
                 session,

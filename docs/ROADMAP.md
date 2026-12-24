@@ -1,6 +1,6 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and the first half of Phase 5, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
@@ -8,7 +8,7 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
-| 5 | AI agents that investigate and draft | Phases 3 and 4 | A budget, and checking the labels of the example cases |
+| 5 (half built) | AI agents that investigate and draft | Phases 3 and 4 | A budget, and checking the labels of the example cases |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
 | 8 | Monitoring and deployment | Phases 6 and 7 | Hosting account, domain, performance targets |
@@ -46,24 +46,22 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 ## Phase 5: AI agents that investigate and draft
 
-**Goal:** agents classify new cases, gather the facts and draft an answer with sources. They set the classification and take no other action.
+**Goal:** agents classify new cases, gather the facts and draft an answer with sources. They only suggest, and take no action themselves.
+
+**Built:** slices 1 to 5 of the [design](design/phase-5-drafting-agents.md#13-build-slices): the tables, the rules and limits, the interface to chat models, and the workflow up to checking whether the documents answer the customer. Only a fake model has been used, and there is no route yet.
+
+**Next:** drafting and checking the reply (6), routes to ask, read and decide (7), labelled example cases (8), and the paid measurements (9 and 10).
 
 | ID | Requirement in short |
 |---|---|
 | FR-003 | Classify cases by category and intent |
 | FR-004 | Assign case priority |
-| FR-010 | Use LangGraph |
 | FR-011 | A supervisor agent coordinates |
 | FR-012 | Agents have defined responsibilities |
-| FR-013 | Agents exchange structured state |
-| FR-014 | Conditional routing |
-| FR-015 | Failed runs are handled safely |
 | FR-016 | Workflow execution history |
 | FR-021 | Agents retrieve relevant knowledge |
 | FR-022 | Answers name their sources |
 | FR-023 | Say so when information is missing |
-| FR-053 | A traceable ID for each workflow |
-| FR-056 | Token usage and cost |
 | FR-057 | Agent errors are observable |
 | FR-058 | Evaluate classification and retrieval |
 | FR-059 | No unnecessary sensitive data in traces |

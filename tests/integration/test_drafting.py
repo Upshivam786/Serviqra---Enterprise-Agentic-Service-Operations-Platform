@@ -778,7 +778,7 @@ def test_the_time_of_the_whole_draft(engine, ask, work, change, worked_ms, calls
     ask()
     change(update(DraftRun).values(worked_ms=worked_ms))
     chat = work(Chat({1: ChatError("chat_no_credit", is_temporary=False)}))
-    assert len(chat.requests) == calls
+    assert len(chat.requests) == calls == len(rows(engine, ModelCall))
     if calls:
         assert 0 < chat.times[0] <= 1  # only what is left
     assert_failed(engine, "chat_no_credit" if calls else "draft_too_slow")
