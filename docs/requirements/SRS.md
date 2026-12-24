@@ -367,7 +367,7 @@ The MVP will be considered functionally complete when:
 
 ## 11. Implementation Status
 
-As of 23 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
+As of 24 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
 
 | Requirement | Status | Basis |
 |---|---|---|
@@ -375,20 +375,27 @@ As of 23 December 2026. *Complete* means that code and automated tests prove the
 | FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
 | FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The system does not classify, and intent is never set. |
 | FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The system does not assess it. |
-| FR-005 | Partial | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Entering and leaving waiting for approval, which only the system may do, waits for approvals to exist. |
+| FR-005 | Complete | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Proposing a refund moves a case to waiting for approval, and every way that request can end returns it to in progress. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
-| FR-030 | Partial | Case creation, assignment, claims, status changes, category and priority changes, and notes are audited. The other business actions do not exist yet. |
-| FR-034 | Partial | The database requires a decision-maker and timestamp. There is no approval workflow. |
+| FR-028 | Complete | Refunds, the only sensitive operation so far, run only after a manager other than the proposer approves. No route or command runs one directly. |
+| FR-030 | Partial | Case creation, assignment, claims, status changes, category and priority changes, notes, and every step of a refund, including those of the background worker, are audited. The other business actions do not exist yet. |
+| FR-032 | Complete | `GET /api/v1/approvals` lists every request for managers, overdue ones first, and can show only pending ones. |
+| FR-033 | Complete | Managers approve or reject others' requests within their limit. Permission, limit, expiry, case and order are checked again under locks. |
+| FR-034 | Complete | Every decision records who and when. The database requires both and refuses to change them later. |
+| FR-037 | Complete | A rejected request is final, and only an approved one can start. |
+| FR-038 | Complete | An order has one open or successful request, one attempt at a time runs it, and repeated attempts use one key that the simulated provider pays once. Tested with simultaneous workers and a crash at every step. |
+| FR-039 | Complete | Requests get an overdue time and an expiry time when proposed, and overdue ones are listed first. Expired requests cannot be decided, and an approved refund cannot start after its deadline. The background worker records overdue requests once, and expires old ones and releases their cases. |
 | FR-040 | Partial | Replies between the customer and staff are kept with each case. Conversations with agents do not exist yet. |
 | FR-045 | Complete | Password login with expiring access tokens. |
 | FR-046 | Partial | True of every current endpoint, including orders: support agents read only those on cases assigned to them that are not closed. Later phases add more. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
+| FR-048 | Complete | Refunds are checked against the policy when proposed, when approved and again before they start. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited. Approvals and other sensitive actions do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund and reads of refund requests by administrators and auditors. Later phases add more sensitive actions. |
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
 
 ### Decisions on case changes
@@ -398,3 +405,24 @@ Approved on 23 December 2026. The numbers continue the project's decision list, 
 - **D16, reopening:** a reopened case is in progress. It keeps its assignee only if they are active, are still a support agent and still belong to the case's team. Otherwise the case returns unassigned to its team's queue, or to triage if the team is inactive. The history (staff only) and the audit record show this. All other status changes keep the team and assignee.
 - **D17, case version for customers:** customers receive the case version and must send it to confirm closure, so they cannot close a case that has changed since they last saw it.
 - **D18, simultaneous notes:** replies and internal notes need no case version, as before (R2), but a simultaneous change no longer refuses them. They wait up to 5 seconds for the case, then are checked against what it has become: its visibility, the writer's permission and its status. A reply increases the case version, so changes based on an older view are refused. An internal note changes nothing a customer can see, including the version. A note to a case closed meanwhile is refused with `case_closed`. If the wait is too long, nothing is saved and the answer is `concurrent_update`, which can be retried. R2 still applies to every other change.
+
+### Decisions on approvals
+
+Approved on 24 December 2026. The [Phase 3 design](../design/phase-3-approvals.md) describes how they fit together.
+
+- **D19, what is refunded:** always the full order amount. The amount and currency come from the order, never from the request, and only orders in INR can be refunded.
+- **D20, limits:** a support agent proposes refunds up to INR 10,000; a manager proposes and approves up to INR 50,000. Anything higher is refused. Both are settings, and a limit itself is still allowed.
+- **D21, deadlines:** a pending request is overdue after 24 hours and expires after 72. An approved refund must start within 24 hours. All three are settings. A changed setting applies to new requests and decisions, not to deadlines already given.
+- **D22, late requests:** returns after 30 days and damage reports after 7 days may still be proposed. They are flagged, and approving one needs a note.
+- **D23, escalated cases:** an escalated case cannot change status while its approval request is open (`approval_open`).
+- **D24, one refund per order:** an order has at most one open or successful refund request, and a case at most one open request. The database enforces both.
+- **D25, no blocked cases:** cancelling, rejecting or expiring a request returns the case from waiting for approval to in progress, in the same transaction. A case escalated meanwhile stays escalated, and a manager can move it on again. A manager can cancel any pending request, even one past its deadline.
+- **D26, settings:** the application refuses to start with invalid limits or deadlines.
+- **D27, storage and timing:** migration 0004 stores the workflow, and a background worker will handle deadlines, retries and recovery.
+- **D28, what is rechecked:** approving uses the current facts, never those from the proposal. The order must be the same customer's, with the same amount and currency, not refunded, and still match the reason: an order that has been delivered since is no longer "not delivered". The amount must be within today's limits, and the proposer must still be allowed to propose it. If any of this fails, the request stays pending, and a manager can reject or cancel it. An expired request can only be cancelled.
+- **D29, starting a refund:** approving starts it at once, in the same request, after the approval itself is saved. The background worker starts one only if a crash prevented that. Just before starting, D28 is checked again, and the approver must still be an active manager. If a check fails, the request is `failed`; if the 24 hours have passed, it is `expired`. Neither had any effect, and both release the case.
+- **D30, unknown results:** only a clear refusal by the provider is a failure. After a timeout, a crash or a result that could not be saved, the request stays `executing`, its case keeps waiting, and it can be neither cancelled nor replaced. It is finished later by sending the same key, the request's ID, which never pays twice.
+- **D31, attempts and retries:** one attempt belongs to one process for 5 minutes. After an unknown result the background worker sends the same key again after 1, 5, 15 and 60 minutes, so 5 attempts in total. These are settings, and invalid ones stop startup. Only the latest attempt may record a refusal or an unknown result. A reported success is recorded whichever attempt reports it, because the key belongs to that refund only.
+- **D32, no attempts left:** the refund stays `executing` and still blocks a new one. It is flagged as `needs_attention`, listed first for staff, audited once and logged as an error. The provider is then asked every hour whether the refund was made, without paying. Raising the maximum number of attempts lets the worker try again.
+- **D33, short deadlines for tests:** the approval deadlines may be fractions of an hour, at least 0.001. The defaults do not change.
+- **D34, what the worker records:** it acts as the system, without a person. Marking a request overdue, starting an attempt and flagging a refund are audit records only. Case history shows how a request ended, as the design says.

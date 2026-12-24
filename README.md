@@ -1,10 +1,10 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built; approvals come next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds are proposed, approved or rejected, and run with a simulated payment provider, and a background worker handles deadlines, retries and recovery. The tool layer comes next.
 
-- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, and managing support teams through the CLI.
-- **Not built yet:** approvals, agents, RAG and the frontend screens.
+- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, and managing support teams through the CLI.
+- **Not built yet:** agents and their tools, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -14,7 +14,7 @@ Needs Docker with Compose.
 
 ```bash
 cp .env.example .env        # then replace every "replace-me" value
-docker compose up --build -d --wait api
+docker compose up --build -d --wait api worker
 curl http://localhost:8000/health
 ```
 
@@ -39,6 +39,30 @@ docker compose exec api python -m app.cli remove-team-member --team Deliveries -
 docker compose exec api python -m app.cli list-teams
 ```
 
+### Refund requests
+
+A support agent proposes a refund on a case assigned to them, or a manager on any case, with `POST /api/v1/cases/{id}/approvals`. The case must be in progress, or escalated for a manager. It then waits for approval. A manager other than the proposer decides:
+
+- `POST /api/v1/approvals/{id}/approve` approves the refund and runs it right away. The answer shows the result: usually `executed`, and the order is then marked refunded.
+- `POST /api/v1/approvals/{id}/reject` rejects it, with a note.
+- `POST /api/v1/approvals/{id}/cancel` withdraws a pending request, also as its proposer.
+
+After any of these results the case returns to in progress. Refunds are always the full order amount and are **only simulated**: no real payment provider is connected, and no money moves.
+
+If the provider's answer is unknown, for example after a timeout or a crash, the request stays `executing` and the order cannot get another refund request. It is never reported as failed, and the background worker finishes it.
+
+The **background worker** is the `worker` service in Compose, or `python -m app.cli worker`. It:
+
+- marks a pending request as overdue after 24 hours, and expires it after 72, which returns its case to in progress;
+- starts an approved refund that a crash kept from starting, or ends it if it no longer holds or is too late;
+- repeats a refund with an unknown result after 1, 5, 15 and 60 minutes, always with the same key, so it is never paid twice.
+
+After 5 attempts without a clear result the refund **needs attention**: `needs_attention` is true in `GET /api/v1/approvals`, such requests are listed first, and the worker logs an error. The worker then asks the provider every hour whether the refund was made, but does not try to pay again. To allow more attempts, raise `REFUND_MAX_ATTEMPTS`, add a delay to `REFUND_RETRY_DELAYS_SECONDS`, and restart the API and the worker.
+
+Several workers may run at once, for example with `docker compose up -d --scale worker=2 worker`. A worker is unhealthy in `docker compose ps` when it cannot reach the database or stops making progress.
+
+Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. An expired request can no longer be approved or rejected, even if the worker is not running.
+
 ## Develop locally
 
 Needs Python 3.12 and Node 22.
@@ -53,7 +77,7 @@ uvicorn app.main:create_app --factory --reload
 
 The frontend runs separately: see [frontend/README.md](frontend/README.md).
 
-Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. The downgrade reports how many would be lost and refuses unless you accept it with `alembic -x allow_history_loss=true downgrade 0002`.
+Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 

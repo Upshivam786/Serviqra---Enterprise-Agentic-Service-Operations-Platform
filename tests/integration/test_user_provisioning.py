@@ -216,4 +216,8 @@ def test_no_api_route_can_create_users_or_grant_roles(client):
         ("patch", "/api/v1/cases/{case_id}"),
         ("post", "/api/v1/cases/{case_id}/replies"),
         ("post", "/api/v1/cases/{case_id}/internal-notes"),
+        ("post", "/api/v1/cases/{case_id}/approvals"),
+        ("post", "/api/v1/approvals/{approval_id}/cancel"),
+        ("post", "/api/v1/approvals/{approval_id}/approve"),
+        ("post", "/api/v1/approvals/{approval_id}/reject"),
     }

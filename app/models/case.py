@@ -105,6 +105,9 @@ class CaseEventType(StrEnum):
     CATEGORY_CHANGED = "category_changed"
     CUSTOMER_NOTE_ADDED = "customer_note_added"
     INTERNAL_NOTE_ADDED = "internal_note_added"
+    APPROVAL_REQUESTED = "approval_requested"
+    APPROVAL_DECIDED = "approval_decided"
+    APPROVAL_FINISHED = "approval_finished"
 
 
 class Case(TimestampMixin, Base):

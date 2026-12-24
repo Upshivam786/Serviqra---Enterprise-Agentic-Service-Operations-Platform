@@ -12,8 +12,10 @@ from app.db import get_session
 from app.models import RoleName, User
 from app.repositories import users as user_repository
 from app.security.tokens import InvalidTokenError, decode_access_token
+from app.services.approval_policy import ApprovalRules
 from app.services.caller import build_caller_context
 from app.services.case_policy import CallerContext
+from app.services.payment_provider import PaymentProvider
 
 _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/auth/login")
 
@@ -24,6 +26,20 @@ def get_app_settings(request: Request) -> Settings:
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_approval_rules(settings: SettingsDep) -> ApprovalRules:
+    return ApprovalRules.of(settings)
+
+
+ApprovalRulesDep = Annotated[ApprovalRules, Depends(get_approval_rules)]
+
+
+def get_payment_provider(request: Request) -> PaymentProvider:
+    return request.app.state.payment_provider
+
+
+PaymentProviderDep = Annotated[PaymentProvider, Depends(get_payment_provider)]
 
 
 def get_current_user(

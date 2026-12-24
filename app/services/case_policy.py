@@ -22,6 +22,7 @@ from uuid import UUID
 from app.models import CaseContentKind, CaseStatus, CaseVisibility, RoleName
 from app.services.errors import (
     AlreadyAssignedError,
+    ApprovalOpenError,
     AssigneeNotEligibleError,
     AssigneeRequiredError,
     CaseClosedError,
@@ -366,6 +367,7 @@ def deny_transition(
     to_status: CaseStatus,
     operation: Operation,
     *,
+    has_open_approval: bool,
     has_content: bool = False,
 ) -> DomainError | None:
     """A user-initiated status change. System changes use deny_system_transition."""
@@ -379,6 +381,8 @@ def deny_transition(
         return InvalidTransitionError()
     if not actors & allowed:
         return CasePermissionError()
+    if has_open_approval and case.status is S.ESCALATED:
+        return ApprovalOpenError()  # D23: or the action could run on a finished case
     if (case.status, to_status) == (S.OPEN, S.IN_PROGRESS) and case.assigned_to_user_id is None:
         return AssigneeRequiredError()  # Q3
     if required_content(case.status, to_status, operation) and not has_content:

@@ -52,6 +52,15 @@ def get_any(session: Session, order_id: UUID) -> Order | None:
     return session.get(Order, order_id)
 
 
+def lock(session: Session, order_id: UUID) -> Order | None:
+    """Wait for the order's row, lock it until the transaction ends, and reload it.
+
+    New requests that refer to the order are not held up.
+    """
+    query = select(Order).where(Order.id == order_id).with_for_update(key_share=True)
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
 def get_for_customer(session: Session, customer_id: UUID, order_id: UUID) -> Order | None:
     return session.scalar(
         select(Order).where(Order.id == order_id, Order.customer_id == customer_id)

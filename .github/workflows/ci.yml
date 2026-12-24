@@ -96,7 +96,7 @@ jobs:
             echo "JWT_SECRET_KEY=$jwt_secret"
           } >> "$GITHUB_ENV"
       - name: Start the stack
-        run: docker compose up --build --detach --wait --wait-timeout 180 api
+        run: docker compose up --build --detach --wait --wait-timeout 180 api worker
       - name: Check health and authentication
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8000/health

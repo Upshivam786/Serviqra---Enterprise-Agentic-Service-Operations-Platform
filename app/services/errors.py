@@ -39,6 +39,11 @@ class TeamNotFoundError(NotFoundError):
     message = "Support team not found."
 
 
+class ApprovalNotFoundError(NotFoundError):
+    code = "approval_not_found"
+    message = "Approval request not found."
+
+
 # --- 403: visible, but not permitted --------------------------------------------
 
 
@@ -58,6 +63,11 @@ class RoleConflictError(PermissionDeniedError):
 
     code = "role_conflict"
     message = "This account's roles do not allow case operations."
+
+
+class OwnProposalError(PermissionDeniedError):
+    code = "own_proposal"
+    message = "You cannot decide on your own proposal."
 
 
 # --- 409: the case's state or a concurrent change prevents it -------------------
@@ -111,6 +121,45 @@ class ConcurrentUpdateError(ConflictError):
     message = "Another change was in progress, so nothing was saved. Try again."
 
 
+class ApprovalOpenError(ConflictError):
+    """The case or its order already has a request that is not finished."""
+
+    code = "approval_open"
+    message = "An approval request is still open."
+
+
+class AlreadyRefundedError(ConflictError):
+    code = "already_refunded"
+    message = "The order has already been refunded."
+
+
+class AlreadyDecidedError(ConflictError):
+    code = "already_decided"
+    message = "The approval request is no longer pending."
+
+
+class ApprovalExpiredError(ConflictError):
+    code = "approval_expired"
+    message = "The approval request has expired."
+
+
+class OrderChangedError(ConflictError):
+    code = "order_changed"
+    message = "The order has changed since the refund was proposed."
+
+
+class ProposerNotEligibleError(ConflictError):
+    code = "proposer_not_eligible"
+    message = "The proposer may no longer propose this refund."
+
+
+class ApproverNotEligibleError(ConflictError):
+    """Never sent to a client: its code explains why an approved refund did not run."""
+
+    code = "approver_not_eligible"
+    message = "The approver may no longer approve this refund."
+
+
 # --- 422: a business rule about the request's values ----------------------------
 
 
@@ -160,3 +209,23 @@ class OrderNotAvailableError(RuleViolationError):
 
     code = "order_not_available"
     message = "The order was not found."
+
+
+class CaseWithoutOrderError(RuleViolationError):
+    code = "case_without_order"
+    message = "The case has no order to refund."
+
+
+class UnsupportedCurrencyError(RuleViolationError):
+    code = "unsupported_currency"
+    message = "Only orders in INR can be refunded."
+
+
+class NotRefundableError(RuleViolationError):
+    code = "not_refundable"
+    message = "The order cannot be refunded for this reason."
+
+
+class AmountOverLimitError(RuleViolationError):
+    code = "amount_over_limit"
+    message = "The refund amount is above the limit for your role."

@@ -30,6 +30,7 @@ def test_every_list_route_has_the_limit(client):
         if parameter["name"] == "offset"
     }
     others = [
+        "/api/v1/approvals",
         "/api/v1/cases/{case_id}/notes",
         "/api/v1/support-teams",
         "/api/v1/support-teams/{team_id}/agents",

@@ -18,6 +18,7 @@ from app.services.case_policy import (
 )
 from app.services.errors import (
     AlreadyAssignedError,
+    ApprovalOpenError,
     AssigneeNotEligibleError,
     AssigneeRequiredError,
     CaseClosedError,
@@ -126,6 +127,10 @@ def expected_transition(kind, from_status, to_status, operation, assigned):
     return None
 
 
+def deny_transition(*args, has_open_approval=False, **kwargs):
+    return policy.deny_transition(*args, has_open_approval=has_open_approval, **kwargs)
+
+
 def kind_of(denial):
     return None if denial is None else type(denial)
 
@@ -158,7 +163,7 @@ def test_pairs_excluded_by_d14_are_absent(pair):
 )
 def test_every_pair_for_every_caller_and_operation(kind, from_status, to_status, operation):
     caller, case = caller_and_case(kind, from_status)
-    denial = policy.deny_transition(caller, case, to_status, operation, has_content=True)
+    denial = deny_transition(caller, case, to_status, operation, has_content=True)
     expected = expected_transition(
         kind, from_status, to_status, operation, case.assigned_to_user_id is not None
     )
@@ -176,9 +181,7 @@ def test_system_transitions(from_status, to_status):
 def test_no_user_reaches_a_system_only_change(operation):
     for kind, from_status in itertools.product(CALLERS, S):
         caller, case = caller_and_case(kind, from_status)
-        denial = policy.deny_transition(
-            caller, case, S.WAITING_FOR_APPROVAL, operation, has_content=True
-        )
+        denial = deny_transition(caller, case, S.WAITING_FOR_APPROVAL, operation, has_content=True)
         assert denial is not None
 
 
@@ -186,17 +189,17 @@ def test_only_managers_move_an_escalated_case_on():  # D6
     agent, agents_case = caller_and_case("assignee", S.ESCALATED)
     manager, managers_case = caller_and_case("manager", S.ESCALATED)
     for target in (S.IN_PROGRESS, S.RESOLVED):
-        denial = policy.deny_transition(agent, agents_case, target, CHANGE, has_content=True)
+        denial = deny_transition(agent, agents_case, target, CHANGE, has_content=True)
         assert isinstance(denial, CasePermissionError)
-        denial = policy.deny_transition(manager, managers_case, target, CHANGE, has_content=True)
+        denial = deny_transition(manager, managers_case, target, CHANGE, has_content=True)
         assert denial is None
 
 
 def test_open_to_in_progress_needs_an_assignee():  # Q3
     manager = context(RoleName.MANAGER)
-    denial = policy.deny_transition(manager, facts(S.OPEN, assignee=None), S.IN_PROGRESS, CHANGE)
+    denial = deny_transition(manager, facts(S.OPEN, assignee=None), S.IN_PROGRESS, CHANGE)
     assert isinstance(denial, AssigneeRequiredError)
-    assert policy.deny_transition(manager, facts(S.OPEN), S.IN_PROGRESS, CHANGE) is None
+    assert deny_transition(manager, facts(S.OPEN), S.IN_PROGRESS, CHANGE) is None
 
 
 @pytest.mark.parametrize(
@@ -210,23 +213,23 @@ def test_open_to_in_progress_needs_an_assignee():  # Q3
 def test_reasons_and_summaries_are_required(from_status, to_status, operation, kind):
     assert policy.required_content(from_status, to_status, operation) is kind
     manager = context(RoleName.MANAGER)
-    denial = policy.deny_transition(manager, facts(from_status), to_status, operation)
+    denial = deny_transition(manager, facts(from_status), to_status, operation)
     assert isinstance(denial, MissingContentError)
     assert policy.required_content(S.IN_PROGRESS, S.WAITING_FOR_CUSTOMER, CHANGE) is None
 
 
 def test_closure_confirmation_and_manager_closure_are_separate():  # D8
     owner, case = caller_and_case("owner", S.RESOLVED)
-    assert policy.deny_transition(owner, case, S.CLOSED, CONFIRM) is None
-    assert isinstance(policy.deny_transition(owner, case, S.CLOSED, CHANGE), CasePermissionError)
+    assert deny_transition(owner, case, S.CLOSED, CONFIRM) is None
+    assert isinstance(deny_transition(owner, case, S.CLOSED, CHANGE), CasePermissionError)
 
     manager, case = caller_and_case("manager", S.RESOLVED)
-    assert policy.deny_transition(manager, case, S.CLOSED, CHANGE) is None
-    assert isinstance(policy.deny_transition(manager, case, S.CLOSED, CONFIRM), CasePermissionError)
+    assert deny_transition(manager, case, S.CLOSED, CHANGE) is None
+    assert isinstance(deny_transition(manager, case, S.CLOSED, CONFIRM), CasePermissionError)
     for kind in ("assignee", "administrator", "auditor", "queue_agent"):
         caller, case = caller_and_case(kind, S.RESOLVED)
         for operation in (CHANGE, CONFIRM):
-            denial = policy.deny_transition(caller, case, S.CLOSED, operation)
+            denial = deny_transition(caller, case, S.CLOSED, operation)
             assert isinstance(denial, CasePermissionError)
 
 
@@ -234,7 +237,7 @@ def test_reopening_is_privileged_and_only_from_closed():
     assert policy.is_privileged(REOPEN)
     assert not any(policy.is_privileged(op) for op in OP if op is not REOPEN)
     admin = context(RoleName.ADMINISTRATOR)
-    denial = policy.deny_transition(admin, facts(S.RESOLVED), S.IN_PROGRESS, REOPEN)
+    denial = deny_transition(admin, facts(S.RESOLVED), S.IN_PROGRESS, REOPEN)
     assert isinstance(denial, InvalidTransitionError)
 
 
@@ -380,7 +383,7 @@ def test_nothing_reveals_a_case_the_caller_cannot_see():
         policy.deny_assignment(stranger, case),
         policy.deny_claim(stranger, case),
         policy.deny_add_note(stranger, case, CaseVisibility.CUSTOMER),
-        policy.deny_transition(stranger, facts(S.RESOLVED), S.CLOSED, CONFIRM),
+        deny_transition(stranger, facts(S.RESOLVED), S.CLOSED, CONFIRM),
     ):
         assert isinstance(denial, CaseNotFoundError)
 
@@ -467,6 +470,22 @@ def test_a_customer_reply_moves_only_a_case_waiting_for_the_customer():  # D4
         assert policy.reply_moves_case(owner, case) is (status is S.WAITING_FOR_CUSTOMER)
     manager, case = caller_and_case("manager", S.WAITING_FOR_CUSTOMER)
     assert not policy.reply_moves_case(manager, case)
+
+
+@pytest.mark.parametrize(
+    ("kind", "from_status", "to_status", "operation"),
+    list(itertools.product(CALLERS, S, S, USER_OPERATIONS)),
+)
+def test_an_open_approval_only_holds_escalated_cases(kind, from_status, to_status, operation):
+    """D23: every other answer stays exactly as it is without an open request."""
+    caller, case = caller_and_case(kind, from_status)
+    args = (caller, case, to_status, operation)
+    without = deny_transition(*args, has_content=True)
+    held = deny_transition(*args, has_content=True, has_open_approval=True)
+    if without is None and from_status is S.ESCALATED:
+        assert kind_of(held) is ApprovalOpenError
+    else:
+        assert kind_of(held) is kind_of(without)
 
 
 # --- Purity ---------------------------------------------------------------------

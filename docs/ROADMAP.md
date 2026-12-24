@@ -1,12 +1,12 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phase 2, in the order it should be built. Status as of 23 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phase 2, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
 | Phase | Goal | Needs | You provide |
 |---|---|---|---|
-| 3 | Approvals and business tools | Phase 2 | Approval rules |
+| 3 (in progress) | Approvals and business tools | Phase 2 | Nothing more: the rules are approved |
 | 4 | Knowledge retrieval | Phase 2 | Google Cloud project, policy documents |
 | 5 | AI agents that investigate and draft | Phases 3 and 4 | Model access and budget, Langfuse keys, labelled examples |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
@@ -29,24 +29,17 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 | ID | Requirement in short |
 |---|---|
-| FR-005 | Case status transitions: entering and leaving waiting for approval |
 | FR-026 | Tell read operations from write operations |
-| FR-028 | Sensitive operations need approval |
 | FR-029 | Tools return structured results |
 | FR-030 | Business actions are recorded in the audit history |
-| FR-032 | Managers see pending approvals |
-| FR-033 | Managers approve or reject |
-| FR-034 | Decisions record who and when |
-| FR-037 | Rejected requests do not run |
-| FR-038 | No action runs twice |
-| FR-039 | Approval timeouts and escalation |
-| FR-048 | Sensitive actions pass policy checks |
 
 Also from SRS section 4.2: business operations support idempotency.
 
 **Depends on:** Phase 2. Needs a new migration and something that runs timeouts in the background.
 
-**You provide:** which actions need approval, any refund limits, whether a manager may approve their own request, and how long an approval may wait and what happens then. No accounts or keys.
+**You provide:** nothing more. The rules are recorded as decisions D19 to D34. No accounts or keys are needed.
+
+**Progress:** slices 1 to 6 of 8 in the [design](design/phase-3-approvals.md#9-build-slices) are built: the database schema, the rules and settings, proposing, listing, viewing and cancelling refund requests, approving and rejecting them, running approved ones with a simulated provider, and the background worker. Next is the tool layer.
 
 **Done when:** a simulated refund request moves its case to waiting for approval; approving it runs the refund once, even if it is approved twice at the same moment or retried after a crash; rejecting or timing out never runs it; and every step is in the audit log.
 

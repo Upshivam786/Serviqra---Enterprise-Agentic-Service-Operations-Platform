@@ -4,12 +4,14 @@ Every setting comes from environment variables (or a local `.env`) and is
 validated at startup. Validation errors never include the offending value.
 """
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal
+from itertools import pairwise
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
 _PLACEHOLDER_MARKER = "replace-me"
@@ -19,6 +21,13 @@ def _reject_placeholder(value: SecretStr) -> SecretStr:
     if _PLACEHOLDER_MARKER in value.get_secret_value().lower():
         raise ValueError("still set to the .env.example placeholder")
     return value
+
+
+# Up to the largest amount the database can hold.
+Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+# Fractions are allowed, so that a test stack need not wait an hour.
+Hours = Annotated[float, Field(ge=0.001, le=24 * 365)]
+Seconds = Annotated[int, Field(ge=1, le=7 * 24 * 3600)]
 
 
 class Environment(StrEnum):
@@ -69,7 +78,42 @@ class Settings(DatabaseSettings):
     jwt_audience: str = "serviqra-api"
     access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
 
+    # Refunds, in INR (D20): the most each role may propose, and a manager approve.
+    refund_agent_limit: Amount = Decimal(10_000)
+    refund_manager_limit: Amount = Decimal(50_000)
+    # Approval requests (D21): pending ones become overdue, then expire, and
+    # approved ones must start in time.
+    approval_overdue_hours: Hours = 24
+    approval_expiry_hours: Hours = 72
+    approval_start_hours: Hours = 24
+    # Running an approved refund (D31). An attempt belongs to one process for the
+    # length of the claim, which must outlast a provider call. After an unknown
+    # result it is tried again, after a longer delay each time.
+    refund_claim_seconds: int = Field(default=300, ge=30, le=3600)
+    refund_max_attempts: int = Field(default=5, ge=1, le=20)
+    refund_retry_delays_seconds: Annotated[tuple[Seconds, ...], NoDecode] = (60, 300, 900, 3600)
+    # How often an idle worker looks for work.
+    worker_poll_seconds: int = Field(default=10, ge=1, le=60)
+
     _check_jwt_secret = field_validator("jwt_secret_key")(_reject_placeholder)
+
+    @field_validator("refund_retry_delays_seconds", mode="before")
+    @classmethod
+    def _split_delays(cls, value: object) -> object:
+        return value.split(",") if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _check_approval_rules(self) -> Self:
+        if self.refund_agent_limit > self.refund_manager_limit:
+            raise ValueError("REFUND_AGENT_LIMIT must not be above REFUND_MANAGER_LIMIT")
+        if self.approval_overdue_hours >= self.approval_expiry_hours:
+            raise ValueError("APPROVAL_OVERDUE_HOURS must be below APPROVAL_EXPIRY_HOURS")
+        delays = self.refund_retry_delays_seconds
+        if any(later <= earlier for earlier, later in pairwise(delays)):
+            raise ValueError("REFUND_RETRY_DELAYS_SECONDS must increase")
+        if len(delays) < self.refund_max_attempts - 1:
+            raise ValueError("REFUND_RETRY_DELAYS_SECONDS needs a delay before every retry")
+        return self
 
 
 @lru_cache

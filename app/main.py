@@ -16,6 +16,7 @@ from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
 from app.db import build_engine, build_session_factory
 from app.services.errors import DomainError
+from app.services.payment_provider import SimulatedPaymentProvider
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = build_session_factory(engine)
+    # The only provider there is. It never moves real money.
+    app.state.payment_provider = SimulatedPaymentProvider(app.state.session_factory)
 
     app.middleware("http")(_log_request)
     app.add_exception_handler(RequestValidationError, _validation_error)
