@@ -1,6 +1,6 @@
 # Phase 5 design: AI that drafts
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D67 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
+**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D68 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
 
 **Goal:** a support agent asks for help on a case. The AI suggests a category and priority, summarizes the case, and drafts a reply that cites company policy, or says that the policies do not answer the question. The agent decides about every part.
 
@@ -48,7 +48,7 @@ Each part is decided on its own: category and priority, and the reply.
 ## 3. Whose permissions
 
 - **Only the case's assigned support agent** can ask for a draft and decide about it. Other staff who may read the internal notes of the case may read its drafts. For customers and everyone else a draft does not exist: the answer is the same 404 as for a hidden case.
-- **The workflow runs as that agent.** Every read goes through `ToolRunner` with their user ID, which the server takes from the request, never from a model. Roles are loaded again for every step. If they lose the case or their role during a run, it stops and the draft is deleted.
+- **The workflow runs as that agent.** Cases, orders, customer names and searches are read through `ToolRunner`; messages, notes and quoted passages through the existing services, with the same permissions (D68). Both use the agent's user ID, which the server takes from the request, never from a model. Roles are loaded again for every step. If they lose the case or their role during a run, it stops and the draft is deleted.
 - **The workflow may do less than the agent.** A fixed list in code gives each step its tools: steps 1 and 5 the four reading tools, all others none. No writing tool is registered. This is the agent permission that FR-027 asks for. The models are never given tools to call.
 - **A reply uses only what the customer may read.** The agent may read documents for staff, but text copied from one into a reply would leak it. So step 5 searches the documents that **both** the agent and customers may read. This needs a small addition to the search, which can only narrow it. Whether a document for staff would answer the question is not said in the draft.
 - **Internal notes go only into the summary.** Steps 4 to 8 never get them, nor the summary, the priority, the team, the assignee or the reasons for escalating (D5).
@@ -242,9 +242,8 @@ Slices 9 and 10 should cost less than $1.50. **Proposed ceiling: $3 in total.** 
 
 ### What was settled while building
 
-These details differ from the sections above, or add to them. They wait for confirmation:
+These details differ from the sections above, or add to them. They wait for confirmation. That messages, notes and quoted passages are read through the services is confirmed (D68, section 3).
 
-- **Messages, notes and quoted passages are read through the services, not through a tool.** Sections 2 and 3 say that every read goes through `ToolRunner`, but no tool reads messages or notes, or a passage by its ID. The services check the same permissions.
 - **`search_company_policy` also returns the ID of each passage.** Code needs it to check a quotation. The route does not return it.
 - **Checkpoints are encrypted with AES-256-GCM from the package `cryptography`,** through the interface of LangGraph's serializer. LangGraph's own cipher needs a package we do not have. The key is derived from `JWT_SECRET_KEY`, so changing that secret ends unfinished runs as failed.
 - **Tokens are estimated before a call,** a little above what normal text needs, because the model's own way of counting is not public. The money that is reserved does not depend on this: it counts every byte as a token.

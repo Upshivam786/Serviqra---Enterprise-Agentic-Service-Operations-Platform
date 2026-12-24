@@ -502,3 +502,4 @@ Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-ag
 - **D65, targets:** those of section 9 of the design. The owner, or a person they name, checks the labels of the example cases before anything is run.
 - **D66, half an answer:** if the documents do not answer every question, no reply is drafted and a person takes over.
 - **D67, texts of drafts:** they are deleted 90 days after the decision, until Phase 6 sets the periods. The numbers and decisions stay.
+- **D68, reads without a tool:** the draft workflow reads messages, notes and quoted passages through the existing services, not through a tool, with the same permissions of the agent who asked.
