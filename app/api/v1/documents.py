@@ -36,6 +36,7 @@ from app.services.errors import (
     KnowledgeSearchOffError,
     NotUploaderError,
     RoleConflictError,
+    SampleDataOnlyError,
     TitleTakenError,
     UnsupportedFileError,
     VersionInProgressError,
@@ -52,7 +53,12 @@ VersionNumber = Annotated[int, Path(ge=1, le=2_147_483_647)]
     "",
     status_code=status.HTTP_201_CREATED,
     responses=error_responses(
-        *DENIALS, TitleTakenError, ConcurrentUpdateError, InvalidTitleError, InvalidReadersError
+        *DENIALS,
+        TitleTakenError,
+        ConcurrentUpdateError,
+        SampleDataOnlyError,
+        InvalidTitleError,
+        InvalidReadersError,
     ),
 )
 def create_document(
@@ -126,6 +132,7 @@ async def _receive_file(
         ConcurrentUpdateError,
         FileTooLargeError,
         UnsupportedFileError,
+        SampleDataOnlyError,
         EmptyFileError,
     ),
     openapi_extra={
@@ -183,6 +190,7 @@ def discard_version(
         DocumentNotFoundError,
         DocumentRemovedError,
         VersionStateError,
+        SampleDataOnlyError,
         KnowledgeSearchOffError,
         ConcurrentUpdateError,
     ),

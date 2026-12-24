@@ -50,7 +50,8 @@ from tests.conftest import make_settings
 from tests.integration.test_case_assignment import outcome, run_together
 from tests.integration.test_case_lifecycle import in_own_session
 from tests.integration.test_documents import DOCUMENTS
-from tests.integration.test_knowledge_schema import V
+from tests.integration.test_knowledge_schema import V, make_version
+from tests.integration.test_knowledge_schema import make_document as make_real_document
 from tests.integration.test_refunds import CrashError
 from tests.integration.test_worker import until
 
@@ -141,14 +142,14 @@ def make_worker(engine, store, tmp_path):
 
 @pytest.fixture
 def make_document(do, people):
-    def make(title=TITLE, *, is_sample=True):
+    def make(title=TITLE):
         view = do(
             people.uploader,
             documents.create_document,
             title=title,
             readers=DocumentReaders.STAFF,
             roles=[],
-            is_sample=is_sample,
+            is_sample=True,
         )
         return view.document.id
 
@@ -825,8 +826,12 @@ def test_real_documents_never_go_to_an_outside_provider(  # D41
             sent.extend(texts)
             return super().embed_passages(texts)
 
-    real, sample = upload(make_document("Real", is_sample=False)), upload(make_document("Sample"))
-    approve(real)
+    sample = upload(make_document("Sample"))
+    with Session(engine, expire_on_commit=False) as session:
+        # The services refuse one (D55), so put it there without them.
+        document = make_real_document(session, people.uploader, "Real")
+        real = make_version(session, document, people.uploader, V.INDEXING)
+        session.commit()
     approve(sample)
     make_worker(Outside()).run_once()
     assert len(sent) == 5 and all(text.startswith("Sample") for text in sent)

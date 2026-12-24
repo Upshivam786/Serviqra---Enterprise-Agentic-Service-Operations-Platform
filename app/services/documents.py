@@ -91,6 +91,7 @@ def create_document(
     is_sample: bool,
 ) -> DocumentView:
     _refuse_if(knowledge_policy.deny_manage(caller))
+    _refuse_if(knowledge_policy.deny_real_data(is_sample=is_sample))
     title = title.strip()
     # Nothing invisible: two titles that look the same must be the same.
     is_one_clean_line = document_files.clean(title) == title and "\n" not in title

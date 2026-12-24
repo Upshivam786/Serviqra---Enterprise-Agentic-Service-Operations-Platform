@@ -29,7 +29,7 @@ class DocumentCreateRequest(BaseModel):
         description="Who finds it: `everyone` includes customers, `roles` means those in `roles`."
     )
     roles: list[RoleName] = Field(default=[], max_length=len(RoleName))
-    is_sample: IsSample
+    is_sample: IsSample = Field(description="Must be true for now: real documents are refused.")
 
 
 class VersionResponse(BaseModel):

@@ -48,6 +48,7 @@ EXPECTED = {
     "VersionInProgressError": (ConflictError, 409, "version_in_progress"),
     "DuplicateVersionError": (ConflictError, 409, "duplicate_version"),
     "VersionStateError": (ConflictError, 409, "version_state"),
+    "SampleDataOnlyError": (RuleViolationError, 422, "sample_data_only"),
     "KnowledgeSearchOffError": (ConflictError, 409, "knowledge_search_off"),
     "FileTooLargeError": (DomainError, 413, "file_too_large"),
     "UnsupportedFileError": (DomainError, 415, "unsupported_file"),

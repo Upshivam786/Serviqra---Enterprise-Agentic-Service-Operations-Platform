@@ -16,6 +16,7 @@ from app.services.errors import (
     DocumentPermissionError,
     DocumentRemovedError,
     NotUploaderError,
+    SampleDataOnlyError,
     VersionStateError,
 )
 from app.services.knowledge_policy import DocumentFacts, VersionFacts
@@ -41,8 +42,8 @@ ROLES_OF = {
 every_caller = pytest.mark.parametrize("name", CALLERS)
 
 
-def document(readers=D.EVERYONE, *roles, is_removed=False):
-    return DocumentFacts(readers=readers, roles=frozenset(roles), is_removed=is_removed)
+def document(readers=D.EVERYONE, *roles, is_removed=False, is_sample=True):
+    return DocumentFacts(readers, frozenset(roles), is_removed=is_removed, is_sample=is_sample)
 
 
 def version(status=V.IN_REVIEW, uploader=None):
@@ -132,6 +133,17 @@ def test_a_removed_document_takes_nothing_more():
     own = version(uploader=admin.user_id)
     assert kind_of(policy.deny_approve(admin, removed, own)) is DocumentRemovedError
     assert not policy.may_publish(removed, V.INDEXING)
+
+
+def test_real_documents_are_refused_for_now():  # D55
+    admin, real = context(R.ADMINISTRATOR), document(is_sample=False)
+    own = version(uploader=admin.user_id)
+    assert kind_of(policy.deny_real_data(is_sample=False)) is SampleDataOnlyError
+    assert policy.deny_real_data(is_sample=True) is None
+    assert kind_of(policy.deny_upload(admin, real)) is SampleDataOnlyError
+    assert kind_of(policy.deny_approve(admin, real, own)) is SampleDataOnlyError
+    # Who may not manage documents learns nothing about one.
+    assert kind_of(policy.deny_upload(context(R.MANAGER), real)) is DocumentPermissionError
 
 
 def test_when_indexing_needs_attention():

@@ -233,8 +233,8 @@ Refund execution in the MVP must be simulated.
 | Backend | FastAPI |
 | Frontend | React + TypeScript |
 | Agent orchestration | LangGraph |
-| LLM platform | Google Vertex AI |
-| Initial model family | Gemini |
+| LLM platform | OpenRouter |
+| Initial model family | Embeddings: Gemini (`google/gemini-embedding-001`). Chat: OpenAI GPT (`openai/gpt-4.1-mini`) |
 | Primary database | PostgreSQL |
 | Vector database | Qdrant |
 | Cache | Redis |
@@ -465,3 +465,9 @@ Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.m
 - **D47, limits and targets:** the file limits in section 7 of the design are settings with those defaults, and section 14 holds the quality targets.
 - **D48, language:** English first. Other languages need their own test questions.
 - **D49, policies:** `data/policies.json` is sample data, and is labelled so wherever it is loaded or shown to staff. The owner supplies the real policies before real use.
+- **D50, provider:** OpenRouter provides the embeddings now and the chat models in Phase 5, instead of Google Vertex AI. This replaces the Google parts of D41 and D46: only sample data may go to OpenRouter and the providers behind it, and real calls stay off by default. Its data handling is accepted for sample data only.
+- **D51, length:** a file with more than 2,000 passages is refused. This is a setting.
+- **D52, embeddings off:** approving and retrying are refused while embeddings are off, because the version would wait for ever.
+- **D53, failed indexing:** it is tried again after 30 seconds, then 2, 10 and 30 minutes. Then an administrator has to look.
+- **D54, very many documents:** if the list of documents a person may read is too long for one search, the answer is an error, never a search over part of them.
+- **D55, sample data only:** documents that are not marked as sample data are refused with `sample_data_only`, until a document can be deleted permanently.

@@ -297,6 +297,13 @@ class InvalidTitleError(RuleViolationError):
     message = "The title is blank, too long or contains invalid characters."
 
 
+class SampleDataOnlyError(RuleViolationError):
+    """D55"""
+
+    code = "sample_data_only"
+    message = "Only sample documents are accepted until documents can be deleted permanently."
+
+
 class InvalidReadersError(RuleViolationError):
     code = "invalid_readers"
     message = "Name at least one role when the readers are chosen roles, and none otherwise."

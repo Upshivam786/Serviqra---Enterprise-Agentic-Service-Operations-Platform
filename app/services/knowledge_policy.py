@@ -23,6 +23,7 @@ from app.services.errors import (
     DocumentRemovedError,
     DomainError,
     NotUploaderError,
+    SampleDataOnlyError,
     VersionStateError,
 )
 
@@ -38,6 +39,7 @@ class DocumentFacts:
     readers: DocumentReaders
     roles: frozenset[RoleName]  # only meaningful when readers is `roles`
     is_removed: bool
+    is_sample: bool
 
     @classmethod
     def of(cls, document: Document) -> "DocumentFacts":
@@ -45,6 +47,7 @@ class DocumentFacts:
             readers=document.readers,
             roles=frozenset(row.role for row in document.reader_roles),
             is_removed=document.removed_at is not None,
+            is_sample=document.is_sample,
         )
 
 
@@ -109,8 +112,18 @@ def deny_list(caller: CallerContext) -> DomainError | None:
     return None if caller.staff_roles & _LIST_ROLES else DocumentPermissionError()
 
 
+def deny_real_data(*, is_sample: bool) -> DomainError | None:
+    """No real documents until one can be deleted permanently (D55)."""
+    return None if is_sample else SampleDataOnlyError()
+
+
 def deny_upload(caller: CallerContext, document: DocumentFacts) -> DomainError | None:
-    return deny_manage(caller) or (DocumentRemovedError() if document.is_removed else None)
+    denial = deny_manage(caller)
+    if denial:
+        return denial
+    if document.is_removed:
+        return DocumentRemovedError()
+    return deny_real_data(is_sample=document.is_sample)
 
 
 def deny_approve(
@@ -124,6 +137,9 @@ def deny_approve(
         return NotUploaderError()
     if document.is_removed:
         return DocumentRemovedError()
+    denial = deny_real_data(is_sample=document.is_sample)
+    if denial:
+        return denial
     return None if version.status is VersionStatus.IN_REVIEW else VersionStateError()
 
 

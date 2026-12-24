@@ -65,7 +65,7 @@ Limits and deadlines are settings, listed with their defaults in [.env.example](
 
 ### Documents
 
-Administrators manage the documents that the knowledge search will use. **Only sample documents may be uploaded for now:** a way to delete one permanently does not exist yet. To publish anything, set `EMBEDDING_PROVIDER=fake`, which compares words without understanding them and never calls Google.
+Administrators manage the documents that the knowledge search will use. **Only sample documents are accepted for now:** others are refused with `sample_data_only`, because a way to delete one permanently does not exist yet. To publish anything, set `EMBEDDING_PROVIDER=fake`, which compares words without understanding them and never calls Google.
 
 1. `POST /api/v1/documents` creates a document: its title, who may find it (`everyone`, `staff` or chosen `roles`), and `is_sample`, which every answer about it repeats.
 2. `POST /api/v1/documents/{id}/versions` takes the file itself as the request body, for example `curl --data-binary @returns.md -H "Content-Type: text/markdown"`. Text, Markdown and PDF work, up to 5 MB and 200 pages. Scans and encrypted files do not.

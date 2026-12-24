@@ -26,7 +26,13 @@ from app.models import (
 )
 from app.repositories.users import get_role
 from app.services import audit, documents
-from app.services.errors import ConcurrentUpdateError, TitleTakenError, VersionInProgressError
+from app.services.caller import build_caller_context
+from app.services.errors import (
+    ConcurrentUpdateError,
+    SampleDataOnlyError,
+    TitleTakenError,
+    VersionInProgressError,
+)
 from tests.conftest import make_settings
 from tests.files import encrypt, make_pdf
 from tests.integration.test_case_api import documented_codes
@@ -189,11 +195,12 @@ def test_a_new_document(session, world, call, document):
         ({"readers": "nobody"}, None),
         ({"readers": "roles", "roles": ["root"]}, None),
         ({"is_sample": None}, None),
+        ({"is_sample": False}, "sample_data_only"),
         ({"file_name": "../../etc/passwd"}, None),
     ],
 )
 def test_refused_documents(session, call, change, code):
-    body = {"title": "Shipping", "readers": "everyone", "is_sample": False} | change
+    body = {"title": "Shipping", "readers": "everyone", "is_sample": True} | change
     response = call("administrator", "POST", json=body)
     assert response.status_code == 422
     assert response.json().get("code") == code
@@ -204,6 +211,28 @@ def test_refused_documents(session, call, change, code):
 def test_whether_it_is_sample_data_must_be_said(call):
     response = call("administrator", "POST", json={"title": "Shipping", "readers": "everyone"})
     assert response.status_code == 422
+
+
+def test_a_real_document_takes_no_file(session, world, call, upload):  # D55
+    """One that is in the database already, whatever route or command put it there."""
+    admin = world.users["administrator"]
+    real = make_document(session, admin, TITLE)
+    assert outcome(upload(real.id)) == (422, "sample_data_only")
+    make_version(session, real, admin, V.IN_REVIEW)
+    session.commit()
+    approve = f"/{real.id}/versions/1/approve"
+    assert outcome(call("administrator", "POST", approve)) == (422, "sample_data_only")
+    with pytest.raises(SampleDataOnlyError):  # not only in the route
+        documents.create_document(
+            session,
+            build_caller_context(session, admin),
+            title="Real",
+            readers=DocumentReaders.STAFF,
+            roles=[],
+            is_sample=False,
+        )
+    assert session.scalar(select(DocumentVersion.status)) is V.IN_REVIEW
+    assert session.scalar(select(func.count()).select_from(Document)) == 1
 
 
 def test_a_title_is_used_once(session, world, call, document):
@@ -479,11 +508,10 @@ def test_discarding(session, world, make_user, auth, client, document, status):
 # --- Lists, audit and logs ------------------------------------------------------
 
 
-def test_lists_show_no_text(session, call, document, upload, read):
+def test_lists_show_no_text(session, world, call, document, upload, read):
     upload(document["id"])
     read(document["id"])
-    body = {"title": "a first title", "readers": "everyone", "is_sample": False}
-    call("administrator", "POST", json=body)
+    make_document(session, world.users["administrator"], "a first title")  # not a sample
     page = call("auditor", "GET")
     assert page.json()["total"] == 2
     assert [d["title"] for d in page.json()["items"]] == ["a first title", TITLE]
@@ -553,7 +581,7 @@ def test_openapi_documents_the_error_codes(client):
     version = f"{DOCUMENTS}/{{document_id}}/versions/{{number}}"
     assert documented_codes(client, "post", DOCUMENTS) == denied | {
         "409": {"title_taken", "concurrent_update"},
-        "422": {"invalid_title", "invalid_readers"},
+        "422": {"sample_data_only", "invalid_title", "invalid_readers"},
     }
     assert documented_codes(client, "get", DOCUMENTS) == denied
     assert documented_codes(client, "get", f"{DOCUMENTS}/{{document_id}}") == missing
@@ -566,7 +594,7 @@ def test_openapi_documents_the_error_codes(client):
         },
         "413": {"file_too_large"},
         "415": {"unsupported_file"},
-        "422": {"file_empty"},
+        "422": {"sample_data_only", "file_empty"},
     }
     assert documented_codes(client, "get", version) == missing
     assert documented_codes(client, "post", f"{version}/discard") == missing | {
@@ -579,6 +607,7 @@ def test_openapi_documents_the_error_codes(client):
         "403": {"forbidden", "role_conflict", "not_uploader"},
         "404": {"document_not_found"},
         "409": {"document_removed", "version_state", "knowledge_search_off", "concurrent_update"},
+        "422": {"sample_data_only"},
     }
     paths = client.get("/openapi.json").json()["paths"]
     body = paths[f"{DOCUMENTS}/{{document_id}}/versions"]["post"]["requestBody"]
@@ -593,8 +622,6 @@ def make_live_admin(engine, live, password_hash):
     """Committed administrators and, once, a committed document."""
     from types import SimpleNamespace
 
-    from app.services.caller import build_caller_context
-
     def make(name="admin"):
         with Session(engine, expire_on_commit=False) as session:
             user = User(
@@ -606,7 +633,9 @@ def make_live_admin(engine, live, password_hash):
             session.add(user)
             session.flush()
             document = session.scalar(select(Document))
-            document = document or make_document(session, user, TITLE, DocumentReaders.STAFF)
+            document = document or make_document(
+                session, user, TITLE, DocumentReaders.STAFF, is_sample=True
+            )
             session.commit()
             caller = build_caller_context(session, user)
         return SimpleNamespace(user=user, caller=caller), document.id
