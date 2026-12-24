@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
+from sqlalchemy import tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,7 @@ def seed(session: Session, data_dir: Path = DATA_DIR) -> tuple[int, int]:
     """Insert missing records and return (customers added, orders added)."""
     now = datetime.now(UTC)
     customers = [
-        {"id": UUID(c["id"]), "name": c["name"], "email": c["email"]}
+        {"id": UUID(c["id"]), "name": c["name"], "email": c["email"], "is_sample": True}
         for c in json.loads((data_dir / "customers.json").read_text())
     ]
     orders = [
@@ -51,5 +52,8 @@ def seed(session: Session, data_dir: Path = DATA_DIR) -> tuple[int, int]:
             ).all()
         ),
     )
+    # Those loaded before there was such a mark (migration 0007).
+    ours = tuple_(Customer.id, Customer.email).in_([(c["id"], c["email"]) for c in customers])
+    session.execute(update(Customer).where(ours, ~Customer.is_sample).values(is_sample=True))
     session.commit()
     return added
