@@ -1,0 +1,366 @@
+"""The approval rules, checked against the approved design written out here."""
+
+import ast
+import json
+from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
+from itertools import product
+from pathlib import Path
+
+import pytest
+
+from app.models import ApprovalStatus, CaseStatus, RefundReason, RoleName
+from app.services import approval_policy as policy
+from app.services.approval_policy import ApprovalRules, OrderFacts, RequestFacts
+from app.services.errors import (
+    AlreadyDecidedError,
+    AlreadyRefundedError,
+    AmountOverLimitError,
+    ApprovalExpiredError,
+    ApprovalNotFoundError,
+    ApprovalOpenError,
+    CaseClosedError,
+    CaseNotFoundError,
+    CasePermissionError,
+    CaseWithoutOrderError,
+    InvalidTransitionError,
+    MissingContentError,
+    NotRefundableError,
+    OwnProposalError,
+    UnsupportedCurrencyError,
+)
+from tests.unit.test_case_policy import (
+    CALLERS,
+    OTHER_CUSTOMER,
+    OTHER_TEAM,
+    SOMEONE_ELSE,
+    TEAM,
+    caller_and_case,
+    context,
+    customer,
+    facts,
+    kind_of,
+)
+
+A, R, S = ApprovalStatus, RefundReason, CaseStatus
+NOW = datetime(2026, 12, 24, 9, tzinfo=UTC)
+CENT = Decimal("0.01")
+RULES = ApprovalRules(
+    agent_limit=Decimal(10_000),
+    manager_limit=Decimal(50_000),
+    overdue_after=timedelta(hours=24),
+    expires_after=timedelta(hours=72),
+    start_within=timedelta(hours=24),
+)
+AGENT = context(RoleName.SUPPORT_AGENT, teams=[TEAM])
+MANAGER = context(RoleName.MANAGER)
+STRANGERS = [
+    (customer(OTHER_CUSTOMER), facts()),
+    (customer(None), facts()),
+    (context(RoleName.SUPPORT_AGENT, teams=[TEAM]), facts()),  # assigned to a teammate
+    (context(RoleName.SUPPORT_AGENT, teams=[OTHER_TEAM]), facts(assignee=None)),
+    (context(), facts()),
+]
+
+
+def order(amount="10.50", *, currency="INR", refunded=False, delivered_at=None):
+    return OrderFacts(Decimal(amount), currency, refunded, delivered_at)
+
+
+def request(status=A.PENDING, *, by=SOMEONE_ELSE, amount="10.50", late=False, expires_at=None):
+    return RequestFacts(
+        requested_by_user_id=by,
+        status=status,
+        amount=Decimal(amount),
+        outside_window=late,
+        expires_at=expires_at or NOW + timedelta(hours=1),
+    )
+
+
+# --- Reading --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", CALLERS)
+def test_only_staff_may_use_approval_requests(kind):
+    caller, _ = caller_and_case(kind, S.IN_PROGRESS)
+    expected = CasePermissionError if kind == "owner" else None
+    assert kind_of(policy.deny_access(caller)) is expected
+
+
+def test_an_account_without_a_role_is_refused():
+    assert kind_of(policy.deny_access(context())) is CasePermissionError
+
+
+@pytest.mark.parametrize(("kind", "status"), list(product(CALLERS, S)))
+def test_who_reads_a_request(kind, status):
+    caller, case = caller_and_case(kind, status)
+    readers = {"assignee", "manager", "administrator", "auditor"}
+    assert kind_of(policy.deny_view(caller, case)) is (
+        None if kind in readers else ApprovalNotFoundError
+    )
+
+
+@pytest.mark.parametrize(("caller", "case"), STRANGERS)
+def test_requests_on_other_cases_are_hidden(caller, case):
+    assert kind_of(policy.deny_view(caller, case)) is ApprovalNotFoundError
+
+
+def test_scope_admits_exactly_what_view_admits():
+    roles = [
+        (),
+        (RoleName.SUPPORT_AGENT,),
+        (RoleName.MANAGER,),
+        (RoleName.ADMINISTRATOR,),
+        (RoleName.AUDITOR,),
+        (RoleName.SUPPORT_AGENT, RoleName.MANAGER),
+        (RoleName.SUPPORT_AGENT, RoleName.AUDITOR),
+    ]
+    callers = [context(*r, teams=[TEAM] if RoleName.SUPPORT_AGENT in r else []) for r in roles]
+    callers += [customer(), customer(None)]
+    for caller in callers:
+        scope = policy.approval_scope(caller)
+        for assignee in (caller.user_id, SOMEONE_ELSE, None):
+            case = facts(assignee=assignee)
+            listed = scope.every_request or (
+                scope.assignee_id is not None and scope.assignee_id == assignee
+            )
+            assert listed is (policy.deny_view(caller, case) is None), (caller, assignee)
+
+
+# --- Proposing: who and when ----------------------------------------------------
+
+
+def expected_proposal(kind, status, has_open_request):
+    """The rules in order, written independently of the policy module."""
+    if kind not in {"assignee", "manager"}:
+        return CasePermissionError
+    if status is S.ESCALATED and kind != "manager":
+        return CasePermissionError  # D6
+    if status is S.CLOSED:
+        return CaseClosedError
+    if has_open_request:
+        return ApprovalOpenError
+    return None if status in {S.IN_PROGRESS, S.ESCALATED} else InvalidTransitionError
+
+
+@pytest.mark.parametrize(("kind", "status", "is_open"), list(product(CALLERS, S, [False, True])))
+def test_who_may_propose_in_which_status(kind, status, is_open):
+    caller, case = caller_and_case(kind, status)
+    denial = policy.deny_propose(caller, case, has_open_request=is_open)
+    assert kind_of(denial) is expected_proposal(kind, status, is_open)
+
+
+@pytest.mark.parametrize(("caller", "case"), STRANGERS)
+def test_proposing_on_a_hidden_case(caller, case):
+    denial = policy.deny_propose(caller, case, has_open_request=True)
+    assert kind_of(denial) is CaseNotFoundError
+
+
+# --- Proposing: what ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("roles", "limit"),
+    [
+        ((RoleName.SUPPORT_AGENT,), 10_000),
+        ((RoleName.MANAGER,), 50_000),
+        ((RoleName.SUPPORT_AGENT, RoleName.MANAGER), 50_000),
+    ],
+)
+def test_proposal_limits(roles, limit):  # D20
+    caller, limit = context(*roles), Decimal(limit)
+    for amount, expected in (
+        (limit - CENT, None),
+        (limit, None),
+        (limit + CENT, AmountOverLimitError),
+    ):
+        denial = policy.deny_refund(caller, order(str(amount)), R.NOT_DELIVERED, RULES)
+        assert kind_of(denial) is expected, amount
+
+
+def test_limits_come_from_the_rules():
+    rules = ApprovalRules(
+        Decimal(5), Decimal(6), RULES.overdue_after, RULES.expires_after, RULES.start_within
+    )
+    for caller, amount, expected in (
+        (AGENT, "5", None),
+        (AGENT, "5.01", AmountOverLimitError),
+        (MANAGER, "6", None),
+        (MANAGER, "6.01", AmountOverLimitError),
+    ):
+        denial = policy.deny_refund(caller, order(amount), R.NOT_DELIVERED, rules)
+        assert kind_of(denial) is expected
+
+
+@pytest.mark.parametrize(("reason", "delivered"), list(product(R, [False, True])))
+def test_the_reason_must_match_the_delivery(reason, delivered):
+    denial = policy.deny_refund(
+        AGENT, order(delivered_at=NOW if delivered else None), reason, RULES
+    )
+    matches = delivered is (reason is not R.NOT_DELIVERED)
+    assert kind_of(denial) is (None if matches else NotRefundableError)
+
+
+@pytest.mark.parametrize(
+    ("facts_", "expected"),
+    [
+        (None, CaseWithoutOrderError),
+        (order(refunded=True), AlreadyRefundedError),
+        (order(currency="USD"), UnsupportedCurrencyError),
+        (order("0"), NotRefundableError),
+        # Of several reasons, the one that can never change comes first.
+        (order("99999", refunded=True, currency="USD"), AlreadyRefundedError),
+        (order("99999", currency="USD"), UnsupportedCurrencyError),
+        (order("99999", delivered_at=NOW), NotRefundableError),
+    ],
+)
+def test_orders_that_cannot_be_refunded(facts_, expected):
+    assert kind_of(policy.deny_refund(MANAGER, facts_, R.NOT_DELIVERED, RULES)) is expected
+
+
+@pytest.mark.parametrize(("reason", "days"), [(R.RETURN, 30), (R.DAMAGED_OR_INCORRECT, 7)])
+def test_the_window_is_counted_in_calendar_days(reason, days):  # D22
+    delivered = datetime(2026, 11, 1, 23, 59, tzinfo=UTC)
+    last_day = datetime(2026, 11, 1, tzinfo=UTC) + timedelta(days=days)
+    end_of_last_day = last_day + timedelta(hours=23, minutes=59, seconds=59)
+    delivered_order = order(delivered_at=delivered)
+    assert not policy.is_outside_window(delivered_order, reason, delivered)
+    assert not policy.is_outside_window(delivered_order, reason, end_of_last_day)
+    assert policy.is_outside_window(delivered_order, reason, last_day + timedelta(days=1))
+    # Days are UTC days, whatever zone the timestamp is written in.
+    kolkata = timezone(timedelta(hours=5, minutes=30))
+    assert not policy.is_outside_window(
+        delivered_order, reason, end_of_last_day.astimezone(kolkata)
+    )
+    # A case opened before the delivery is never late.
+    assert not policy.is_outside_window(delivered_order, reason, delivered - timedelta(days=90))
+
+
+def test_undelivered_orders_have_no_window():
+    long_after = NOW + timedelta(days=999)
+    assert not policy.is_outside_window(order(), R.NOT_DELIVERED, long_after)
+
+
+def test_the_windows_are_those_of_the_policy_files():
+    path = Path(__file__).parents[2] / "data" / "policies.json"
+    policies = {p["id"]: p["text"] for p in json.loads(path.read_text())}
+    assert f"within {policy.WINDOW_DAYS[R.RETURN]} calendar days" in policies["return_window"]
+    damaged = f"within {policy.WINDOW_DAYS[R.DAMAGED_OR_INCORRECT]} days of delivery"
+    assert damaged in policies["damaged"] and damaged in policies["return_window"]
+
+
+# --- Deadlines ------------------------------------------------------------------
+
+
+def test_deadlines_and_overdue():  # D21
+    overdue_after, expires_at = policy.deadlines(NOW, RULES)
+    assert (overdue_after, expires_at) == (NOW + timedelta(hours=24), NOW + timedelta(hours=72))
+    moment = timedelta(microseconds=1)
+    assert not policy.is_overdue(A.PENDING, overdue_after, overdue_after - moment)
+    assert policy.is_overdue(A.PENDING, overdue_after, overdue_after)
+    for status in set(A) - {A.PENDING}:
+        assert not policy.is_overdue(status, overdue_after, overdue_after + moment)
+
+
+# --- Cancelling -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "is_own", "status", "case_status"),
+    list(product(CALLERS, [False, True], A, [S.WAITING_FOR_APPROVAL, S.ESCALATED])),
+)
+def test_who_may_cancel(kind, is_own, status, case_status):
+    caller, case = caller_and_case(kind, case_status)
+    asked = request(status, by=caller.user_id if is_own else SOMEONE_ELSE)
+    if kind in {"owner", "queue_agent"}:
+        expected = ApprovalNotFoundError
+    elif not (kind == "manager" or (kind == "assignee" and is_own)):
+        expected = CasePermissionError
+    else:
+        expected = None if status is A.PENDING else AlreadyDecidedError
+    assert kind_of(policy.deny_cancel(caller, case, asked)) is expected
+
+
+def test_a_proposer_who_lost_the_case_cannot_see_or_cancel_their_request():
+    asked = request(by=AGENT.user_id)
+    denial = policy.deny_cancel(AGENT, facts(S.WAITING_FOR_APPROVAL), asked)
+    assert kind_of(denial) is ApprovalNotFoundError
+    assert policy.deny_cancel(MANAGER, facts(S.WAITING_FOR_APPROVAL), asked) is None
+
+
+def test_cancelling_works_after_every_deadline():  # D25
+    asked = request(expires_at=NOW - timedelta(days=30))
+    assert policy.deny_cancel(MANAGER, facts(S.WAITING_FOR_APPROVAL), asked) is None
+
+
+# --- Deciding -------------------------------------------------------------------
+
+
+def decide(caller, case, asked, *, now=NOW, approve=True, has_note=True):
+    return kind_of(
+        policy.deny_decision(caller, case, asked, RULES, now, approve=approve, has_note=has_note)
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "is_own", "status", "approve"),
+    list(product(CALLERS, [False, True], A, [False, True])),
+)
+def test_who_may_decide(kind, is_own, status, approve):
+    caller, case = caller_and_case(kind, S.WAITING_FOR_APPROVAL)
+    asked = request(status, by=caller.user_id if is_own else SOMEONE_ELSE)
+    if kind in {"owner", "queue_agent"}:
+        expected = ApprovalNotFoundError
+    elif kind != "manager":
+        expected = CasePermissionError
+    elif is_own:
+        expected = OwnProposalError
+    else:
+        expected = None if status is A.PENDING else AlreadyDecidedError
+    assert decide(caller, case, asked, approve=approve) is expected
+
+
+@pytest.mark.parametrize("approve", [False, True])
+def test_nothing_is_decided_once_expired(approve):
+    asked = request(expires_at=NOW)
+    before = NOW - timedelta(microseconds=1)
+    case = facts(S.WAITING_FOR_APPROVAL)
+    assert decide(MANAGER, case, asked, now=before, approve=approve) is None
+    assert decide(MANAGER, case, asked, approve=approve) is ApprovalExpiredError
+
+
+def test_the_approval_limit():  # D20
+    case = facts(S.WAITING_FOR_APPROVAL)
+    assert decide(MANAGER, case, request(amount="50000")) is None
+    assert decide(MANAGER, case, request(amount="50000.01")) is AmountOverLimitError
+    # The limit may have been lowered since: such a request can still be rejected.
+    assert decide(MANAGER, case, request(amount="50000.01"), approve=False) is None
+
+
+@pytest.mark.parametrize(("late", "approve"), list(product([False, True], repeat=2)))
+def test_which_decisions_need_a_note(late, approve):
+    case, asked = facts(S.WAITING_FOR_APPROVAL), request(late=late)
+    assert decide(MANAGER, case, asked, approve=approve) is None
+    needed = late or not approve
+    without = decide(MANAGER, case, asked, approve=approve, has_note=False)
+    assert without is (MissingContentError if needed else None)
+
+
+# --- Purity ---------------------------------------------------------------------
+
+
+def test_policy_module_is_pure():
+    tree = ast.parse(Path(policy.__file__).read_text())
+    imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert not any(isinstance(node, ast.Import) for node in ast.walk(tree))
+    assert imported <= {
+        "dataclasses",
+        "datetime",
+        "decimal",
+        "typing",
+        "uuid",
+        "app.models",
+        "app.services",  # case_policy, which is pure itself
+        "app.services.case_policy",
+        "app.services.errors",
+    }

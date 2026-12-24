@@ -59,6 +59,7 @@ The reason code is `not_delivered`, `return` or `damaged_or_incorrect` (**propos
 - So a manager's proposal needs a **second manager**.
 - Approval belongs to managers. Source: SRS section 2 and FR-033. Administrators do not approve.
 - Support agents and managers propose under the same conditions as they change a case's status. On an **escalated** case only a manager may propose, because proposing moves the case out of escalated (D6).
+- Someone who can no longer read a request cannot cancel it either: an agent whose case was reassigned gets the same 404 as for a missing one. A manager can cancel it.
 - An account with the customer role and a staff role is refused (R3).
 
 ## 3. Limits and deadlines
@@ -191,11 +192,11 @@ Records hold IDs, action, amount, currency, states, codes and the attempt number
 | `POST /approvals/{id}/reject` | Manager, not the proposer | note, required |
 | `POST /approvals/{id}/cancel` | Proposer, manager | – |
 
-- Proposing changes the case status, so it needs the case version (R2). Decisions need none: the inputs cannot change, and the state is checked under a lock.
+- Proposing changes the case status, so it needs the case version (R2). Decisions and cancelling need none: the inputs cannot change, and the state is checked under a lock.
 - Reasons and notes are 1 to 1,000 characters, as for escalation.
 - There is no route to run an action or to call the provider.
 - Hidden and missing requests give the same 404. Customers always get 403.
-- New 409 codes: `approval_open`, `already_decided`, `approval_expired`, `already_refunded`. New 403 code: `own_proposal`. New 422 codes: `amount_over_limit`, `not_refundable`, `case_without_order`.
+- New 409 codes: `approval_open`, `already_decided`, `approval_expired`, `already_refunded`. New 403 code: `own_proposal`. New 422 codes: `amount_over_limit`, `unsupported_currency`, `not_refundable`, `case_without_order`.
 
 After approving, the request itself makes the first attempt, so the manager usually sees `executed` at once. A small **background worker** handles deadlines, retries and recovery. It is a CLI command in the same image, run as a new Docker Compose service. Deadlines are also checked on every decision, so a stopped worker can never let an expired request through.
 

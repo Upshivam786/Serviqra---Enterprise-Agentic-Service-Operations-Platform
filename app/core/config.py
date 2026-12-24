@@ -4,11 +4,12 @@ Every setting comes from environment variables (or a local `.env`) and is
 validated at startup. Validation errors never include the offending value.
 """
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -19,6 +20,11 @@ def _reject_placeholder(value: SecretStr) -> SecretStr:
     if _PLACEHOLDER_MARKER in value.get_secret_value().lower():
         raise ValueError("still set to the .env.example placeholder")
     return value
+
+
+# Up to the largest amount the database can hold.
+Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+Hours = Annotated[int, Field(ge=1, le=24 * 365)]
 
 
 class Environment(StrEnum):
@@ -69,7 +75,24 @@ class Settings(DatabaseSettings):
     jwt_audience: str = "serviqra-api"
     access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
 
+    # Refunds, in INR (D20): the most each role may propose, and a manager approve.
+    refund_agent_limit: Amount = Decimal(10_000)
+    refund_manager_limit: Amount = Decimal(50_000)
+    # Approval requests (D21): pending ones become overdue, then expire, and
+    # approved ones must start in time.
+    approval_overdue_hours: Hours = 24
+    approval_expiry_hours: Hours = 72
+    approval_start_hours: Hours = 24
+
     _check_jwt_secret = field_validator("jwt_secret_key")(_reject_placeholder)
+
+    @model_validator(mode="after")
+    def _check_approval_rules(self) -> Self:
+        if self.refund_agent_limit > self.refund_manager_limit:
+            raise ValueError("REFUND_AGENT_LIMIT must not be above REFUND_MANAGER_LIMIT")
+        if self.approval_overdue_hours >= self.approval_expiry_hours:
+            raise ValueError("APPROVAL_OVERDUE_HOURS must be below APPROVAL_EXPIRY_HOURS")
+        return self
 
 
 @lru_cache
