@@ -35,7 +35,10 @@ class PaymentProvider(Protocol):
         ...
 
     def find(self, key: UUID) -> str | None:
-        """The reference of the refund made with this key, if any. Never pays."""
+        """The reference of the refund made with this key, if any. Never pays.
+
+        Raises ProviderRefusedError if the refund with this key was refused.
+        """
         ...
 
 

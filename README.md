@@ -77,7 +77,7 @@ uvicorn app.main:create_app --factory --reload
 
 The frontend runs separately: see [frontend/README.md](frontend/README.md).
 
-Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
+Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 

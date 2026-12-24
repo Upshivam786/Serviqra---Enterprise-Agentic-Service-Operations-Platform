@@ -17,7 +17,7 @@ from uuid import UUID
 
 import psycopg
 import pytest
-from sqlalchemy import event, func, select, text
+from sqlalchemy import event, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import worker as worker_module
@@ -308,6 +308,76 @@ def test_a_refusal_after_unknown_results_is_final(engine, approved, make_worker)
     now = state(engine, approved)
     assert (now.status, now.failure_code, now.attempts) == ("failed", "provider_refused", 2)
     assert (now.case, now.refunded) == (S.IN_PROGRESS, False)
+
+
+class Refusing(Provider):
+    """Refuses, and says so again when asked."""
+
+    def find(self, key):
+        super().find(key)
+        raise ProviderRefusedError
+
+
+def last_attempt(engine, live):
+    with engine.begin() as connection:
+        connection.execute(
+            update(ApprovalRequest)
+            .where(ApprovalRequest.id == live.request.id)
+            .values(status=A.EXECUTING, attempts=4, next_attempt_at=func.now())
+        )
+
+
+def assert_refused(engine, live):
+    now = state(engine, live)
+    assert (now.status, now.failure_code) == ("failed", "provider_refused")
+    assert (now.case, now.refunded, now.payments) == (S.IN_PROGRESS, False, 0)
+
+
+def test_a_refusal_of_the_last_attempt_that_could_not_be_saved(
+    engine, approved, make_worker, monkeypatch
+):
+    """The case is locked for too long. The next check hears of the refusal again."""
+    last_attempt(engine, approved)
+    provider = Refusing(engine)
+    worker = make_worker(provider)
+    with monkeypatch.context() as patch, engine.connect() as blocker:
+        patch.setattr(case_assignment, "LOCK_TIMEOUT_MS", 100)
+
+        def refuse():
+            blocker.execute(select(Case.id).where(Case.id == approved.case.id).with_for_update())
+            raise ProviderRefusedError
+
+        provider.before = refuse
+        worker.run_once()
+        blocker.rollback()
+    assert_unresolved(engine, approved, attempts=5)
+    make_due(engine, approved)
+    make_worker(provider).run_once()
+    assert_refused(engine, approved)
+
+
+def test_a_refusal_of_the_last_attempt_after_its_claim_ended(engine, approved, make_worker):
+    """Another worker has flagged the refund meanwhile, but started nothing newer."""
+    last_attempt(engine, approved)
+
+    def refuse_late():
+        make_due(engine, approved)
+        make_worker().run_once()
+        assert_unresolved(engine, approved, attempts=5)
+        raise ProviderRefusedError
+
+    make_worker(Provider(engine, before=refuse_late)).run_once()
+    assert_refused(engine, approved)
+
+
+def test_lowering_the_maximum_flags_a_waiting_refund_once(engine, approved, make_worker):
+    make_worker(Provider(engine, before=TimeoutError())).run_once()
+    fewer = decisions.replace(RULES, max_attempts=1)
+    for _ in range(2):
+        make_due(engine, approved)
+        make_worker(rules=fewer).run_once()
+    assert state(engine, approved).status == "executing"
+    assert audited(engine, "approval.needs_attention") == 1
 
 
 # --- Crashes, and claims that ended ---------------------------------------------

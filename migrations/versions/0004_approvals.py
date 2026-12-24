@@ -281,14 +281,15 @@ def _history_loss_allowed() -> bool:
 
 
 def downgrade() -> None:
-    requests, events, refunds = (
+    requests, events, refunds, unresolved = (
         op.get_bind()
         .execute(
             sa.text(
                 "SELECT (SELECT count(*) FROM approval_requests), "
                 "(SELECT count(*) FROM case_events WHERE event_type IN "
                 "('approval_requested', 'approval_decided', 'approval_finished')), "
-                "(SELECT count(*) FROM simulated_refunds)"
+                "(SELECT count(*) FROM simulated_refunds), "
+                "(SELECT count(*) FROM approval_requests WHERE status = 'executing')"
             )
         )
         .one()
@@ -298,6 +299,11 @@ def downgrade() -> None:
             f"{requests} approval request(s), {events} approval entry(ies) in case history and "
             f"{refunds} simulated refund(s)"
         )
+        if unresolved:
+            counts += (
+                f", including {unresolved} refund(s) still being made, which may have been paid "
+                "and could then be paid a second time"
+            )
         if not _history_loss_allowed():
             raise RuntimeError(
                 f"Refusing to downgrade 0004: {counts} cannot be represented in revision 0003 "

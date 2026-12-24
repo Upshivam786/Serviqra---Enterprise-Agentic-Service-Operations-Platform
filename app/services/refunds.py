@@ -168,7 +168,10 @@ def _claim(
 
 def _give_up(session: Session, request: ApprovalRequest, now: datetime) -> None:
     """No attempts are left. The request stays `executing` and is flagged for staff."""
-    first_time = request.claimed_until is not None
+    # Without a claim it was flagged before, unless the maximum was lowered since.
+    first_time = request.claimed_until is not None or not approval_repository.has_audit(
+        session, request.id, "approval.needs_attention"
+    )
     request.claimed_until = None
     request.next_attempt_at = now + CHECK_AGAIN_AFTER
     session.flush()
@@ -180,6 +183,10 @@ def _ask_provider(session: Session, provider: PaymentProvider, request_id: UUID)
     """Whether the refund was made after all. This never pays."""
     try:
         reference = provider.find(request_id)
+    except ProviderRefusedError:
+        # The last attempt was refused, but that could not be saved.
+        _save_refusal(session, request_id, None)
+        return
     except Exception as exc:
         _log_needs_attention(request_id, type(exc).__name__)
         return
@@ -205,16 +212,27 @@ def attempt_refund(
     try:
         reference = provider.refund(started.key, started.amount, started.currency)
     except ProviderRefusedError:
-        with case_change(session):
-            case, request, _ = _lock(session, started.key)
-            if _is_latest(request, started):
-                _fail(session, request, case, "provider_refused")
+        _save_refusal(session, started.key, started.attempt)
     except Exception as exc:
         logger.warning("refund outcome unknown", extra=details | {"error_type": type(exc).__name__})
         _save_unknown(session, rules, started)
     else:
         # True whichever attempt reports it: the key belongs to this refund only.
         _save_success(session, started.key, reference)
+
+
+def _save_refusal(session: Session, request_id: UUID, attempt: int | None) -> None:
+    """Final, unless a newer attempt has begun. No attempt: the answer to a question."""
+    with case_change(session):
+        case, request, _ = _lock(session, request_id)
+        if request.status is not ApprovalStatus.EXECUTING:
+            return
+        # The claim may have ended: with no attempts left, nobody else asks again.
+        is_newest = (
+            request.claimed_until is None if attempt is None else request.attempts == attempt
+        )
+        if is_newest:
+            _fail(session, request, case, "provider_refused")
 
 
 def _is_latest(request: ApprovalRequest, started: StartedRefund) -> bool:

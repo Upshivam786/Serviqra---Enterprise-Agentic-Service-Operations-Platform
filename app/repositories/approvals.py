@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from app.models import ApprovalRequest, ApprovalStatus, Case
+from app.models import ApprovalRequest, ApprovalStatus, AuditEvent, Case
 
 # Partial unique indexes from migration 0004.
 OPEN_REQUEST_INDEXES = frozenset(
@@ -158,6 +158,11 @@ def unresolved(
     return _due(
         session, limit, skip, ApprovalRequest.decided_at, executing, or_(due.is_(None), due <= now)
     )
+
+
+def has_audit(session: Session, request_id: UUID, action: str) -> bool:
+    query = select(exists().where(AuditEvent.entity_id == request_id, AuditEvent.action == action))
+    return bool(session.scalar(query))
 
 
 def has_request(

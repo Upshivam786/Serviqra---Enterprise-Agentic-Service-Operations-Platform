@@ -33,6 +33,13 @@ PENDING_REQUEST = (
     "now() + interval '24 hours', now() + interval '72 hours')"
 )
 
+APPROVE_AND_START = (
+    "UPDATE approval_requests SET status = 'approved', decided_by_user_id = :manager_id, "
+    "decided_at = now(), start_by = now() + interval '24 hours' WHERE id = :approval_id",
+    "UPDATE approval_requests SET status = 'executing', attempts = 1, "
+    "claimed_until = now() + interval '5 minutes' WHERE id = :approval_id",
+)
+
 
 def _run(connection, sql, ids):
     return connection.execute(text(sql.replace('": "', '"\\: "')), ids)
@@ -236,3 +243,15 @@ def test_downgrade_refuses_to_destroy_approvals_unless_accepted(
                 text("SELECT tgenabled FROM pg_trigger WHERE tgname = 'case_events_immutable'")
             )
             assert enabled == "O", "case history must be immutable again"
+
+
+def test_downgrade_warns_about_refunds_still_being_made(engine, alembic_config, rows):
+    command.upgrade(alembic_config, "0004")
+    with engine.begin() as connection:
+        _run(connection, PENDING_REQUEST, rows)
+        for sql in APPROVE_AND_START:
+            _run(connection, sql, rows)
+    with pytest.raises(RuntimeError, match=r"1 refund\(s\) still being made.*paid a second time"):
+        command.downgrade(alembic_config, "0003")
+    with engine.connect() as connection:
+        assert _revision(connection) == "0004"

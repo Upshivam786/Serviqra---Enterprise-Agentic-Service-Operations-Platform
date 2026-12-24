@@ -110,6 +110,15 @@ def propose_refund(
         # Checks and increments the version; waits for a simultaneous change first.
         case.status = CaseStatus.WAITING_FOR_APPROVAL
         session.flush()
+        # The case is as it was, but the caller may have lost their role while waiting.
+        caller = reload_caller_context(session, caller)
+        if caller is None:
+            raise CaseNotFoundError
+        denial = approval_policy.deny_propose(
+            caller, facts, has_open_request=False
+        ) or approval_policy.deny_refund(caller, order_facts, reason_code, rules)
+        if denial:
+            raise denial
 
         now = case_repository.clock(session)
         overdue_after, expires_at = approval_policy.deadlines(now, rules)

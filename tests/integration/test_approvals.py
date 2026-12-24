@@ -39,6 +39,8 @@ from app.services.errors import (
     AlreadyDecidedError,
     ApprovalNotFoundError,
     ApprovalOpenError,
+    CaseNotFoundError,
+    CasePermissionError,
     ConcurrentUpdateError,
     InvalidContentError,
     StaleCaseError,
@@ -1244,3 +1246,28 @@ def test_a_lock_timeout_saves_nothing(engine, pending, monkeypatch, operation):
         blocker.rollback()
     assert (committed(engine, pending.case.id), committed(engine, pending.second.id)) == before
     assert isinstance(run(), approval_service.ApprovalView)  # and can be retried
+
+
+@pytest.mark.parametrize("change", ["deactivated", "demoted"])
+def test_a_proposer_who_loses_access_while_waiting(engine, working, change):
+    """The case itself did not change, so its version cannot reveal it."""
+    agent = working.agents[0]
+
+    def lose_access(session, _caller):
+        session.scalar(select(Case.id).where(Case.id == working.case.id).with_for_update())
+        user = session.get_one(User, agent.id)
+        if change == "deactivated":
+            user.is_active = False
+        else:
+            user.roles = [get_role(session, RoleName.AUDITOR)]
+        session.commit()
+
+    before = committed(engine, working.case.id)
+    _, refused = run_in_order(
+        engine,
+        do(working.manager, lose_access),
+        proposal(agent, working.case.id, working.version),
+    )
+    expected = CaseNotFoundError if change == "deactivated" else CasePermissionError
+    assert isinstance(refused, expected)
+    assert committed(engine, working.case.id) == before
