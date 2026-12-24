@@ -131,6 +131,11 @@ class StaleCaseError(ConflictError):
     message = "The case was changed by someone else. Reload and try again."
 
 
+class StaleDocumentError(ConflictError):
+    code = "stale_version"
+    message = "The document was changed by someone else. Reload and try again."
+
+
 class ConcurrentUpdateError(ConflictError):
     """Lock timeout or deadlock; raised only after the transaction is rolled back."""
 
@@ -211,7 +216,14 @@ class VersionStateError(ConflictError):
 
 class KnowledgeSearchOffError(ConflictError):
     code = "knowledge_search_off"
-    message = "The knowledge search is switched off, so nothing can be published."
+    message = "The knowledge search is switched off."
+
+
+class TooManyDocumentsError(ConflictError):
+    """D54: never a search over a part of them."""
+
+    code = "too_many_documents"
+    message = "You can read more documents than one search can cover. Contact an administrator."
 
 
 # --- 413 and 415: an uploaded file that is refused at once -----------------------
@@ -241,6 +253,22 @@ class ServiceBusyError(DomainError):
     status = HTTPStatus.SERVICE_UNAVAILABLE
     code = "unavailable"
     message = "The service is busy. Try again shortly."
+
+
+class SearchUnavailableError(DomainError):
+    """The embeddings or Qdrant did not answer. Never an empty result instead."""
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "unavailable"
+    message = "The knowledge search is not available. Try again shortly."
+
+
+class SearchNeedsAttentionError(DomainError):
+    """For example an invalid key or no credit. Trying again does not help."""
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "search_needs_attention"
+    message = "The knowledge search does not work at the moment. Contact an administrator."
 
 
 # --- 422: a business rule about the request's values ----------------------------
@@ -295,6 +323,11 @@ class EmptyFileError(RuleViolationError):
 class InvalidTitleError(RuleViolationError):
     code = "invalid_title"
     message = "The title is blank, too long or contains invalid characters."
+
+
+class InvalidQuestionError(RuleViolationError):
+    code = "invalid_question"
+    message = "The question is blank or too long."
 
 
 class SampleDataOnlyError(RuleViolationError):

@@ -40,4 +40,5 @@ def configure_logging(level: str) -> None:
         logger.propagate = True
     logging.getLogger("uvicorn.access").disabled = True
     # It logs the address of every call to Qdrant.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)

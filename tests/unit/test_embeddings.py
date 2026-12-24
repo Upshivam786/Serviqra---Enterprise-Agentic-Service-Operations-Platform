@@ -58,6 +58,6 @@ def test_which_embeddings_the_settings_choose():
 
 def test_tests_cannot_reach_the_network():
     with pytest.raises(RuntimeError, match="network"):
-        socket.create_connection(("aiplatform.googleapis.com", 443), timeout=1)
+        socket.create_connection(("openrouter.ai", 443), timeout=1)
     with socket.socket() as connection, pytest.raises(RuntimeError, match="network"):
         connection.connect(("203.0.113.1", 443))

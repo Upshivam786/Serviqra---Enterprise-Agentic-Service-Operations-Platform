@@ -30,6 +30,7 @@ from app.services.caller import build_caller_context
 from app.services.errors import (
     ConcurrentUpdateError,
     SampleDataOnlyError,
+    StaleDocumentError,
     TitleTakenError,
     VersionInProgressError,
 )
@@ -107,6 +108,7 @@ def audited(session, prefix="document."):
 def requests(document_id):
     version = f"/{document_id}/versions/1"
     create = {"title": "New", "readers": "everyone", "is_sample": True}
+    readers = {"row_version": 1, "readers": "staff"}
     file = {"content": TEXT, "headers": {"Content-Type": MARKDOWN}}
     return {
         "create": ("POST", "", {"json": create}),
@@ -114,6 +116,8 @@ def requests(document_id):
         "get": ("GET", f"/{document_id}", {}),
         "upload": ("POST", f"/{document_id}/versions", file),
         "review": ("GET", version, {}),
+        "readers": ("PUT", f"/{document_id}/readers", {"json": readers}),
+        "remove": ("POST", f"/{document_id}/remove", {}),
         "discard": ("POST", f"{version}/discard", {}),
         "approve": ("POST", f"{version}/approve", {}),
         "retry": ("POST", f"{version}/retry", {}),
@@ -143,7 +147,7 @@ def test_who_may_do_what(session, call, world, document, upload):
 
 def test_missing_documents_and_versions(call, document, upload):
     upload(document["id"])
-    for action in ("get", "upload", "review", "discard", "approve", "retry"):
+    for action in set(requests(uuid4())) - {"create", "list"}:
         method, path, options = requests(uuid4())[action]
         assert outcome(call("administrator", method, path, **options)) == (
             404,
@@ -505,6 +509,85 @@ def test_discarding(session, world, make_user, auth, client, document, status):
         assert version.status is status
 
 
+# --- Changing readers and removing -----------------------------------------------
+
+
+def readers_request(call, document, **changes):
+    body = {"row_version": document["row_version"], "readers": "roles", "roles": ["auditor"]}
+    return call("administrator", "PUT", f"/{document['id']}/readers", json=body | changes)
+
+
+def test_other_readers(session, call, document):
+    # Only the roles change, which are in a table of their own.
+    changed = readers_request(call, document, roles=["manager", "auditor"]).json()
+    assert (changed["readers"], changed["roles"]) == ("roles", ["auditor", "manager"])
+    assert changed["row_version"] == 2
+    assert outcome(readers_request(call, document)) == (409, "stale_version")
+    back = readers_request(call, changed, readers="everyone", roles=[]).json()
+    assert (back["readers"], back["roles"], back["row_version"]) == ("everyone", [], 3)
+    assert call("auditor", "GET", f"/{document['id']}").json() == back
+    records = [details for action, details in audited(session, "document.readers_changed")]
+    assert {"readers": "everyone", "roles": [], "before": {
+        "readers": "roles", "roles": ["auditor", "manager"]
+    }} in records  # fmt: skip
+    assert len(records) == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"roles": []}, "invalid_readers"),
+        ({"readers": "staff"}, "invalid_readers"),
+        ({"readers": "nobody"}, None),
+        ({"roles": ["root"]}, None),
+        ({"row_version": 0}, None),
+        ({"row_version": None}, None),
+        ({"title": "Other"}, None),
+    ],
+)
+def test_refused_readers(call, document, change, code):
+    response = readers_request(call, document, **change)
+    assert (response.status_code, response.json().get("code")) == (422, code)
+    assert call("administrator", "GET", f"/{document['id']}").json() == document
+
+
+@pytest.mark.parametrize("status", V)
+def test_removing_ends_every_status(session, world, call, document, status):
+    row, admin = session.get_one(Document, document["id"]), world.users["administrator"]
+    make_version(session, row, admin, status)
+    session.commit()
+    response = call("administrator", "POST", f"/{document['id']}/remove")
+    assert response.status_code == 200
+    body = response.json()
+    was_final = status in {V.FAILED, V.REPLACED, V.DISCARDED, V.REMOVED}
+    assert body["versions"][0]["status"] == (status if was_final else V.REMOVED)
+    assert body["removed_by_user_id"] == str(admin.id) and body["removed_at"]
+    (details,) = [details for action, details in audited(session, "document.removed")]
+    assert details == {
+        "readers": "roles",
+        "roles": ["manager"],
+        "versions": [] if was_final else [1],
+    }
+
+
+def test_a_removed_document_is_final(session, world, call, document, upload):
+    upload(document["id"])
+    gone = call("administrator", "POST", f"/{document['id']}/remove").json()
+    for action in ("remove", "readers", "upload"):
+        method, path, options = requests(document["id"])[action]
+        response = call("administrator", method, path, **options)
+        assert outcome(response) == (409, "document_removed"), action
+    assert outcome(call("administrator", "POST", f"/{document['id']}/versions/1/discard")) == (
+        409,
+        "version_state",
+    )
+    # Its text stays for administrators (D44), and its title is free again.
+    assert call("administrator", "GET", f"/{document['id']}/versions/1").status_code == 200
+    assert call("auditor", "GET", f"/{document['id']}").json() == gone
+    body = {"title": TITLE, "readers": "staff", "is_sample": True}
+    assert call("administrator", "POST", json=body).status_code == 201
+
+
 # --- Lists, audit and logs ------------------------------------------------------
 
 
@@ -600,6 +683,13 @@ def test_openapi_documents_the_error_codes(client):
     assert documented_codes(client, "post", f"{version}/discard") == missing | {
         "409": {"version_state", "concurrent_update"}
     }
+    assert documented_codes(client, "put", f"{DOCUMENTS}/{{document_id}}/readers") == missing | {
+        "409": {"document_removed", "stale_version", "concurrent_update"},
+        "422": {"invalid_readers"},
+    }
+    assert documented_codes(client, "post", f"{DOCUMENTS}/{{document_id}}/remove") == missing | {
+        "409": {"document_removed", "concurrent_update"}
+    }
     assert documented_codes(client, "post", f"{version}/retry") == missing | {
         "409": {"version_state", "knowledge_search_off", "concurrent_update"}
     }
@@ -677,6 +767,61 @@ def test_the_same_title_at_once(engine, make_live_admin):
     assert [type(r) for r in results if not isinstance(r, documents.DocumentView)] == [
         TitleTakenError
     ]
+
+
+def test_two_changes_of_the_readers_at_once(engine, make_live_admin):
+    (first, document_id), (second, _) = make_live_admin("one"), make_live_admin("two")
+    results = run_together(
+        *(
+            in_own_session(
+                engine,
+                admin.user,
+                documents.change_readers,
+                document_id,
+                row_version=1,
+                readers=DocumentReaders.ROLES,
+                roles=[role],
+            )
+            for admin, role in ((first, RoleName.MANAGER), (second, RoleName.AUDITOR))
+        )
+    )
+    assert [type(r) for r in results if not isinstance(r, documents.DocumentView)] == [
+        StaleDocumentError
+    ]
+    with Session(engine) as session:
+        (view,) = session.scalars(select(Document))
+        assert (view.version, len(view.reader_roles)) == (2, 1)
+
+
+def test_removed_and_uploaded_at_once(engine, make_live_admin):
+    """Whichever comes first, nothing is left that could still be published."""
+    (first, document_id), (second, _) = make_live_admin("one"), make_live_admin("two")
+    options = {"media_type": MediaType.TEXT, "content": b"Text"}
+    run_together(
+        in_own_session(engine, first.user, documents.remove_document, document_id),
+        in_own_session(engine, second.user, documents.upload_version, document_id, **options),
+    )
+    with Session(engine) as session:
+        assert session.scalar(select(Document.removed_at)) is not None
+        assert set(session.scalars(select(DocumentVersion.status))) <= {V.REMOVED}
+
+
+def test_a_role_lost_just_before_a_change(engine, make_live_admin):
+    admin, document_id = make_live_admin()
+    with Session(engine) as other:
+        other.execute(delete(UserRole).where(UserRole.user_id == admin.user.id))
+        other.commit()
+    readers = {"row_version": 1, "readers": DocumentReaders.EVERYONE, "roles": []}
+    with Session(engine) as session:
+        for change, options in (
+            (documents.change_readers, readers),
+            (documents.remove_document, {}),
+        ):
+            with pytest.raises(documents.DocumentPermissionError):
+                change(session, admin.caller, document_id, **options)
+    with Session(engine) as session:
+        row = session.scalars(select(Document)).one()
+        assert (row.readers, row.removed_at) == (DocumentReaders.STAFF, None)
 
 
 def test_read_by_two_workers_at_once(engine, settings, make_live_admin):

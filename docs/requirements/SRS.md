@@ -382,9 +382,9 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
 | FR-017 | Complete | Administrators create documents and upload versions. Only the uploader can approve one (D42), and only approved versions are published. |
 | FR-018 | Complete | Text, Markdown and PDF files, read in a separate process with limits. Scans, encrypted, damaged and too long files are refused with a reason. |
-| FR-019 | Partial | Documents are split into passages. The embeddings are fake ones that compare words; no real model is used yet. |
-| FR-020 | Partial | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL. They are fake so far, and Qdrant cannot be refilled yet if it loses its data. |
-| FR-024 | Partial | The rules for each role and kind of reader exist and are tested. There is no search yet that applies them. |
+| FR-019 | Complete | Documents are split into passages and embedded with a real model through OpenRouter (D50). That is off by default and limited to sample data (D55). |
+| FR-020 | Complete | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL from which Qdrant is repaired or rebuilt. |
+| FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
 | FR-025 | Partial | The controlled tools exist. No agent uses them yet. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
 | FR-027 | Partial | Every tool call checks the current permissions of its user. Agents have no permissions of their own yet. |

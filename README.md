@@ -1,7 +1,7 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is half built: administrators upload, review and approve documents, and a second worker prepares them for the search, which comes next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is built for sample data: administrators upload, review and approve documents, and everyone finds only what they may read.
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing the documents of the knowledge search. Those documents cannot be searched yet.
 - **Not built yet:** searching documents, AI agents and the frontend screens.
@@ -65,20 +65,38 @@ Limits and deadlines are settings, listed with their defaults in [.env.example](
 
 ### Documents
 
-Administrators manage the documents that the knowledge search will use. **Only sample documents are accepted for now:** others are refused with `sample_data_only`, because a way to delete one permanently does not exist yet. To publish anything, set `EMBEDDING_PROVIDER=fake`, which compares words without understanding them and never calls Google.
+Administrators manage the documents that the knowledge search will use. **Only sample documents are accepted for now:** others are refused with `sample_data_only`, because a way to delete one permanently does not exist yet. To publish anything, choose the embeddings with `EMBEDDING_PROVIDER`: `fake` compares words without understanding them and never uses the network, and `openrouter` uses a [real model](#real-embeddings).
 
 1. `POST /api/v1/documents` creates a document: its title, who may find it (`everyone`, `staff` or chosen `roles`), and `is_sample`, which every answer about it repeats.
 2. `POST /api/v1/documents/{id}/versions` takes the file itself as the request body, for example `curl --data-binary @returns.md -H "Content-Type: text/markdown"`. Text, Markdown and PDF work, up to 5 MB and 200 pages. Scans and encrypted files do not.
 3. The knowledge worker reads the file. `GET .../versions/{n}` then shows all of its text, for review.
 4. `POST .../versions/{n}/approve` publishes it. Only the administrator who uploaded a version can approve it. Any administrator can `discard` one that is not published yet.
 
+5. `PUT .../readers` changes who may find it, and `POST .../remove` hides it for good. Both count from the next search on, even while Qdrant is away.
+
 Publishing a new version replaces the old one. Auditors see the list and the metadata, but no text.
 
-The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
+`POST /api/v1/knowledge/search` takes a `question` and returns up to five passages, each with its document, version and section. Everyone finds only what they may read, administrators too. `found` is false when nothing relevant exists. If Qdrant or the embedding provider is away, the answer is 503, never an empty result.
+
+The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant or OpenRouter does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts, or at once if trying again cannot help, for example with an invalid key, `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. After each start and then every hour it compares Qdrant with PostgreSQL and repairs any difference, including a lost Qdrant volume.
+
+`python -m app.cli rebuild-index` fills a new index from PostgreSQL and then replaces the old one, which searches use until then. It is needed after changing the embedding model. If it stops, run it again and it goes on.
+
+Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
+
+`python -m app.cli import-policies --admin-email …` uploads the eight policies of [data/policies.json](data/policies.json). They are **sample data, not real company policy**, and wait for review like any other upload. Running it again adds nothing.
+
+#### Real embeddings
+
+With `EMBEDDING_PROVIDER=openrouter`, the text of sample documents and **every search question** go to [OpenRouter](https://openrouter.ai/) and the provider behind it, which costs money. So it is off by default, for sample data only, and refused in production until its data handling is settled. It needs `LLM_API_URL=https://openrouter.ai/api/v1` and `LLM_API_KEY`; without them the application does not start. OpenRouter is asked to use only providers that do not collect data. If there is none, the search fails instead of relaxing that.
+
+The model, its vector size and the lowest accepted score are settings that belong together. After changing any of them, run `docker compose exec api python -m app.cli rebuild-index`. Until then, searches answer 503 after a change of the model or the size, because vectors of two models are never mixed, and use the old score after a change of the score.
+
+`python -m app.cli measure-search` asks 40 fixed questions about the published sample policies, and compares the result with the [targets](docs/design/phase-4-knowledge.md#14-measuring-quality).
 
 ### Business tools
 
-`app/tools` holds the eight tools that AI agents will use later: three that read, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
+`app/tools` holds the nine tools that AI agents will use later: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
 
 ```python
 runner = ToolRunner.of(settings, session_factory)

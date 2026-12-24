@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import Settings
 from app.models import (
@@ -43,6 +44,7 @@ from app.services.errors import (
     DuplicateVersionError,
     InvalidReadersError,
     InvalidTitleError,
+    StaleDocumentError,
     TitleTakenError,
     VersionInProgressError,
 )
@@ -240,6 +242,55 @@ def discard_version(
     return VersionView(version, needs_attention=False, indexing_failure_code=None)
 
 
+def change_readers(
+    session: Session,
+    caller: CallerContext,
+    document_id: UUID,
+    *,
+    row_version: int,
+    readers: DocumentReaders,
+    roles: Collection[RoleName],
+) -> DocumentView:
+    """Who may find the document, from the next search on."""
+    _refuse_if(knowledge_policy.deny_manage(caller))
+    if not knowledge_policy.are_valid_readers(readers, roles):
+        raise InvalidReadersError
+    wanted = set(roles)
+    with _changing_document(session, caller, document_id) as (caller, document):
+        if document.version != row_version:
+            raise StaleDocumentError
+        before = _readers_of(document)
+        kept = [row for row in document.reader_roles if row.role in wanted]
+        new = wanted - {row.role for row in kept}
+        document.readers = readers
+        document.reader_roles = kept + [DocumentRole(role=role) for role in sorted(new)]
+        # The row version must move even if only the roles, in another table, change.
+        flag_modified(document, "readers")
+        details = _readers_of(document) | {"before": before}
+        _record(session, caller.user_id, "document.readers_changed", document_id, details)
+    return DocumentView(document, _version_views(session, [document_id]))
+
+
+def remove_document(session: Session, caller: CallerContext, document_id: UUID) -> DocumentView:
+    """Hide a document from the next search on, for ever. The worker empties Qdrant later.
+
+    The file and text stay, for administrators only (D44).
+    """
+    _refuse_if(knowledge_policy.deny_manage(caller))
+    with _changing_document(session, caller, document_id) as (caller, document):
+        removed = []
+        for version in document_repository.versions_of(session, [document_id]):
+            locked = document_repository.lock_version(session, version.id)
+            if locked.status in knowledge_policy.IN_USE:
+                locked.status = VersionStatus.REMOVED
+                removed.append(locked.number)
+        document.removed_at = case_repository.clock(session)
+        document.removed_by_user_id = caller.user_id
+        details = _readers_of(document) | {"versions": sorted(removed)}
+        _record(session, caller.user_id, "document.removed", document_id, details)
+    return DocumentView(document, _version_views(session, [document_id]))
+
+
 # --- Reading --------------------------------------------------------------------
 
 
@@ -321,6 +372,25 @@ def _reload(session: Session, caller: CallerContext) -> CallerContext:
         raise DocumentPermissionError
     _refuse_if(knowledge_policy.deny_manage(current))
     return current
+
+
+@contextmanager
+def _changing_document(
+    session: Session, caller: CallerContext, document_id: UUID
+) -> Iterator[tuple[CallerContext, Document]]:
+    """The caller and the document as they are now, locked for one transaction."""
+    with case_change(session):
+        document = document_repository.lock(session, document_id)
+        caller = _reload(session, caller)
+        if document is None:
+            raise DocumentNotFoundError
+        _refuse_if(knowledge_policy.deny_change(caller, DocumentFacts.of(document)))
+        yield caller, document
+
+
+def _readers_of(document: Document) -> dict:
+    roles = sorted(row.role for row in document.reader_roles)
+    return {"readers": document.readers.value, "roles": roles}
 
 
 @contextmanager

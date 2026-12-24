@@ -4,6 +4,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from http import HTTPStatus
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -18,6 +19,7 @@ from app.core.logging import configure_logging, request_id_var
 from app.db import POOL_TIMEOUT_SECONDS, build_engine, build_session_factory
 from app.schemas.error import error_responses
 from app.services.errors import DomainError, ServiceBusyError
+from app.services.knowledge_search import build_search_engine
 from app.services.payment_provider import SimulatedPaymentProvider
 
 logger = logging.getLogger(__name__)
@@ -54,14 +56,15 @@ async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResp
 
 
 async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
-    return JSONResponse({"detail": exc.message, "code": exc.code}, status_code=exc.status)
+    response = JSONResponse({"detail": exc.message, "code": exc.code}, status_code=exc.status)
+    if exc.status == HTTPStatus.SERVICE_UNAVAILABLE and exc.code == ServiceBusyError.code:
+        response.headers["Retry-After"] = str(POOL_TIMEOUT_SECONDS)
+    return response
 
 
 async def _no_free_connection(request: Request, _: PoolTimeoutError) -> JSONResponse:
     logger.error("no database connection was free")
-    response = await _domain_error(request, ServiceBusyError())
-    response.headers["Retry-After"] = str(POOL_TIMEOUT_SECONDS)
-    return response
+    return await _domain_error(request, ServiceBusyError())
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -87,6 +90,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = build_session_factory(engine)
     # The only provider there is. It never moves real money.
     app.state.payment_provider = SimulatedPaymentProvider(app.state.session_factory)
+
+    app.state.search_engine = build_search_engine(settings)
 
     app.middleware("http")(_log_request)
     app.add_exception_handler(RequestValidationError, _validation_error)

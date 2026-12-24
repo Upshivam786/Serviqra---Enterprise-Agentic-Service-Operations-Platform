@@ -1,7 +1,7 @@
 """Turning text into vectors, so that similar texts can be found (design, section 13).
 
-Only the fake exists so far. It makes no network calls, and no real provider
-may be added without the check in `may_embed` (D41).
+The fake makes no network calls. OpenRouter is used only when the settings say so
+(D50), and gets only what `may_embed` allows (D41).
 """
 
 import math
@@ -11,10 +11,12 @@ from hashlib import blake2b
 from typing import Protocol
 
 from app.core.config import EmbeddingProvider, Settings
+from app.models import SearchIndex
+from app.services.embedding_errors import EmbeddingError
+from app.services.openrouter import OpenRouterEmbedder
+from app.services.text_splitter import SPLITTER_VERSION
 
-
-class EmbeddingError(Exception):
-    """No embeddings were made. Never holds a text or a provider's message."""
+__all__ = ["Embedder", "EmbeddingError", "FakeEmbedder", "OpenRouterEmbedder"]
 
 
 class Embedder(Protocol):
@@ -32,8 +34,8 @@ class Embedder(Protocol):
 class FakeEmbedder:
     """Counts words in hashed places. The same text always gives the same vector.
 
-    Texts that share words are similar, so development and tests work without
-    Google. It knows nothing about meaning.
+    Texts that share words are similar, so development and tests work without a
+    provider. It knows nothing about meaning.
     """
 
     provider = EmbeddingProvider.FAKE.value
@@ -59,10 +61,23 @@ class FakeEmbedder:
 
 
 def build_embedder(settings: Settings) -> Embedder | None:
-    """None while embeddings are off. Google is refused by the settings until it is built."""
+    """None while embeddings are off. Calls nothing yet."""
+    if settings.embedding_provider is EmbeddingProvider.OFF:
+        return None
     if settings.embedding_provider is EmbeddingProvider.FAKE:
         return FakeEmbedder()
-    return None
+    return OpenRouterEmbedder(
+        settings.llm_api_key,
+        model=settings.embedding_model,
+        dimensions=settings.embedding_dimensions,
+        min_score=settings.embedding_min_score,
+    )
+
+
+def describes(embedder: Embedder, index: SearchIndex) -> bool:
+    """Whether the index holds this embedder's vectors. Others are never compared."""
+    ours = (embedder.provider, embedder.model, embedder.dimensions, SPLITTER_VERSION)
+    return ours == (index.provider, index.model, index.dimensions, index.splitter_version)
 
 
 def may_embed(embedder: Embedder, *, is_sample: bool) -> bool:

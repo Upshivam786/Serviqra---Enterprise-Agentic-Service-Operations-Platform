@@ -1,13 +1,13 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phase 3 and half of Phase 4, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
 | Phase | Goal | Needs | You provide |
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
-| 4 | Knowledge retrieval | Phase 2 | Google Cloud project, policy documents |
+| 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
 | 5 | AI agents that investigate and draft | Phases 3 and 4 | Model access and budget, Langfuse keys, labelled examples |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
@@ -35,25 +35,13 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Goal:** administrators add approved documents, and searches return only passages the reader may see.
 
-| ID | Requirement in short |
-|---|---|
-| FR-019 | Split documents and create embeddings |
-| FR-020 | Store embeddings in Qdrant |
-| FR-024 | Retrieval respects document permissions |
+**Built,** with the [design](design/phase-4-knowledge.md) and decisions D41 to D55: administrators upload, review and approve documents, and searches return only what each person may read, with the source. FR-019, FR-020 and FR-024 are complete.
 
-**Depends on:** Phase 2 for roles. Qdrant runs in Docker, so it needs no account.
+**Still open:**
 
-**You provide:** a Google Cloud project with billing and Vertex AI enabled, and access to it, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D49.
-
-**Progress:** slices 1 to 5 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, and a worker puts them into Qdrant with fake embeddings. What is left:
-
-| Slice | Adds |
-|---|---|
-| 6 | The search, limited to what each person may read |
-| 7 | Changing readers, removing documents, and refilling or rebuilding Qdrant |
-| 8 | The `search_company_policy` tool |
-| 9 | Importing the sample policies, 40 test questions, and Google embeddings, still switched off |
-| 10 | Real embeddings, for sample data only, and measuring their quality. Needs Google Cloud |
+- **Quality target missed.** With real embeddings the right policy always came first and nothing hidden was shown, but questions that no policy answers still returned passages. See the [results](design/phase-4-knowledge.md#results-24-december-2026). Choose the lowest score again with more questions, at the latest with the real documents.
+- **Real documents** need the points under [Before real documents are uploaded](#before-real-documents-are-uploaded), and test questions of their own.
+- **Cost of searches.** With real embeddings every search is a paid call, and nothing limits how many one person makes. Add a limit before real use.
 
 **Done when:** an administrator uploads a document, a search for its subject returns the right passage with its source, and a person without permission gets no passage and no hint that one exists.
 
@@ -86,7 +74,7 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Depends on:** Phase 3 for the tools agents read through, and Phase 4 for knowledge.
 
-**You provide:** access to a Gemini model on Vertex AI and a monthly budget; Langfuse keys, or approval to run it ourselves; about 50 to 100 example cases with the correct category and priority; the quality you will accept; and whether staff must review drafts before customers see them.
+**You provide:** a monthly budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; Langfuse keys, or approval to run it ourselves; about 50 to 100 example cases with the correct category and priority; the quality you will accept; and whether staff must review drafts before customers see them.
 
 **Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in Langfuse without customer details.
 
@@ -142,9 +130,9 @@ No requirement in SRS section 3 covers this. It comes from the "basic enterprise
 
 Also from SRS section 4: errors, latency and token usage are measurable (4.4); API, agent and retrieval latency are benchmarked, targets are set, and the application can scale horizontally (4.5).
 
-**Depends on:** all earlier phases. The Google Cloud project comes from Phase 4.
+**Depends on:** all earlier phases.
 
-**You provide:** permission to create resources in the Google Cloud project and a hosting budget, a domain name, performance targets after the first measurements, and who receives alerts.
+**You provide:** a Google Cloud project with permission to create resources in it, and a hosting budget, a domain name, performance targets after the first measurements, and who receives alerts.
 
 **Done when:** a tagged version deploys through GitHub Actions and Terraform, passes a smoke test, can be rolled back, raises an alert when made to fail, and meets the agreed targets under load. All 14 acceptance criteria in SRS section 8 pass.
 
@@ -156,11 +144,16 @@ Refunds are only simulated, and real payments are outside the MVP. Before a real
 
 - **Settling a refund that needs attention.** After every attempt is used, a refund with an unknown outcome stays `executing` and blocks its case and order (D32). Authorized staff need a way to settle it as refunded or not refunded, after checking with the provider. Each settlement is audited with who decided, when, and what the provider answered. Who may do this is still to be decided.
 
+## More than 2,000 documents for one person
+
+A search covers at most 2,000 documents. Someone who may read more gets the error `too_many_documents`, never a search over part of them (D54). Before that happens, store each document's reader groups in Qdrant and filter by them, instead of by a list of documents. The second check in PostgreSQL stays, so a change of readers still counts at once. Changing the readers then also has to update Qdrant.
+
 ## Before real documents are uploaded
 
 Until then, only sample documents may be used.
 
 - **Permanent deletion.** Removing a document hides it at once, but its file, text and embeddings stay in PostgreSQL (D44). An administrator needs an audited way to delete all three for good, for example when a document holds personal data. The audit record keeps who, when and which document, and none of its text.
+- **Data handling of OpenRouter.** It is accepted for sample data only (D50). Before real documents or real customer questions are sent, settle what OpenRouter and the providers behind it store, for how long, where, and under which agreement. OpenRouter says that it samples a small number of prompts to categorize them, and that its labels for providers' policies are not definitive.
 
 ## Not planned
 

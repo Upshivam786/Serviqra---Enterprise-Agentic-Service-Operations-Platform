@@ -169,7 +169,8 @@ def expected_code(tool, name):
 
 
 def test_the_table_covers_every_tool():
-    assert {name_of(tool) for tool in ALLOWED} == set(REGISTRY)
+    # That one is about documents, not cases: see test_search_tool.py.
+    assert {name_of(tool) for tool in ALLOWED} == set(REGISTRY) - {"search_company_policy"}
 
 
 @pytest.mark.parametrize("name", ROLES)

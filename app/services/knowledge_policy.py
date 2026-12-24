@@ -29,6 +29,8 @@ from app.services.errors import (
 
 # A version that can still be published, and so can still be given up.
 IN_PROGRESS = frozenset({VersionStatus.UPLOADED, VersionStatus.IN_REVIEW, VersionStatus.INDEXING})
+# What a removal ends. The other statuses are final already.
+IN_USE = IN_PROGRESS | {VersionStatus.PUBLISHED}
 # After this many failed attempts to index a version, an administrator has to look.
 MAX_ATTEMPTS = 5
 _LIST_ROLES = frozenset({RoleName.ADMINISTRATOR, RoleName.AUDITOR})
@@ -82,6 +84,11 @@ def reader_scope(caller: CallerContext) -> ReaderScope:
     return ReaderScope(readers=frozenset(readers), roles=roles)
 
 
+def deny_search(caller: CallerContext) -> DomainError | None:
+    """Everyone with a role may search, within what they may read."""
+    return None if _roles(caller) else DocumentPermissionError()
+
+
 def may_find(caller: CallerContext, document: DocumentFacts, status: VersionStatus) -> bool:
     """Whether a search may return a passage of this version to this caller."""
     if document.is_removed or status is not VersionStatus.PUBLISHED:
@@ -124,6 +131,11 @@ def deny_upload(caller: CallerContext, document: DocumentFacts) -> DomainError |
     if document.is_removed:
         return DocumentRemovedError()
     return deny_real_data(is_sample=document.is_sample)
+
+
+def deny_change(caller: CallerContext, document: DocumentFacts) -> DomainError | None:
+    """Change its readers, or remove it. Any administrator, and never one that is removed."""
+    return deny_manage(caller) or (DocumentRemovedError() if document.is_removed else None)
 
 
 def deny_approve(

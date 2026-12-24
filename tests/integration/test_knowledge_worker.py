@@ -15,8 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from qdrant_client import QdrantClient
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import EmbeddingProvider
@@ -25,7 +24,6 @@ from app.knowledge_worker import KnowledgeWorker
 from app.models import (
     AuditEvent,
     ChunkEmbedding,
-    Document,
     DocumentChunk,
     DocumentReaders,
     DocumentVersion,
@@ -45,7 +43,7 @@ from app.services.errors import (
     VersionStateError,
 )
 from app.services.knowledge_indexing import CLAIM, IndexMismatchError
-from app.services.vector_store import VectorStore, build_vector_store
+from app.services.vector_store import VectorStore, build_vector_store, connect
 from tests.conftest import make_settings
 from tests.integration.test_case_assignment import outcome, run_together
 from tests.integration.test_case_lifecycle import in_own_session
@@ -69,7 +67,7 @@ def search_settings(**overrides):
 
 @pytest.fixture(scope="module")
 def qdrant():
-    client = QdrantClient(url=QDRANT_URL, api_key=KEY, check_compatibility=False)
+    client = connect(QDRANT_URL, KEY)
     yield client
     client.close()
 
@@ -473,8 +471,10 @@ def test_a_wrong_key_is_a_failure_too(engine, replacing, make_worker, caplog):
 
 
 def test_an_index_that_lost_its_data_is_not_started_again_half_empty(
-    engine, qdrant, replacing, make_worker
+    engine, qdrant, replacing, make_worker, monkeypatch
 ):
+    """Not even if it cannot be rebuilt first."""
+    monkeypatch.setattr(KnowledgeWorker, "_repair", lambda *_: None)
     with Session(engine) as session:
         name = session.scalars(select(SearchIndex)).one().collection
     qdrant.delete_collection(name)
@@ -507,6 +507,29 @@ def test_embeddings_that_fail(engine, replacing, make_worker, kind):
     assert work(engine, replacing.second).failure_code == "embedding_unavailable"
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(ChunkEmbedding)) == 5
+
+
+@pytest.mark.parametrize("is_temporary", [True, False])
+def test_only_temporary_failures_are_tried_again(
+    engine, replacing, make_worker, later, do, people, is_temporary
+):
+    class Failing(FakeEmbedder):
+        def embed_passages(self, texts):
+            asked.append(texts)
+            raise knowledge_indexing.EmbeddingError("embedding_x", is_temporary=is_temporary)
+
+    asked = []
+    for _ in range(3):
+        make_worker(Failing()).run_once()
+        later(timedelta(hours=1))
+    assert len(asked) == (3 if is_temporary else 1)
+    view = do(people.other, documents.get_document, replacing.document_id).versions[0]
+    assert (view.needs_attention, view.indexing_failure_code) == (not is_temporary, "embedding_x")
+    retry = (knowledge_indexing.retry_version, replacing.document_id, 2)
+    if not is_temporary:
+        do(people.other, *retry, embeddings_on=True)
+        make_worker().run_once()
+        assert statuses(engine) == {1: V.REPLACED, 2: V.PUBLISHED}
 
 
 def test_an_unexpected_error_leaves_the_others_alone(
@@ -547,12 +570,7 @@ def test_given_up_while_being_indexed(
         if change == "discarded":
             do(people.other, documents.discard_version, replacing.document_id, 2)
             return
-        with Session(engine) as session:  # what slice 7 will do
-            session.execute(
-                update(Document).values(removed_at=func.now(), removed_by_user_id=people.other.id)
-            )
-            session.execute(update(DocumentVersion).values(status="removed"))
-            session.commit()
+        do(people.other, documents.remove_document, replacing.document_id)
 
     class Embedder(FakeEmbedder):
         def embed_passages(self, texts):
@@ -679,6 +697,9 @@ def test_no_transaction_is_open_during_slow_calls(engine, qdrant, store, replaci
 
     make_worker(Watched(FakeEmbedder()), Watched(store)).run_once()
     assert {name for name, _ in calls} == {
+        "chunk_ids",
+        "version_ids",
+        "delete_others",
         "embed_passages",
         "has_collection",
         "create_collection",
