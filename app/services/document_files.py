@@ -42,6 +42,15 @@ class ExtractedText:
     pages_without_text: list[int]
 
 
+def declared_type(content_type: str | None) -> MediaType:
+    """From a Content-Type header. Parameters such as the charset are not needed."""
+    name = (content_type or "").split(";")[0].strip().lower()
+    try:
+        return MediaType(name)
+    except ValueError:
+        raise UnsupportedFileError from None
+
+
 def check_type(declared: MediaType, content: bytes) -> None:
     """Refuse a file whose content is not what it is declared to be."""
     if not content:
