@@ -71,9 +71,9 @@ def apply_once[T](
             )
             session.flush()
         else:
+            _check_access(session, current, case_id, deny_access)
             if not hmac.compare_digest(saved.input_hash, input_hash):
                 raise RequestIdReusedError
-            _check_access(session, current, case_id, deny_access)
             result = saved.result
         outcome = REPEATED if saved else SUCCEEDED
         record_call(session, tool, current.user_id, request_id, outcome)

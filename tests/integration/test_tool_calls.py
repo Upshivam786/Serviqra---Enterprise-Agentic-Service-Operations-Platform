@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import db
 from app.db import TimeLimitExceededError
 from app.models import (
     ApprovalRequest,
@@ -342,6 +343,22 @@ def test_many_short_statements_share_one_limit(engine, subject, make_runner, mon
     answer = call(make_runner(timeout=0.7), subject, "note", uuid4())
     assert answer.error.code == "timeout"
     assert time.monotonic() - started < 1.5
+
+
+def test_waiting_for_a_connection_is_limited_too(settings, subject, monkeypatch):
+    monkeypatch.setattr(db, "POOL_TIMEOUT_SECONDS", 0.3)
+    engine = db.build_engine(settings)
+    held = [engine.connect() for _ in range(15)]  # all that the pool gives out
+    try:
+        runner = ToolRunner.of(settings, db.build_session_factory(engine))
+        started = time.monotonic()
+        answer = call(runner, subject, "note", uuid4())
+        assert time.monotonic() - started < 2
+        assert (answer.error.code, answer.error.retry) == ("unavailable", "same_request")
+    finally:
+        for connection in held:
+            connection.close()
+        engine.dispose()
 
 
 def test_the_limit_does_not_outlive_the_call(engine, subject, make_runner):

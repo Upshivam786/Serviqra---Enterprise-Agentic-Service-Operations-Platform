@@ -494,6 +494,9 @@ def test_a_repeat_after_losing_access_looks_like_a_hidden_case(session, case, us
     session.commit()
     before = counts(session)
     refused = use(name, tool, arguments, request_id)
+    # Not even that the ID was used before, which other inputs would otherwise show.
+    changed = {"version": 99} if "version" in arguments else {"text": "Other"}
+    assert use(name, tool, arguments | changed, request_id) == refused
     hidden = use("teamless_agent", "note", arguments_for("note", case))
     assert refused == hidden and refused.error.code == "case_not_found"
     assert counts(session) == before

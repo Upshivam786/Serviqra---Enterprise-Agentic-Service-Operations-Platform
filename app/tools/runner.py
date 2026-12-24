@@ -39,6 +39,7 @@ from app.tools.schemas import OrderInput, Retry, ToolError, ToolInput, ToolResul
 logger = logging.getLogger(__name__)
 
 UNKNOWN_FIELD = "(unknown field)"
+FAILURE_AUDIT_SECONDS = 5  # on top of the call, which may have used all of its own time
 _QUERY_CANCELED = "57014"
 _RETRIES: Mapping[type[DomainError], Retry] = {
     ConcurrentUpdateError: Retry.SAME_REQUEST,
@@ -155,7 +156,7 @@ class ToolRunner:
     def _record_failure(self, context: ToolContext, tool: str, code: str) -> None:
         """In a transaction of its own, because the call's was rolled back."""
         try:
-            with self._session_factory() as session, time_limit(session, self._timeout_seconds):
+            with self._session_factory() as session, time_limit(session, FAILURE_AUDIT_SECONDS):
                 tool_calls.record_call(session, tool, context.user_id, context.request_id, code)
                 session.commit()
         except Exception as exc:

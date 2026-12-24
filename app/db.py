@@ -11,12 +11,16 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from app.core.config import DatabaseSettings
 
+# How long to wait for a free connection when all are in use.
+POOL_TIMEOUT_SECONDS = 5
+
 
 def build_engine(settings: DatabaseSettings) -> Engine:
     """Create an engine. No connection is opened until first use."""
     return create_engine(
         settings.database_url,
         pool_pre_ping=True,
+        pool_timeout=POOL_TIMEOUT_SECONDS,
         # Keep bound values (emails, password hashes) out of logs and errors.
         hide_parameters=True,
         connect_args={"connect_timeout": 5, "options": "-c timezone=utc"},
