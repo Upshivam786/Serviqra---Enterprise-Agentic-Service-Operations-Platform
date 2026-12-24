@@ -156,16 +156,23 @@ def deny_view(caller: CallerContext, case: CaseFacts) -> DomainError | None:
 # --- Proposing ------------------------------------------------------------------
 
 
+def deny_proposer(caller: CallerContext, case: CaseFacts) -> DomainError | None:
+    """Only the assigned agent and managers propose, whatever the case's status."""
+    actors = case_policy.actors_for(caller, case)
+    if not actors:
+        return CaseNotFoundError()
+    return None if actors & {Actor.ASSIGNEE, Actor.MANAGER} else CasePermissionError()
+
+
 def deny_propose(
     caller: CallerContext, case: CaseFacts, *, has_open_request: bool
 ) -> DomainError | None:
     """The assigned agent or a manager; on an escalated case only a manager (D6)."""
-    actors = case_policy.actors_for(caller, case)
-    if not actors:
-        return CaseNotFoundError()
-    escalated = case.status is CaseStatus.ESCALATED
-    allowed = {Actor.MANAGER} if escalated else {Actor.ASSIGNEE, Actor.MANAGER}
-    if not actors & allowed:
+    denial = deny_proposer(caller, case)
+    if denial:
+        return denial
+    is_manager = Actor.MANAGER in case_policy.actors_for(caller, case)
+    if case.status is CaseStatus.ESCALATED and not is_manager:
         return CasePermissionError()
     if case.status is CaseStatus.CLOSED:
         return CaseClosedError()

@@ -1,10 +1,13 @@
 """Database engine and session management."""
 
+import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 from fastapi import Request
-from sqlalchemy import Engine, create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Connection, Engine, create_engine, event, func, select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from app.core.config import DatabaseSettings
 
@@ -28,3 +31,56 @@ def get_session(request: Request) -> Iterator[Session]:
     """FastAPI dependency. Services commit; anything uncommitted rolls back."""
     with request.app.state.session_factory() as session:
         yield session
+
+
+def is_database_away(exc: Exception) -> bool:
+    """A lost or refused connection, which is not the fault of the request."""
+    if not isinstance(exc, DBAPIError):
+        return False
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    # 57P: the server is shutting down or starting. No state: it did not answer.
+    return exc.connection_invalidated or sqlstate is None or sqlstate.startswith(("08", "57P"))
+
+
+class TimeLimitExceededError(Exception):
+    """The time was up before the transaction was committed, so nothing of it is saved."""
+
+
+@contextmanager
+def time_limit(session: Session, seconds: float) -> Iterator[None]:
+    """Stop the session's work after this long, whatever it is doing.
+
+    Once the time is up, no query starts and nothing is committed. The database
+    itself cancels a statement that is still running.
+    """
+    deadline = time.monotonic() + seconds
+
+    # Always the time that is left, so a call of many statements is limited as a whole.
+    def check(*_args: object) -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeLimitExceededError
+        return left
+
+    def limit_statements(connection: Connection) -> None:
+        milliseconds = max(1, int(check() * 1000))  # 0 would mean no limit
+        connection.execute(select(func.set_config("statement_timeout", str(milliseconds), True)))
+
+    def before_query(state: ORMExecuteState) -> None:
+        limit_statements(state.session.connection())
+
+    def before_flush(session: Session, *_args: object) -> None:
+        limit_statements(session.connection())
+
+    listeners = {
+        "do_orm_execute": before_query,
+        "before_flush": before_flush,
+        "before_commit": check,
+    }
+    for name, listener in listeners.items():
+        event.listen(session, name, listener)
+    try:
+        yield
+    finally:
+        for name, listener in listeners.items():
+            event.remove(session, name, listener)

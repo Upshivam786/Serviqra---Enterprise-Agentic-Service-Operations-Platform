@@ -121,6 +121,13 @@ class ConcurrentUpdateError(ConflictError):
     message = "Another change was in progress, so nothing was saved. Try again."
 
 
+class RequestIdReusedError(ConflictError):
+    """A tool call repeats an earlier request ID with another tool or other inputs."""
+
+    code = "request_id_reused"
+    message = "This request ID was already used for something else."
+
+
 class ApprovalOpenError(ConflictError):
     """The case or its order already has a request that is not finished."""
 

@@ -17,11 +17,10 @@ from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import Engine
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
-from app.db import build_session_factory
+from app.db import build_session_factory, is_database_away
 from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.services import approvals, refunds
@@ -121,7 +120,7 @@ class Worker:
             with self._session_factory() as session:
                 job.handle(session, request_id)
         except Exception as exc:
-            if _is_database_away(exc):
+            if is_database_away(exc):
                 raise
             # The type only: messages could hold the reason or the note.
             logger.error("worker job failed", extra=details | {"error_type": type(exc).__name__})
@@ -131,15 +130,6 @@ class Worker:
 
     def _beat(self) -> None:
         self._heartbeat.touch()
-
-
-def _is_database_away(exc: Exception) -> bool:
-    """A lost or refused connection, which is not the fault of the request."""
-    if not isinstance(exc, DBAPIError):
-        return False
-    sqlstate = getattr(exc.orig, "sqlstate", None)
-    # 57P: the server is shutting down or starting. No state: it did not answer.
-    return exc.connection_invalidated or sqlstate is None or sqlstate.startswith(("08", "57P"))
 
 
 def is_healthy(poll_seconds: float, heartbeat: Path = HEARTBEAT) -> bool:

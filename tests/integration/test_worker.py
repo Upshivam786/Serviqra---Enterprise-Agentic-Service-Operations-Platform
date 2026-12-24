@@ -21,7 +21,7 @@ from sqlalchemy import event, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import worker as worker_module
-from app.db import build_engine
+from app.db import build_engine, is_database_away
 from app.models import (
     ApprovalRequest,
     ApprovalStatus,
@@ -842,7 +842,7 @@ def test_a_connection_lost_while_handling_a_request(settings, engine, pending, m
     try:
         with pytest.raises(Exception) as error:
             worker.run_once()
-        assert worker_module._is_database_away(error.value)
+        assert is_database_away(error.value)
         assert worker._skip_until == {}
         assert state(engine, pending).status == "pending"
         worker.run_once()

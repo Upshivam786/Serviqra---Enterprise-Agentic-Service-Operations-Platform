@@ -1,6 +1,6 @@
 # Phase 3 design: approvals and business tools
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions from D19 on are in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Slices 1 to 6 are built. Written 23 December 2026.
+**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions from D19 on are in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. All eight slices are built. Written 23 December 2026.
 
 **Goal:** a manager approves or rejects each sensitive action, and an approved action takes effect exactly once. No AI in this phase.
 
@@ -24,7 +24,7 @@ These are the tools named in SRS section 3.4, and no others.
 
 - **Every refund needs approval, whatever the amount.** Source: `refund_policy` in `data/policies.json`, "A human must approve any refund before the order database is updated".
 - **Case actions need none.** `case_policy.py` already limits them, and they can be undone or continued. The tools call the existing services and add no rules of their own.
-- **`get_customer_profile`** returns the name and email of the customer of a case the caller can see (**proposed**). It gets no API route in this phase.
+- **`get_customer_profile`** returns the ID and name of a case's customer, never the email address (D37). It has no API route.
 - **Left out:** the policy files also mention cancelling orders, replacements and waiving shipping fees. The SRS names no tool for them.
 
 ### The refund
@@ -163,6 +163,26 @@ If the recheck when approving fails, the request stays pending, and a manager ca
 The simulated provider has its own table with a unique key, saves separately from our records, and can be told to fail in tests. With a real provider, "once" would also depend on it honouring the key.
 
 **Locks** extend the existing order: team, membership, user, case, then approval request, then order. The 5-second limit and errors stay the same.
+
+### Tool calls
+
+`app/tools` holds a fixed registry of the tools in section 1, their schemas, and one runner. Nothing else calls a tool, and no API route exposes them yet. For each call the runner:
+
+1. refuses unknown tools, and inputs with unknown fields or wrong types;
+2. loads the user's current permissions. The user and the request ID come from the server, never from the inputs (D35);
+3. calls the service, which applies its own rules, history and audit;
+4. for a write, saves the `tool_calls` row in the same transaction (D36);
+5. audits the call as `tool.called`. A refused or failed call is audited separately, because its transaction is rolled back.
+
+**Time limit.** A call may take 15 seconds, set by `TOOL_TIMEOUT_SECONDS`. After that no query starts, PostgreSQL cancels the running one, and nothing is committed. If a timeout or a lost connection hides whether the change was saved, repeating the call with the same request ID gives the answer.
+
+**Errors** have a code, a fixed message, and advice:
+
+| `retry` | Meaning | Codes |
+|---|---|---|
+| `same_request` | Repeat with the same request ID; it is never applied twice | `timeout`, `concurrent_update`, `unavailable` |
+| `read_again` | Read the case, decide again, and use a new request ID | `stale_version` |
+| `no` | Repeating will not help | All others |
 
 ## 6. Audit, history and customers
 

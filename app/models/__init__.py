@@ -24,6 +24,7 @@ from app.models.case import (
 from app.models.customer import Customer
 from app.models.order import Order, OrderStatus
 from app.models.support_team import SupportTeam, SupportTeamMember
+from app.models.tool_call import ToolCall
 from app.models.user import Role, RoleName, User, UserRole
 
 __all__ = [
@@ -51,6 +52,7 @@ __all__ = [
     "SimulatedRefund",
     "SupportTeam",
     "SupportTeamMember",
+    "ToolCall",
     "User",
     "UserRole",
 ]
