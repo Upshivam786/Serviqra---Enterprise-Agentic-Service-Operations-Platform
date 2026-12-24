@@ -174,7 +174,7 @@ The simulated provider has its own table with a unique key, saves separately fro
 4. for a write, saves the `tool_calls` row in the same transaction (D36);
 5. audits the call as `tool.called`. A refused or failed call is audited separately, because its transaction is rolled back.
 
-**Time limit.** A call may take 15 seconds, set by `TOOL_TIMEOUT_SECONDS`. After that no query starts, PostgreSQL cancels the running one, and nothing is committed. When every database connection is in use, a call waits at most 5 seconds for one. Auditing a failed call has a short limit of its own. If the database is away, the failure is only logged. If a timeout or a lost connection hides whether the change was saved, repeating the call with the same request ID gives the answer.
+**Time limit.** A call may take 15 seconds, set by `TOOL_TIMEOUT_SECONDS`. After that no query starts, PostgreSQL cancels the running one, and nothing is committed. When every database connection is in use, a call waits at most 5 seconds for one (D39). Auditing a failed call has a short limit of its own. If the database is away, the failure is only logged. If a timeout or a lost connection hides whether the change was saved, repeating the call with the same request ID gives the answer.
 
 **Errors** have a code, a fixed message, and advice:
 

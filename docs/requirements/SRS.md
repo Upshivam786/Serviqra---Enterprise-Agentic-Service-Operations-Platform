@@ -443,3 +443,6 @@ Approved on 24 December 2026.
   - The saved result holds no free text. A failed call saves no row, so its ID can be used again. Tools that only read save nothing.
   - Rows are not deleted yet. How long to keep them is decided in Phase 6.
 - **D37, customer profile:** it is read through a case, by the customer who owns it, by the assigned agent while the case is not closed, and by managers, administrators and auditors. It holds the customer's ID and name, never the email address. Reads by agents, administrators and auditors are audited.
+- **D38, time limit:** one tool call may take 15 seconds. This is a setting, `TOOL_TIMEOUT_SECONDS`.
+- **D39, busy database:** when every database connection is in use, any request or tool call waits at most 5 seconds for one. The API then answers 503 with the code `unavailable` and a `Retry-After` header, and a tool answers `unavailable`. Both may be retried. A retried approval is never paid twice: if the first one was saved, the answer is `already_decided`.
+- **D40, key for repeated calls:** the key for the hashes in `tool_calls` is derived from `JWT_SECRET_KEY`, as D36 describes. Changing that secret means that repeats of older calls are refused.

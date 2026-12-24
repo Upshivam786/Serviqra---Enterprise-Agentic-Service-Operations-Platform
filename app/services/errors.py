@@ -167,6 +167,20 @@ class ApproverNotEligibleError(ConflictError):
     message = "The approver may no longer approve this refund."
 
 
+# --- 503: temporary, and not the fault of the request ----------------------------
+
+
+class ServiceBusyError(DomainError):
+    """No database connection became free in time (D39).
+
+    It never says that nothing was saved: approving a refund has several steps.
+    """
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "unavailable"
+    message = "The service is busy. Try again shortly."
+
+
 # --- 422: a business rule about the request's values ----------------------------
 
 

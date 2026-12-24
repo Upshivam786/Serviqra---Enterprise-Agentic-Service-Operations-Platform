@@ -27,7 +27,7 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Goal:** managers approve or reject sensitive actions, and an approved action runs exactly once. No AI yet: staff and tests create the requests.
 
-**Status:** built, in the eight slices of the [design](design/phase-3-approvals.md#9-build-slices). The rules are decisions D19 to D37. All its requirements are complete.
+**Status:** built, in the eight slices of the [design](design/phase-3-approvals.md#9-build-slices). The rules are decisions D19 to D40. All its requirements are complete.
 
 **Done when:** a simulated refund request moves its case to waiting for approval; approving it runs the refund once, even if it is approved twice at the same moment or retried after a crash; rejecting or timing out never runs it; and every step is in the audit log.
 
