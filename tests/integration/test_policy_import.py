@@ -148,18 +148,20 @@ def test_not_in_production(run_cli, monkeypatch, settings):
 # --- The questions --------------------------------------------------------------
 
 
-def test_the_questions_are_those_of_the_design():
+def test_the_questions():
     questions = quality.load_questions()
-    assert len(questions) == len({q.question for q in questions}) == 40
+    assert len({q.id for q in questions}) == len({q.question.lower() for q in questions}) == 96
     assert Counter((q.kind, q.use) for q in questions) == {
-        ("answered", "tune"): 12,
+        ("answered", "tune"): 24 + 12,
         ("answered", "measure"): 12,
-        ("none", "tune"): 4,
-        ("none", "measure"): 4,
-        ("hidden", "tune"): 4,
+        ("none", "tune"): 8 + 12,
+        ("none", "measure"): 12,
+        ("hidden", "tune"): 8 + 4,
         ("hidden", "measure"): 4,
     }
-    assert set(Counter(q.policy for q in questions if q.kind == "answered").values()) == {3}
+    # No question that already measured once does so again.
+    assert all(q.id > 100 for q in questions if q.use == "measure")
+    assert set(Counter(q.policy for q in questions if q.kind == "answered").values()) == {6}
     readers = {policy.title: policy.readers for policy in policy_import.load()}
     for q in questions:
         if q.policy:
@@ -204,6 +206,15 @@ def test_one_hidden_document_fails_everything():
 def test_the_chosen_score_separates_the_two_kinds():
     answers = [
         Answer(question(), [("A", 0.8), ("B", 0.5)]),
+        Answer(question("none"), [("B", 0.6)]),
+    ]
+    assert quality.choose_min_score(answers) == pytest.approx(0.7)
+
+
+def test_the_middle_of_all_equally_good_scores_is_chosen():
+    """Scores of other titles in between change nothing, so they do not split the range."""
+    answers = [
+        Answer(question(), [("A", 0.8), ("B", 0.65), ("C", 0.62)]),
         Answer(question("none"), [("B", 0.6)]),
     ]
     assert quality.choose_min_score(answers) == pytest.approx(0.7)

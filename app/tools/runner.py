@@ -31,6 +31,7 @@ from app.services.errors import (
     ConcurrentUpdateError,
     DocumentPermissionError,
     DomainError,
+    SearchLimitError,
     SearchUnavailableError,
     StaleCaseError,
 )
@@ -214,6 +215,9 @@ def _error(
 def _error_for(exc: Exception, tool: str, request_id: UUID) -> ToolError:
     if isinstance(exc, _InvalidCallError):
         return exc.error
+    if isinstance(exc, SearchLimitError):
+        error = _error(exc.code, exc.message, Retry.SAME_REQUEST)
+        return error.model_copy(update={"retry_after_seconds": exc.retry_after_seconds})
     if isinstance(exc, DomainError):
         return _error(exc.code, exc.message, _RETRIES.get(type(exc), Retry.NO))
     if isinstance(exc, OrderNotFoundError):

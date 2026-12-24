@@ -271,6 +271,19 @@ class SearchNeedsAttentionError(DomainError):
     message = "The knowledge search does not work at the moment. Contact an administrator."
 
 
+# --- 429: too many requests -----------------------------------------------------
+
+
+class SearchLimitError(DomainError):
+    status = HTTPStatus.TOO_MANY_REQUESTS
+    code = "search_limit_reached"
+    message = "You have reached the limit for searches. Try again later."
+
+    def __init__(self, *, retry_after_seconds: int = 60) -> None:
+        super().__init__()
+        self.retry_after_seconds = retry_after_seconds
+
+
 # --- 422: a business rule about the request's values ----------------------------
 
 

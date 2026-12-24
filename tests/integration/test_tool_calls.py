@@ -439,6 +439,7 @@ def test_an_unexpected_error_reveals_nothing(engine, subject, make_runner, monke
         "message": "The call could not be completed.",
         "retry": "no",
         "fields": [],
+        "retry_after_seconds": None,
     }
     assert "secret" not in caplog.text + "".join(str(vars(r)) for r in caplog.records)
     assert state(engine) == before

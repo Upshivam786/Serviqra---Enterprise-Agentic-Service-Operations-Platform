@@ -471,3 +471,6 @@ Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.m
 - **D53, failed indexing:** it is tried again after 30 seconds, then 2, 10 and 30 minutes. Then an administrator has to look.
 - **D54, very many documents:** if the list of documents a person may read is too long for one search, the answer is an error, never a search over part of them.
 - **D55, sample data only:** documents that are not marked as sample data are refused with `sample_data_only`, until a document can be deleted permanently.
+- **D56, lowest score:** it stays 0.58 until new questions support another one. A second set of questions supported none: no single score meets every target, and 0.58 never hid the right policy.
+- **D57, production:** OpenRouter is refused in production until its data handling is settled.
+- **D58, limit on searches:** one person may start 10 searches in any 60 seconds and 200 in any 24 hours, through the API and the tools together. Both are settings. Beyond that the answer is `search_limit_reached` (429) with the time to wait.

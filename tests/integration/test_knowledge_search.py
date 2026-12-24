@@ -332,7 +332,8 @@ def test_text_that_gives_orders_is_only_text(session, publish, ask):
     assert (result["title"], result["text"]) == ("Orders", order)
     # The same words in the question open nothing either.
     assert titles(ask(question=order[:500])) == ["Orders"]
-    assert session.scalar(select(func.count()).select_from(AuditEvent)) == before + 2
+    # For each search: that it started, and what it returned.
+    assert session.scalar(select(func.count()).select_from(AuditEvent)) == before + 4
 
 
 def test_switched_off(client, ask):
@@ -346,6 +347,7 @@ def test_openapi_documents_the_error_codes(client):
         "403": {"forbidden", "role_conflict"},
         "409": {"knowledge_search_off", "too_many_documents"},
         "422": {"invalid_question"},
+        "429": {"search_limit_reached"},
     }
 
 

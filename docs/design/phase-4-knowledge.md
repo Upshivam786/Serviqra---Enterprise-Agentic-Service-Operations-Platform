@@ -180,6 +180,8 @@ Every index has a lowest accepted score. Passages below it are dropped, and the 
 
 ## 11. API and tool
 
+**Limit per person (D58).** Before a search costs anything, PostgreSQL counts the searches this person started, through the route and the tool, in any number of processes. A lock per person keeps two searches at once from both taking the last place. Beyond the limit the route answers 429 `search_limit_reached` with `Retry-After`, and the tool gives the same code with `retry_after_seconds`. A search that fails counts, because it may have been paid for. A refused one does not.
+
 | Method and path | Who | Purpose |
 |---|---|---|
 | `POST /documents` | Administrator | Title and readers |
@@ -204,6 +206,7 @@ The question is sent in the body so that it never appears in an address or acces
 | `document.created`, `document.readers_changed`, `document.removed` | Document ID, readers |
 | `document.version_uploaded`, `_failed`, `_approved`, `_retried`, `_published`, `_discarded` | Version number, type, size, hash, failure code |
 | `document.viewed`, `document.listed` | Who looked, for administrators and auditors (as D10) |
+| `knowledge.search_started` | Nothing but who and when. The limit per person counts these (D58), so they must be kept for at least 24 hours |
 | `knowledge.searched` | Whether something was found, and the IDs of the versions returned. Saved before the answer is released |
 | `knowledge.index_activated` | Provider, model, dimensions |
 
@@ -233,6 +236,7 @@ Its failures have stable codes, for logs and administrators:
 | `LLM_API_URL`, `LLM_API_KEY` | Startup fails with `openrouter` if either is missing, or if the address is not OpenRouter's |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MIN_SCORE` | They belong together. Stored with each index: a search with another model or size is refused until a rebuild |
 | `LLM_MODEL` | The chat model for Phase 5. Not used yet, and never for embeddings |
+| `SEARCH_LIMIT_PER_MINUTE`, `SEARCH_LIMIT_PER_DAY` | 10 and 200 searches per person, in any 60 seconds and any 24 hours |
 | `QDRANT_URL`, `QDRANT_API_KEY` | Qdrant accepts anyone by default, so a key is required and its port stays inside Docker |
 
 **Packages:** nothing new is installed. `qdrant-client` and `pypdf` are already in `requirements.txt`. OpenRouter is called with `httpx`, which the project already had. The Qdrant image is new, for Compose, the test setup and CI, pinned to one version by its digest.
@@ -255,7 +259,7 @@ Its failures have stable codes, for logs and administrators:
 
 ## 14. Measuring quality
 
-A fixed set of 40 questions on the sample policies, written before any tuning:
+A first set of 40 questions on the sample policies, written before any tuning, and later a second one of 56:
 
 | Questions | Number | Example |
 |---|---|---|
@@ -275,7 +279,26 @@ A fixed set of 40 questions on the sample policies, written before any tuning:
 | Splitting, citations, file checks, errors | Every quality percentage |
 | Speed of PostgreSQL and Qdrant | Total time per search, and cost |
 
-### Results, 24 December 2026
+### Second measurement, 24 December 2026
+
+56 new questions were written before any was asked: 24 that a policy answers, 24 that none answers, 18 of them near misses such as "How much does express delivery cost?", and 8 about documents the asker may not read. Several have spelling mistakes. They were split at random. The 40 old questions and one new half chose the score; the other half was asked once, at the end.
+
+On the choosing half the method gave 0.65, but no score met every target there. So it was settled before the last half was asked: 0.65 only if it meets every target on that half, otherwise 0.58 stays (D56).
+
+| Last half (28 questions) | 0.58, **kept** | 0.65 | Target |
+|---|---|---|---|
+| Right policy first | 12 of 12, 100% | 10 of 12, 83% | 75% |
+| Right policy in the first three | 12 of 12, 100% | 10 of 12, 83%, **missed** | 90% |
+| Nothing found, for questions that no policy answers | 1 of 12, 8%, **missed** | 10 of 12, 83% | 80% |
+| Hidden passages shown | 0 | 0 | 0 |
+
+- **No single score can meet every target.** "How much does express delivery cost?" scores 0.68 without having an answer, and "do we use stripe or any othr payment provder" scores 0.60 with one. A score says how close the subject is, not whether the question is answered.
+- **0.60 is not supported either:** on the last half, 7 of 12 questions without an answer would still have found something.
+- **0.58 is the safer value,** because it never hid the right policy. A passage that does not answer can still be recognized as such by a person or a later check; one that is missing cannot.
+- **Recommendation:** leave the score alone, and let Phase 5 check whether the passages really answer the question (FR-023).
+- Both halves have now been used. A later change needs new questions again.
+
+### First measurement, 24 December 2026
 
 With `google/gemini-embedding-001`, 768 dimensions and the eight sample policies. As planned, the tuning half chose the lowest score: 0.58. The measuring half then gave:
 

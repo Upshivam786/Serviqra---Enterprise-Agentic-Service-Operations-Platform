@@ -97,6 +97,7 @@ def test_retry_advice_for_every_domain_error():
     }
     assert {name: value for name, value in advice.items() if value != "no"} == {
         "ConcurrentUpdateError": "same_request",
+        "SearchLimitError": "same_request",
         "SearchUnavailableError": "same_request",
         "StaleCaseError": "read_again",
     }

@@ -108,6 +108,10 @@ class Settings(DatabaseSettings):
     # The most time one tool call may take.
     tool_timeout_seconds: int = Field(default=15, ge=1, le=120)
 
+    # The most searches one person may start, over all processes and tools (D58).
+    search_limit_per_minute: int = Field(default=10, ge=1, le=1000)
+    search_limit_per_day: int = Field(default=200, ge=1, le=100_000)
+
     # Knowledge search (Phase 4). Real embeddings are never on by default (D41).
     embedding_provider: EmbeddingProvider = EmbeddingProvider.OFF
     # OpenRouter (D50). Nothing here switches it on: only EMBEDDING_PROVIDER does.
