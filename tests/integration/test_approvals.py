@@ -83,6 +83,9 @@ APPROVAL_FIELDS = {
     "decided_at",
     "decision_note",
     "start_by",
+    "attempts",
+    "provider_reference",
+    "failure_code",
     "cancelled_by_user_id",
     "finished_at",
 }
@@ -230,6 +233,9 @@ def test_a_proposal_is_recorded_completely(session, world, shop, case, propose):
         "decided_by_user_id": None,
         "decision_note": None,
         "start_by": None,
+        "attempts": 0,
+        "provider_reference": None,
+        "failure_code": None,
         "cancelled_by_user_id": None,
     }
     assert body["finished_at"] is body["decided_at"] is None

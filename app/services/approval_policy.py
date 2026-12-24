@@ -25,6 +25,7 @@ from app.services.errors import (
     ApprovalExpiredError,
     ApprovalNotFoundError,
     ApprovalOpenError,
+    ApproverNotEligibleError,
     CaseClosedError,
     CaseNotFoundError,
     CasePermissionError,
@@ -257,6 +258,32 @@ def deny_execution(
         or request.amount > proposal_limit(proposer, rules)
     ):
         return ProposerNotEligibleError()
+    return None
+
+
+def is_too_late_to_start(start_by: datetime, now: datetime) -> bool:
+    return now >= start_by
+
+
+def deny_start(
+    case: CaseFacts,
+    request: RequestFacts,
+    order: OrderFacts,
+    *,
+    proposer: CallerContext | None,
+    approver: CallerContext | None,
+    rules: ApprovalRules,
+) -> DomainError | None:
+    """Whether an approved request may still run, by the current facts."""
+    denial = deny_execution(case, request, order, proposer, rules)
+    if denial:
+        return denial
+    if (
+        approver is None
+        or RoleName.MANAGER not in approver.staff_roles
+        or approver.user_id == request.requested_by_user_id
+    ):
+        return ApproverNotEligibleError()
     return None
 
 

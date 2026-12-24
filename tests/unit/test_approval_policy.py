@@ -19,6 +19,7 @@ from app.services.errors import (
     ApprovalExpiredError,
     ApprovalNotFoundError,
     ApprovalOpenError,
+    ApproverNotEligibleError,
     CaseClosedError,
     CaseNotFoundError,
     CasePermissionError,
@@ -434,6 +435,50 @@ def test_the_proposer_must_still_be_allowed_to_propose_it(roles, limit):
 
 def test_a_proposer_without_access_is_not_eligible():
     assert still_holds(proposer=None) is ProposerNotEligibleError
+
+
+@pytest.mark.parametrize(
+    ("roles", "expected"),
+    [
+        ((RoleName.MANAGER,), None),
+        ((RoleName.MANAGER, RoleName.SUPPORT_AGENT), None),
+        ((RoleName.SUPPORT_AGENT,), ApproverNotEligibleError),
+        ((RoleName.ADMINISTRATOR,), ApproverNotEligibleError),
+        ((RoleName.AUDITOR,), ApproverNotEligibleError),
+    ],
+)
+def test_the_approver_must_still_be_a_manager_when_it_starts(roles, expected):
+    assert starts(context(*roles)) is expected
+
+
+def starts(approver, *, by=AGENT, asked=None, now_order=None, rules=RULES):
+    denial = policy.deny_start(
+        facts(S.WAITING_FOR_APPROVAL),
+        asked or request(by=by.user_id),
+        now_order or order(),
+        proposer=by,
+        approver=approver,
+        rules=rules,
+    )
+    return kind_of(denial)
+
+
+def test_what_stops_an_approved_request_from_starting():
+    assert starts(MANAGER) is None
+    assert starts(None) is ApproverNotEligibleError
+    assert starts(MANAGER, by=MANAGER) is ApproverNotEligibleError
+    assert starts(MANAGER, now_order=order(refunded=True)) is AlreadyRefundedError
+    assert starts(MANAGER, now_order=order("11")) is OrderChangedError
+    approver = context(RoleName.MANAGER)
+    for amount, expected in (("50000", None), ("50000.01", AmountOverLimitError)):
+        asked, same = request(by=MANAGER.user_id, amount=amount), order(amount)
+        assert starts(approver, by=MANAGER, asked=asked, now_order=same) is expected
+
+
+def test_the_last_moment_to_start():  # D21
+    start_by = NOW + RULES.start_within
+    assert not policy.is_too_late_to_start(start_by, start_by - timedelta(microseconds=1))
+    assert policy.is_too_late_to_start(start_by, start_by)
 
 
 # --- Purity ---------------------------------------------------------------------

@@ -31,23 +31,18 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 |---|---|
 | FR-005 | Case status transitions: entering and leaving waiting for approval |
 | FR-026 | Tell read operations from write operations |
-| FR-028 | Sensitive operations need approval |
 | FR-029 | Tools return structured results |
 | FR-030 | Business actions are recorded in the audit history |
-| FR-033 | Managers approve or reject |
-| FR-034 | Decisions record who and when |
-| FR-037 | Rejected requests do not run |
 | FR-038 | No action runs twice |
 | FR-039 | Approval timeouts and escalation |
-| FR-048 | Sensitive actions pass policy checks |
 
 Also from SRS section 4.2: business operations support idempotency.
 
 **Depends on:** Phase 2. Needs a new migration and something that runs timeouts in the background.
 
-**You provide:** nothing more. The rules are approved as decisions D19 to D27. No accounts or keys are needed.
+**You provide:** nothing more. The rules are recorded as decisions D19 to D30. No accounts or keys are needed.
 
-**Progress:** slices 1 to 3 of 8 in the [design](design/phase-3-approvals.md#9-build-slices) are built: the database schema, the rules and settings, and proposing, listing, viewing and cancelling refund requests. Next is approving and rejecting.
+**Progress:** slices 1 to 5 of 8 in the [design](design/phase-3-approvals.md#9-build-slices) are built: the database schema, the rules and settings, proposing, listing, viewing and cancelling refund requests, approving and rejecting them, and running approved ones with a simulated provider. Next is the background worker.
 
 **Done when:** a simulated refund request moves its case to waiting for approval; approving it runs the refund once, even if it is approved twice at the same moment or retried after a crash; rejecting or timing out never runs it; and every step is in the audit log.
 

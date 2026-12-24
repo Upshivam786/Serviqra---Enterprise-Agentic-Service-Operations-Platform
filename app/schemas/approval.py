@@ -66,6 +66,11 @@ class ApprovalResponse(BaseModel):
     decided_at: datetime | None
     decision_note: str | None
     start_by: datetime | None = Field(description="An approved action must start before this.")
+    attempts: int
+    provider_reference: str | None = Field(
+        description="The simulated provider's reference of the refund, once it is made."
+    )
+    failure_code: str | None = Field(description="Why a failed action certainly had no effect.")
     cancelled_by_user_id: UUID | None
     finished_at: datetime | None
 
@@ -97,6 +102,9 @@ def _response(request: ApprovalRequest, now: datetime) -> ApprovalResponse:
         decided_at=request.decided_at,
         decision_note=request.decision_note,
         start_by=request.start_by,
+        attempts=request.attempts,
+        provider_reference=request.provider_reference,
+        failure_code=request.failure_code,
         cancelled_by_user_id=request.cancelled_by_user_id,
         finished_at=request.finished_at,
     )

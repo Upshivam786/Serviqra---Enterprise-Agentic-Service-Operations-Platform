@@ -181,7 +181,10 @@ def approve_request(
     *,
     note: str | None = None,
 ) -> ApprovalView:
-    """Allow the action to run. Nothing about the case or the order changes yet."""
+    """Allow the action to run. Nothing about the case or the order changes yet.
+
+    Use refunds.approve_and_refund, which also runs it.
+    """
     return _decide(session, caller, rules, request_id, note, approve=True)
 
 
@@ -317,6 +320,16 @@ def _record(
         )
     )
     session.flush()  # before the status change it causes
+    record_audit(session, request, action, actor_user_id)
+
+
+def record_audit(
+    session: Session, request: ApprovalRequest, action: str, actor_user_id: UUID | None
+) -> None:
+    """Identifiers, amounts, states and codes only: never the reason or the note."""
+    run = {"attempt": request.attempts} if request.attempts else {}
+    if request.failure_code:
+        run["failure_code"] = request.failure_code
     audit.record(
         session,
         action=action,
@@ -332,6 +345,7 @@ def _record(
             "currency": request.currency,
             "status": request.status.value,
             "simulated": True,
+            **run,
         },
     )
 

@@ -23,6 +23,7 @@ EXPECTED = {
     "AlreadyRefundedError": (ConflictError, 409, "already_refunded"),
     "OrderChangedError": (ConflictError, 409, "order_changed"),
     "ProposerNotEligibleError": (ConflictError, 409, "proposer_not_eligible"),
+    "ApproverNotEligibleError": (ConflictError, 409, "approver_not_eligible"),
     "AlreadyDecidedError": (ConflictError, 409, "already_decided"),
     "ApprovalExpiredError": (ConflictError, 409, "approval_expired"),
     "CaseWithoutOrderError": (RuleViolationError, 422, "case_without_order"),

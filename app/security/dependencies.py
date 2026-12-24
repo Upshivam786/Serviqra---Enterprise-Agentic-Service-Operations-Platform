@@ -16,6 +16,7 @@ from app.security.tokens import InvalidTokenError, decode_access_token
 from app.services.approval_policy import ApprovalRules
 from app.services.caller import build_caller_context
 from app.services.case_policy import CallerContext
+from app.services.payment_provider import PaymentProvider
 
 _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/auth/login")
 
@@ -39,6 +40,13 @@ def get_approval_rules(settings: SettingsDep) -> ApprovalRules:
 
 
 ApprovalRulesDep = Annotated[ApprovalRules, Depends(get_approval_rules)]
+
+
+def get_payment_provider(request: Request) -> PaymentProvider:
+    return request.app.state.payment_provider
+
+
+PaymentProviderDep = Annotated[PaymentProvider, Depends(get_payment_provider)]
 
 
 def get_current_user(

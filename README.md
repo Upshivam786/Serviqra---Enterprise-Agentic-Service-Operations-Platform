@@ -1,10 +1,10 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds can be proposed, but not yet approved.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds are proposed, approved or rejected, and run with a simulated payment provider. Recovery after an interruption comes next.
 
-- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds and listing, viewing and cancelling those requests, and managing support teams through the CLI.
-- **Not built yet:** approving, rejecting and running refunds, expiring old requests, agents, RAG and the frontend screens.
+- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, and managing support teams through the CLI.
+- **Not built yet:** the background worker that expires old requests and finishes interrupted refunds, agents, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -41,9 +41,17 @@ docker compose exec api python -m app.cli list-teams
 
 ### Refund requests
 
-A support agent proposes a refund on a case assigned to them, or a manager on any case, with `POST /api/v1/cases/{id}/approvals`. The case must be in progress, or escalated for a manager. It then waits for approval until the request is cancelled with `POST /api/v1/approvals/{id}/cancel`. Refunds are always the full order amount and will only ever be simulated: no real payment provider is connected.
+A support agent proposes a refund on a case assigned to them, or a manager on any case, with `POST /api/v1/cases/{id}/approvals`. The case must be in progress, or escalated for a manager. It then waits for approval. A manager other than the proposer decides:
 
-Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. Until the background worker is built, requests do not expire by themselves; a manager can cancel old ones.
+- `POST /api/v1/approvals/{id}/approve` approves the refund and runs it right away. The answer shows the result: usually `executed`, and the order is then marked refunded.
+- `POST /api/v1/approvals/{id}/reject` rejects it, with a note.
+- `POST /api/v1/approvals/{id}/cancel` withdraws a pending request, also as its proposer.
+
+After any of these results the case returns to in progress. Refunds are always the full order amount and are **only simulated**: no real payment provider is connected, and no money moves.
+
+If the provider's answer is unknown, for example after a timeout or a crash, the request stays `executing` and the order cannot get another refund request. Nothing finishes such a request until the background worker is built.
+
+Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. An expired request can no longer be approved or rejected. Until the background worker is built it stays pending, and a manager can cancel it.
 
 ## Develop locally
 

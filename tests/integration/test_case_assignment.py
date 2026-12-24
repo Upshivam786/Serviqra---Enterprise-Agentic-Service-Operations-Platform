@@ -346,14 +346,20 @@ def test_nothing_is_saved_when_a_write_fails(session, world, table, action):
 
 
 def run_together(*actions):
-    """Run each action in its own thread; return its result or its domain error."""
+    """Run each action in its own thread; return its result or its domain error.
+
+    Any other error is raised here: a thread would only turn it into a warning.
+    """
     results = [None] * len(actions)
+    unexpected = []
 
     def run(index, action):
         try:
             results[index] = action()
         except (DomainError, TeamAdministrationError) as exc:
             results[index] = exc
+        except Exception as exc:
+            unexpected.append(exc)
 
     threads = [threading.Thread(target=run, args=item) for item in enumerate(actions)]
     for thread in threads:
@@ -361,6 +367,8 @@ def run_together(*actions):
     for thread in threads:
         thread.join(timeout=20)
         assert not thread.is_alive()
+    if unexpected:
+        raise unexpected[0]
     return results
 
 

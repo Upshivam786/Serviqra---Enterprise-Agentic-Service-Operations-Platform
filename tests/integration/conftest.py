@@ -35,6 +35,7 @@ from app.repositories.users import get_role
 from app.security.passwords import hash_password
 from app.security.tokens import create_access_token
 from app.services.caller import build_caller_context
+from app.services.payment_provider import SimulatedPaymentProvider
 from tests.conftest import TEST_DATABASE
 
 PASSWORD = "synthetic-test-password"
@@ -75,6 +76,8 @@ def session(engine):
 def client(settings, session):
     app = create_app(settings)
     app.dependency_overrides[get_session] = lambda: session
+    # Otherwise it would commit for real, outside the test's transaction.
+    app.state.payment_provider = SimulatedPaymentProvider(lambda: nullcontext(session))
     with TestClient(app) as client:
         yield client
 
@@ -262,4 +265,6 @@ def live(engine, password_hash):
         # History rows cannot be deleted, but TRUNCATE is allowed. `engine` has
         # already made certain that this is the test database.
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE users, customers, support_teams CASCADE"))
+            connection.execute(
+                text("TRUNCATE users, customers, support_teams, simulated_refunds CASCADE")
+            )

@@ -153,6 +153,13 @@ class ProposerNotEligibleError(ConflictError):
     message = "The proposer may no longer propose this refund."
 
 
+class ApproverNotEligibleError(ConflictError):
+    """Never sent to a client: its code explains why an approved refund did not run."""
+
+    code = "approver_not_eligible"
+    message = "The approver may no longer approve this refund."
+
+
 # --- 422: a business rule about the request's values ----------------------------
 
 

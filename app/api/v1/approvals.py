@@ -19,8 +19,13 @@ from app.schemas.approval import (
     approval_response,
 )
 from app.schemas.error import error_responses
-from app.security.dependencies import ApprovalRulesDep, CurrentCaller, SessionDep
-from app.services import approvals
+from app.security.dependencies import (
+    ApprovalRulesDep,
+    CurrentCaller,
+    PaymentProviderDep,
+    SessionDep,
+)
+from app.services import approvals, refunds
 from app.services.errors import (
     AlreadyDecidedError,
     AlreadyRefundedError,
@@ -111,9 +116,15 @@ def approve_request(
     caller: CurrentCaller,
     session: SessionDep,
     rules: ApprovalRulesDep,
+    provider: PaymentProviderDep,
 ) -> ApprovalResponse:
-    """Approve someone else's request, as a manager."""
-    view = approvals.approve_request(session, caller, rules, approval_id, note=body.note)
+    """Approve someone else's request, as a manager. The simulated refund runs right away.
+
+    Read the status in the answer: usually `executed`. While it is `approved`
+    or `executing`, the outcome is not known yet. `failed` and `expired` mean
+    that nothing was refunded.
+    """
+    view = refunds.approve_and_refund(session, caller, rules, provider, approval_id, note=body.note)
     return approval_response(view)
 
 
