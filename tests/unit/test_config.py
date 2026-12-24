@@ -54,7 +54,7 @@ def test_limits_and_deadlines_come_from_the_environment(monkeypatch):
 
 
 def test_empty_values_mean_the_defaults(monkeypatch):
-    # docker-compose.yml passes unset values on as empty ones.
+    # A line without a value in .env arrives as an empty one.
     for name in LIMITS + HOURS:
         monkeypatch.setenv(name.upper(), "")
     assert approval_values(make_settings()) == [10_000, 50_000, 24, 72, 24]
