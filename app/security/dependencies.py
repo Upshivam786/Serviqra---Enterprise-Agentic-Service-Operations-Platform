@@ -15,6 +15,7 @@ from app.security.tokens import InvalidTokenError, decode_access_token
 from app.services.approval_policy import ApprovalRules
 from app.services.caller import build_caller_context
 from app.services.case_policy import CallerContext
+from app.services.knowledge_search import SearchEngine
 from app.services.payment_provider import PaymentProvider
 
 _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/auth/login")
@@ -40,6 +41,13 @@ def get_payment_provider(request: Request) -> PaymentProvider:
 
 
 PaymentProviderDep = Annotated[PaymentProvider, Depends(get_payment_provider)]
+
+
+def get_search_engine(request: Request) -> SearchEngine | None:
+    return request.app.state.search_engine
+
+
+SearchEngineDep = Annotated[SearchEngine | None, Depends(get_search_engine)]
 
 
 def get_current_user(

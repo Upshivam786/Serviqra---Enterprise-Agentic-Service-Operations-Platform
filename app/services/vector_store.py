@@ -5,7 +5,7 @@ reader. PostgreSQL decides what may be found, and Qdrant can be refilled from it
 """
 
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -72,6 +72,37 @@ class VectorStore:
         with _errors():
             return self._client.count(collection, _of(version_id), exact=True).count
 
+    def search(
+        self,
+        collection: str,
+        version_ids: Collection[UUID],
+        vector: list[float],
+        *,
+        min_score: float,
+        limit: int,
+        without: Collection[UUID] = (),
+    ) -> list[UUID]:
+        """The IDs of the closest passages of these versions only, best first."""
+        if not version_ids:
+            raise ValueError("a search needs the versions it may look in")
+        allowed = models.MatchAny(any=[str(version_id) for version_id in version_ids])
+        excluded = models.HasIdCondition(has_id=[str(chunk_id) for chunk_id in without])
+        with _errors():
+            found = self._client.query_points(
+                collection,
+                query=vector,
+                query_filter=models.Filter(
+                    must=[models.FieldCondition(key=VERSION_ID, match=allowed)],
+                    must_not=[excluded] if without else None,
+                ),
+                # Every allowed point is compared, so that no other one has any influence.
+                search_params=models.SearchParams(exact=True),
+                score_threshold=min_score,
+                limit=limit,
+                with_payload=False,
+            )
+        return [UUID(str(point.id)) for point in found.points]
+
     def delete(self, collection: str, version_id: UUID) -> None:
         """Remove every point of a version, and wait. Safe to repeat."""
         with _errors():
@@ -94,14 +125,16 @@ def _errors() -> Iterator[None]:
         raise VectorStoreError from None
 
 
-def build_vector_store(settings: Settings) -> VectorStore:
+def build_vector_store(
+    settings: Settings, *, timeout_seconds: int = TIMEOUT_SECONDS
+) -> VectorStore:
     with warnings.catch_warnings():
         # The key goes over plain HTTP, but only inside the Docker network.
         warnings.filterwarnings("ignore", message="Api key is used with an insecure connection")
         client = QdrantClient(
             url=settings.qdrant_url,
             api_key=settings.qdrant_api_key.get_secret_value(),
-            timeout=TIMEOUT_SECONDS,
+            timeout=timeout_seconds,
             check_compatibility=False,  # it would call Qdrant right here
         )
     return VectorStore(client)

@@ -38,7 +38,7 @@ from app.services import audit, knowledge_policy
 from app.services.case_assignment import case_change
 from app.services.case_policy import CallerContext
 from app.services.documents import VersionView, changing_version, record_version, version_view
-from app.services.embeddings import Embedder, EmbeddingError, may_embed
+from app.services.embeddings import Embedder, EmbeddingError, describes, may_embed
 from app.services.errors import KnowledgeSearchOffError
 from app.services.knowledge_policy import MAX_ATTEMPTS, DocumentFacts, VersionFacts
 from app.services.text_splitter import SPLITTER_VERSION
@@ -162,8 +162,7 @@ def open_index(session: Session, embedder: Embedder) -> SearchIndex:
                 )
         except IntegrityError:  # another worker was faster
             index = index_repository.active(session)
-    wanted = (embedder.provider, embedder.model, embedder.dimensions, SPLITTER_VERSION)
-    if (index.provider, index.model, index.dimensions, index.splitter_version) != wanted:
+    if not describes(embedder, index):
         raise IndexMismatchError
     return index
 

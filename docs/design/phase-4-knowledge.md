@@ -83,11 +83,12 @@ The rules live in a pure `knowledge_policy.py`, like `case_policy.py`. A custome
 
 - **Inside Qdrant:** the filter is the list of version IDs from step 1. Points hold only a version ID and a chunk ID, so there is no copy of the permissions that could be out of date.
 - **An empty list** means no Qdrant call at all, never a search without a filter.
+- **If something was dropped in step 3,** the search runs again without it, because it may have displaced a passage that counts. After three rounds the answer is `unavailable`.
 - **Afterwards:** step 3 returns a passage only if its version is still published and current, its document is not removed, and the person's roles, loaded again, still allow it.
 - **Hidden documents have no influence.** The search compares every allowed passage exactly instead of using Qdrant's approximate index, so a hidden document cannot push out a result or change a score.
 - **No hints.** Responses hold no totals, scores or "some results were hidden". Finding nothing looks the same whether nothing exists, or it is hidden, removed or outdated.
 
-This fits hundreds to a few thousand documents. Slice 6 measures it with 2,000. Beyond that, the filter would change to reader groups stored in Qdrant, still with the check in step 3. The list is **never shortened**: a search over part of what someone may read would look complete and not be.
+One search covers at most 2,000 documents, which slice 6 tests. Someone who may read more gets the error `too_many_documents` (D54). Beyond that, the filter would change to reader groups stored in Qdrant, still with the check in step 3. The list is **never shortened**: a search over part of what someone may read would look complete and not be.
 
 One small difference remains: someone who may read no document at all gets a faster answer, because nothing is searched.
 
@@ -157,6 +158,7 @@ Each result has exactly these fields:
 | `version` | 2 |
 | `section` | "Returns > Damaged items", or "Page 3" |
 | `text` | The passage, exactly as approved |
+| `is_sample` | Whether the document is sample data (D49) |
 
 ## 10. When nothing is relevant
 

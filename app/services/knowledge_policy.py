@@ -82,6 +82,11 @@ def reader_scope(caller: CallerContext) -> ReaderScope:
     return ReaderScope(readers=frozenset(readers), roles=roles)
 
 
+def deny_search(caller: CallerContext) -> DomainError | None:
+    """Everyone with a role may search, within what they may read."""
+    return None if _roles(caller) else DocumentPermissionError()
+
+
 def may_find(caller: CallerContext, document: DocumentFacts, status: VersionStatus) -> bool:
     """Whether a search may return a passage of this version to this caller."""
     if document.is_removed or status is not VersionStatus.PUBLISHED:

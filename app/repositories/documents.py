@@ -7,10 +7,18 @@ takes the document before its version, which prevents deadlocks.
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Row, and_, func, or_, select
 from sqlalchemy.orm import Session, defer, undefer
 
-from app.models import Document, DocumentChunk, DocumentVersion, VersionStatus
+from app.models import (
+    Document,
+    DocumentChunk,
+    DocumentReaders,
+    DocumentRole,
+    DocumentVersion,
+    RoleName,
+    VersionStatus,
+)
 
 
 def get(session: Session, document_id: UUID) -> Document | None:
@@ -82,6 +90,43 @@ def published_version(session: Session, document_id: UUID) -> DocumentVersion | 
         )
         .execution_options(populate_existing=True)
     )
+
+
+def readable_versions(
+    session: Session, readers: Collection[DocumentReaders], roles: Collection[RoleName], limit: int
+) -> Sequence[UUID]:
+    """Published versions for these readers or naming one of these roles, at most `limit`."""
+    names_a_role = (
+        select(DocumentRole.document_id)
+        .where(DocumentRole.document_id == Document.id, DocumentRole.role.in_(roles))
+        .exists()
+    )
+    return session.scalars(
+        select(DocumentVersion.id)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .where(
+            DocumentVersion.status == VersionStatus.PUBLISHED,
+            Document.removed_at.is_(None),
+            or_(
+                Document.readers.in_(readers),
+                and_(Document.readers == DocumentReaders.ROLES, names_a_role),
+            ),
+        )
+        .limit(limit)
+    ).all()
+
+
+def passages(
+    session: Session, chunk_ids: Collection[UUID]
+) -> Sequence[Row[tuple[DocumentChunk, DocumentVersion, Document]]]:
+    """Passages with their version and document, as they are now. Unknown IDs are left out."""
+    return session.execute(
+        select(DocumentChunk, DocumentVersion, Document)
+        .join(DocumentVersion, DocumentVersion.id == DocumentChunk.version_id)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .where(DocumentChunk.id.in_(chunk_ids))
+        .execution_options(populate_existing=True)
+    ).all()
 
 
 def title_of(session: Session, version_id: UUID) -> str:

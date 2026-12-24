@@ -11,6 +11,8 @@ from hashlib import blake2b
 from typing import Protocol
 
 from app.core.config import EmbeddingProvider, Settings
+from app.models import SearchIndex
+from app.services.text_splitter import SPLITTER_VERSION
 
 
 class EmbeddingError(Exception):
@@ -63,6 +65,12 @@ def build_embedder(settings: Settings) -> Embedder | None:
     if settings.embedding_provider is EmbeddingProvider.FAKE:
         return FakeEmbedder()
     return None
+
+
+def describes(embedder: Embedder, index: SearchIndex) -> bool:
+    """Whether the index holds this embedder's vectors. Others are never compared."""
+    ours = (embedder.provider, embedder.model, embedder.dimensions, SPLITTER_VERSION)
+    return ours == (index.provider, index.model, index.dimensions, index.splitter_version)
 
 
 def may_embed(embedder: Embedder, *, is_sample: bool) -> bool:

@@ -45,11 +45,10 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **You provide:** a Google Cloud project with billing and Vertex AI enabled, and access to it, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D49.
 
-**Progress:** slices 1 to 5 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, and a worker puts them into Qdrant with fake embeddings. What is left:
+**Progress:** slices 1 to 6 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, a worker puts them into Qdrant with fake embeddings, and searches return only what each person may read. What is left:
 
 | Slice | Adds |
 |---|---|
-| 6 | The search, limited to what each person may read |
 | 7 | Changing readers, removing documents, and refilling or rebuilding Qdrant |
 | 8 | The `search_company_policy` tool |
 | 9 | Importing the sample policies, 40 test questions, and Google embeddings, still switched off |
@@ -156,11 +155,16 @@ Refunds are only simulated, and real payments are outside the MVP. Before a real
 
 - **Settling a refund that needs attention.** After every attempt is used, a refund with an unknown outcome stays `executing` and blocks its case and order (D32). Authorized staff need a way to settle it as refunded or not refunded, after checking with the provider. Each settlement is audited with who decided, when, and what the provider answered. Who may do this is still to be decided.
 
+## More than 2,000 documents for one person
+
+A search covers at most 2,000 documents. Someone who may read more gets the error `too_many_documents`, never a search over part of them (D54). Before that happens, store each document's reader groups in Qdrant and filter by them, instead of by a list of documents. The second check in PostgreSQL stays, so a change of readers still counts at once. Changing the readers then also has to update Qdrant.
+
 ## Before real documents are uploaded
 
 Until then, only sample documents may be used.
 
 - **Permanent deletion.** Removing a document hides it at once, but its file, text and embeddings stay in PostgreSQL (D44). An administrator needs an audited way to delete all three for good, for example when a document holds personal data. The audit record keeps who, when and which document, and none of its text.
+- **Data handling of OpenRouter.** It is accepted for sample data only (D50). Before real documents or real customer questions are sent, settle what OpenRouter and the providers behind it store, for how long, where, and under which agreement. OpenRouter says that it samples a small number of prompts to categorize them, and that its labels for providers' policies are not definitive.
 
 ## Not planned
 

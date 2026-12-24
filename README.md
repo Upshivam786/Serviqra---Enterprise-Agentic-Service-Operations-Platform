@@ -74,6 +74,8 @@ Administrators manage the documents that the knowledge search will use. **Only s
 
 Publishing a new version replaces the old one. Auditors see the list and the metadata, but no text.
 
+`POST /api/v1/knowledge/search` takes a `question` and returns up to five passages, each with its document, version and section. Everyone finds only what they may read, administrators too. `found` is false when nothing relevant exists. If Qdrant is away, the answer is 503, never an empty result.
+
 The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
 
 ### Business tools
