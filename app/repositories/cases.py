@@ -114,3 +114,22 @@ def list_notes(
     ).all()
     total = session.scalar(select(func.count()).select_from(CaseNote).where(*where))
     return notes, total or 0
+
+
+def newest_note_seq(session: Session, case_id: UUID) -> int:
+    """The number of the newest note, or 0. Every later note has a higher one."""
+    return session.scalar(select(func.max(CaseNote.seq)).where(CaseNote.case_id == case_id)) or 0
+
+
+def latest_notes(
+    session: Session, case_id: UUID, visibility: CaseVisibility, limit: int, up_to_seq: int
+) -> tuple[Sequence[CaseNote], int]:
+    """The newest notes up to this one, oldest first, and how many there are."""
+    where = (
+        CaseNote.case_id == case_id,
+        CaseNote.visibility == visibility,
+        CaseNote.seq <= up_to_seq,
+    )
+    query = select(CaseNote).where(*where).order_by(CaseNote.seq.desc()).limit(limit)
+    total = session.scalar(select(func.count()).select_from(CaseNote).where(*where))
+    return session.scalars(query).all()[::-1], total or 0

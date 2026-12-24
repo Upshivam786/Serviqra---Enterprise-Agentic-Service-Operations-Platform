@@ -63,5 +63,16 @@ def test_sample_names_keep_the_word_customer():
     assert redactor.clean("Customer 1 is a customer") == "[CUSTOMER] is a customer"
 
 
+def test_names_that_are_words_of_ours():
+    redactor = Redactor(
+        case_number="CASE-000001",
+        order_number="ORD-1001",
+        customer_name="Phone Order",
+        other_names=["customer", "Card", "Person"],
+    )
+    text = "customer Phone Order, ORD-1001, +91 98765 43210, Card and [Person]"
+    assert redactor.clean(text) == "customer [CUSTOMER], [ORDER], [PHONE], [PERSON] and [[PERSON]]"
+
+
 def test_nothing_personal_is_shown():
     assert "Asha" not in repr(REDACTOR) and "ORD" not in repr(REDACTOR)

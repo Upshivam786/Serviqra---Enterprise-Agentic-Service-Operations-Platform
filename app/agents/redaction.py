@@ -20,6 +20,9 @@ _FORMS = (
     (re.compile(rf"(?<!\d){_DIGITS}{{12,18}}(?!\d)"), "[CARD]"),
     (re.compile(rf"(?<!\d)\+?{_DIGITS}{{8,14}}(?!\d)"), "[PHONE]"),
 )
+_PLACEHOLDER = re.compile(
+    r"(\[(?:CUSTOMER|ORDER|CASE|EMAIL|ID|OTHER CASE|OTHER ORDER|CARD|PHONE|PERSON)\])"
+)
 _COMMON = {"customer", "user", "agent", "the"}  # parts of names that are ordinary words here
 
 
@@ -39,7 +42,8 @@ class Redactor:
             text = pattern.sub(placeholder, text)
         text = _replace(text, self.customer_name, CUSTOMER)
         for name in sorted(self.other_names, key=len, reverse=True):
-            text = _replace(text, name, "[PERSON]")
+            if name.strip().casefold() not in _COMMON:
+                text = _replace(text, name, "[PERSON]")
         for part in self.customer_name.split():
             # Only as it is written in the name: "Will" is a name, and "will" is not.
             if len(part) >= 3 and part.isalpha() and part.casefold() not in _COMMON:
@@ -61,4 +65,8 @@ def _replace(text: str, known: str, placeholder: str, flags: re.RegexFlag | int 
     if not known:
         return text
     pattern = r"\s+".join(map(re.escape, known.split()))
-    return re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _: placeholder, text, flags=flags)
+    found = re.compile(rf"(?<!\w){pattern}(?!\w)", flags)
+    # Never inside a placeholder: "Order" could be somebody's name.
+    parts = _PLACEHOLDER.split(text)
+    parts[::2] = [found.sub(lambda _: placeholder, part) for part in parts[::2]]
+    return "".join(parts)

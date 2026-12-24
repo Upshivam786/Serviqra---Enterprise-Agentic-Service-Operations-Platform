@@ -54,6 +54,7 @@ EXPECTED = {
     "SearchUnavailableError": (DomainError, 503, "unavailable"),
     "StaleDocumentError": (ConflictError, 409, "stale_version"),
     "SearchLimitError": (LimitReachedError, 429, "search_limit_reached"),
+    "DraftsOffError": (ConflictError, 409, "drafts_off"),
     "DraftLimitError": (LimitReachedError, 429, "draft_limit_reached"),
     "DraftBudgetError": (LimitReachedError, 503, "draft_budget_reached"),
     "SampleCaseOnlyError": (RuleViolationError, 422, "sample_data_only"),

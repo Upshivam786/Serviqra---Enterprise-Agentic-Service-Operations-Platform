@@ -168,6 +168,12 @@ class Settings(DatabaseSettings):
         secret = self.jwt_secret_key.get_secret_value().encode()
         return hmac.new(secret, b"serviqra:tool-call-inputs:v1", hashlib.sha256).digest()
 
+    @property
+    def checkpoint_key(self) -> bytes:
+        """The key for the saved steps of unfinished drafts, derived in the same way."""
+        secret = self.jwt_secret_key.get_secret_value().encode()
+        return hmac.new(secret, b"serviqra:draft-checkpoints:v1", hashlib.sha256).digest()
+
     _check_secrets = field_validator("jwt_secret_key", "qdrant_api_key")(_reject_placeholder)
 
     @field_validator("refund_retry_delays_seconds", mode="before")

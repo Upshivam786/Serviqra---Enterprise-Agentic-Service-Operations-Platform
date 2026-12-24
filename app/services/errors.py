@@ -219,6 +219,11 @@ class KnowledgeSearchOffError(ConflictError):
     message = "The knowledge search is switched off."
 
 
+class DraftsOffError(ConflictError):
+    code = "drafts_off"
+    message = "AI drafts are switched off."
+
+
 class TooManyDocumentsError(ConflictError):
     """D54: never a search over a part of them."""
 

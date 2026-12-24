@@ -1,13 +1,21 @@
 """Runs of the draft workflow, their drafts, and what the calls to a model cost."""
 
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, Text, cast, delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import DraftRun, ModelCall
+from app.models import (
+    CHECKPOINT_TABLES,
+    Draft,
+    DraftRun,
+    DraftRunStatus,
+    DraftStatus,
+    ModelCall,
+)
 
 _ALL_COSTS = "draft_costs"
 
@@ -70,3 +78,61 @@ def calls_and_cost(session: Session, run_id: UUID) -> tuple[int, Decimal]:
         )
     ).one()
     return calls, Decimal(cost)
+
+
+# --- Runs -----------------------------------------------------------------------
+
+
+def lock_run(session: Session, run_id: UUID) -> DraftRun | None:
+    query = select(DraftRun).where(DraftRun.id == run_id).with_for_update()
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
+def lock_unfinished(session: Session, case_id: UUID) -> DraftRun | None:
+    """The run of this case that is queued or running."""
+    query = select(DraftRun).where(DraftRun.case_id == case_id, DraftRun.finished_at.is_(None))
+    return session.scalar(query.with_for_update().execution_options(populate_existing=True))
+
+
+def due(session: Session, now: datetime, limit: int, skip: Collection[UUID]) -> Sequence[UUID]:
+    """Runs to start or go on with, also after the worker that had them died. Oldest first."""
+    return session.scalars(
+        select(DraftRun.id)
+        .where(
+            DraftRun.status.in_((DraftRunStatus.QUEUED, DraftRunStatus.RUNNING)),
+            or_(DraftRun.next_attempt_at.is_(None), DraftRun.next_attempt_at <= now),
+            DraftRun.id.not_in(skip),
+        )
+        .order_by(DraftRun.created_at, DraftRun.id)
+        .limit(limit)
+    ).all()
+
+
+def lock_open_drafts(session: Session, case_id: UUID) -> Sequence[Draft]:
+    return session.scalars(
+        select(Draft)
+        .join(DraftRun, DraftRun.id == Draft.run_id)
+        .where(DraftRun.case_id == case_id, Draft.status == DraftStatus.OPEN)
+        .with_for_update(of=Draft)
+    ).all()
+
+
+# --- Checkpoints of LangGraph -----------------------------------------------------
+
+
+def delete_checkpoints(session: Session, run_id: UUID) -> None:
+    for table in CHECKPOINT_TABLES:
+        session.execute(delete(table).where(table.c.thread_id == str(run_id)))
+
+
+def finished_with_checkpoints(
+    session: Session, _now: datetime, limit: int, skip: Collection[UUID]
+) -> Sequence[UUID]:
+    """Left behind by a worker that was slower than the one that finished the run."""
+    checkpoints = CHECKPOINT_TABLES[0]
+    is_left = exists().where(checkpoints.c.thread_id == cast(DraftRun.id, Text))
+    return session.scalars(
+        select(DraftRun.id)
+        .where(DraftRun.finished_at.is_not(None), is_left, DraftRun.id.not_in(skip))
+        .limit(limit)
+    ).all()
