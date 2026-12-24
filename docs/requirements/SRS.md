@@ -420,6 +420,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-053 | Complete | Each run has an ID, which is in its log lines, its model calls and its audit records. |
 | FR-056 | Complete | Tokens and cost of every model call are stored. An unknown cost counts as the highest possible one. Tested against stand-ins, not yet with a real provider. |
 | FR-057 | Complete | Failed calls and runs are stored and logged with a fixed code, and the API shows staff the code and what to do. |
+| FR-058 | Partial | `measure-search` measured the retrieval with a real model. `measure-drafts` compares category, priority, handovers and citations with 60 labelled cases, so far only with the fake model. The labels are proposals until a person has checked them. |
 | FR-059 | Partial | Logs, audit records and stored errors hold no text of cases, prompts, answers or documents, and sending traces to LangSmith is switched off in code. Traces do not exist yet (D61). |
 
 ### Decisions on case changes

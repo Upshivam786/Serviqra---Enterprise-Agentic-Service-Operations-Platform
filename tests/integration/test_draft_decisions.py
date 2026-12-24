@@ -610,6 +610,18 @@ def test_the_worker_expires_drafts_and_deletes_old_texts(engine, draft, work, la
     assert old.category and draft.call().status_code == 200
 
 
+def test_who_decided_stays_when_the_texts_are_deleted(engine, draft, desk, work, later):
+    draft.classify()
+    draft.accept()
+    later(KEEP_TEXTS + timedelta(minutes=1))
+    work(Chat())
+    body = draft.call().json()
+    assert (body["reply"]["text"], body["summary"], body["questions"]) == (None, None, [])
+    decision = body["reply"]["decision"]
+    assert (decision["outcome"], decision["text"]) == ("accepted", SENT)  # the case's own reply
+    assert decision["decided_by_user_id"] == str(desk.agent.id)
+
+
 # --- All or nothing --------------------------------------------------------------------------
 
 

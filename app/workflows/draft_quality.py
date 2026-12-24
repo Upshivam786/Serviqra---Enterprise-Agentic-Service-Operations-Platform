@@ -113,7 +113,11 @@ def run_cases(
     cases: Sequence[dict[str, Any]],
     on_result: Callable[[], None] = lambda: None,
 ) -> list[Result]:
-    # The person's number of drafts is lifted for this. What they may cost is not.
+    # One agent asks for everything, so their numbers of drafts and searches are lifted
+    # for this. What drafts may cost is not.
+    settings = settings.model_copy(
+        update={"search_limit_per_minute": 1_000, "search_limit_per_day": 100_000}
+    )
     limits = replace(DraftLimits.of(settings), per_hour=10_000, per_day=10_000)
     workflow = DraftWorkflow(
         engine,

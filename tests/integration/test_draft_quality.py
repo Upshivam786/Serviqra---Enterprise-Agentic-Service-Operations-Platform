@@ -52,8 +52,10 @@ def people(desk, live):
 
 @pytest.fixture
 def measure(engine, people):
-    def measure(*cases, chat=None):
-        settings = make_settings(jwt_secret_key=base.SECRET, chat_provider="fake", **found.SEARCH)
+    def measure(*cases, chat=None, **more):
+        settings = make_settings(
+            jwt_secret_key=base.SECRET, chat_provider="fake", **found.SEARCH, **more
+        )
         sessions = sessionmaker(engine, expire_on_commit=False)
         return quality.run_cases(engine, sessions, settings, chat or Chat(), people, cases)
 
@@ -81,6 +83,13 @@ def test_cases_go_through_the_services_as_people(engine, library, measure):
     drafts = {draft.reply for draft in rows(engine, Draft)}
     sent = [n.body for n in rows(engine, CaseNote) if n.visibility is CaseVisibility.CUSTOMER]
     assert drafts.isdisjoint(sent)
+
+
+def test_the_limits_of_one_person_do_not_slow_it_down(library, measure):
+    library("Returns", found.RULE)
+    limits = {"search_limit_per_minute": 1, "search_limit_per_day": 1, "draft_limit_per_hour": 1}
+    results = measure(case(1), case(2), case(3), **limits)
+    assert [result.status for result in results] == [S.READY] * 3
 
 
 RESULT = quality.Result(case(), S.READY, "general_inquiry", "low", "30 days", 2, 2, frozenset())

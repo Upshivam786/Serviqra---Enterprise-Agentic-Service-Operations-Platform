@@ -133,7 +133,7 @@ The labels of the 60 invented cases in [data/draft_cases.json](data/draft_cases.
 
 `python -m app.cli export-draft-review new.csv` writes a fresh file. Neither command needs a database or settings.
 
-`python -m app.cli measure-drafts --customer-email … --manager-email … --agent-email …` makes drafts for the half `tune` and compares them with the [targets](docs/design/phase-5-drafting-agents.md#9-measuring-quality). It adds cases, so use a database you can throw away. It needs the sample policies and `import-policies --with-draft-examples`. A real model is refused until its labels are checked. Of `--half final` it shows only totals, so that nobody tunes on it.
+`python -m app.cli measure-drafts --customer-email … --manager-email … --agent-email …` makes drafts for the half `tune` and compares them with the [targets](docs/design/phase-5-drafting-agents.md#9-measuring-quality). It adds cases, so use a database you can throw away, and stop the draft worker meanwhile. It needs the sample policies and `import-policies --with-draft-examples`. A real model is refused until its labels are checked. Of `--half final` it shows only totals, so that nobody tunes on it.
 
 ### Business tools
 

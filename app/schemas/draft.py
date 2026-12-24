@@ -123,7 +123,9 @@ class ClassificationDraftResponse(BaseModel):
 
 
 class ReplyDraftResponse(BaseModel):
-    text: str = Field(description="As the AI drafted it, one sentence on each line.")
+    text: str | None = Field(
+        description="As the AI drafted it, one sentence on each line. Null once it was deleted."
+    )
     decision: ReplyDecisionResponse | None
 
 
@@ -249,9 +251,10 @@ def _classification(view: DraftView) -> ClassificationDraftResponse | None:
 
 
 def _reply(view: DraftView) -> ReplyDraftResponse | None:
-    if view.draft is None or view.draft.reply is None:
-        return None
     found, common = _decision(view, DraftPart.REPLY)
+    # The decision stays when the texts of an old draft are deleted.
+    if view.draft is None or (view.draft.reply is None and found is None):
+        return None
     confirmed = "confirmed_sentences_without_source"
     return ReplyDraftResponse(
         text=view.draft.reply,
