@@ -89,10 +89,11 @@ def load_questions(data_dir: Path = DATA_DIR) -> list[Question]:
     return questions
 
 
-def missing_policies(session: Session) -> list[str]:
+def missing_policies(session: Session, *, with_examples: bool = False) -> list[str]:
     """Sample policies that are not published as they are. Without them no result counts."""
     missing = []
-    for policy in policy_import.load():
+    examples = policy_import.load_examples() if with_examples else []
+    for policy in [*policy_import.load(), *examples]:
         document = document_repository.by_title(session, policy.title)
         version = document and document_repository.published_version(session, document.id)
         if (

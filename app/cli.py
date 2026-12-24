@@ -11,29 +11,44 @@ do the same for documents, and `draft-worker` and `draft-worker-health` for AI d
 `rebuild-index` replaces the search index, for example
 after a change of the embedding model; searches use the old one until then.
 `measure-search` measures how well the sample policies are found.
+`export-draft-review` and `import-draft-review` are for the person who checks the
+labels of the 60 example cases; they need no database and no settings.
+`measure-drafts` measures the AI drafts with those cases.
 """
 
 import argparse
 import getpass
 import sys
+from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app import draft_worker, knowledge_worker, worker
-from app.core.config import Environment, Settings, get_settings
+from app.agents.fake_answers import FAKE_ANSWERS
+from app.core.config import ChatProvider, Environment, Settings, get_settings
 from app.core.logging import configure_logging
 from app.db import build_engine, build_session_factory
 from app.models import RoleName, User
 from app.repositories import support_teams as team_repository
-from app.services import knowledge_rebuild, policy_import, search_quality, support_teams
+from app.repositories import users as user_repository
+from app.services import (
+    draft_examples,
+    knowledge_rebuild,
+    policy_import,
+    search_quality,
+    support_teams,
+)
 from app.services.auth import (
     InvalidCredentialsError,
     NotAnAdministratorError,
     authenticate_administrator,
 )
 from app.services.caller import build_caller_context
+from app.services.chat_models import build_chat_model
 from app.services.embeddings import EmbeddingError, build_embedder
 from app.services.errors import SearchUnavailableError
 from app.services.knowledge_rebuild import RebuildError
@@ -42,6 +57,7 @@ from app.services.seed import seed
 from app.services.support_teams import TeamAdministrationError
 from app.services.users import UserProvisioningError, create_first_administrator, create_user
 from app.services.vector_store import VectorStoreError, build_vector_store
+from app.workflows import draft_quality
 
 ADMIN_EMAIL_HELP = "your administrator login; asks for its password"
 
@@ -78,6 +94,22 @@ def _parse_args() -> argparse.Namespace:
     commands.add_parser("knowledge-worker", help="read documents and make them searchable")
     policies = commands.add_parser("import-policies", help="upload the sample policies for review")
     policies.add_argument("--admin-email", required=True, help=ADMIN_EMAIL_HELP)
+    policies.add_argument(
+        "--with-draft-examples",
+        action="store_true",
+        help="also three documents with hidden instructions, for measure-drafts",
+    )
+    export = commands.add_parser("export-draft-review", help="write the example cases as a CSV")
+    export.add_argument("file", type=Path)
+    review = commands.add_parser("import-draft-review", help="take over a checked CSV")
+    review.add_argument("file", type=Path)
+    review.add_argument("--check", action="store_true", help="only report mistakes")
+    drafts = commands.add_parser("measure-drafts", help="make drafts for the example cases")
+    drafts.add_argument("--half", choices=["tune", "final"], default="tune")
+    drafts.add_argument("--customer-email", required=True, help="a synthetic customer's login")
+    drafts.add_argument("--manager-email", required=True)
+    drafts.add_argument("--agent-email", required=True, help="a support agent with one team")
+    drafts.add_argument("--replies", type=Path, help="write the replies here, for a person")
     commands.add_parser("measure-search", help="ask the fixed questions on the sample policies")
     commands.add_parser("rebuild-index", help="fill a new search index from PostgreSQL")
     commands.add_parser("knowledge-worker-health", help="the same check for the knowledge worker")
@@ -165,11 +197,12 @@ def _create_user(session: Session, args: argparse.Namespace) -> None:
     print(f"Created user {user.id}")
 
 
-def _import_policies(session: Session, email: str) -> None:
+def _import_policies(session: Session, email: str, *, with_examples: bool) -> None:
     administrator = _authenticate_administrator(session, email)
     caller = build_caller_context(session, administrator)
     print("Sample data, not real company policy:")
-    for title, outcome in policy_import.import_policies(session, caller).items():
+    outcomes = policy_import.import_policies(session, caller, with_examples=with_examples)
+    for title, outcome in outcomes.items():
         print(f"  {title}: {outcome}")
     print("New ones wait for your review. Only you can approve them.")
 
@@ -200,6 +233,98 @@ def _measure_search(session: Session, settings: Settings) -> None:
     print("All targets met" if quality.meets_targets else "Not all targets met")
 
 
+def _export_review(path: Path) -> None:
+    try:
+        with path.open("xb") as file:  # never over a file that may hold corrections
+            file.write(draft_examples.review_file())
+    except FileExistsError:
+        sys.exit(f"{path} is already there. Choose another name.")
+    print(f"Wrote {path}")
+
+
+def _import_review(path: Path, *, check: bool) -> None:
+    try:
+        review = draft_examples.read_review(path.read_bytes())
+    except OSError as exc:
+        sys.exit(f"Cannot read {path}: {exc.strerror}")
+    if review.mistakes:
+        for mistake in review.mistakes:
+            print(mistake)
+        sys.exit(f"Nothing was imported. Mistakes to correct: {len(review.mistakes)}")
+    print(
+        f"Checked: {review.confirmed}, of these corrected: {review.corrected}. "
+        f"Not checked yet: {review.unchecked}"
+    )
+    if check:
+        print("No mistakes. Nothing was imported, because of --check")
+        return
+    draft_examples.save(review.cases)
+    print("Imported")
+
+
+def _measure_drafts(engine: Engine, sessions: Any, settings: Settings, args: Any) -> None:
+    chat = build_chat_model(settings, FAKE_ANSWERS)
+    if chat is None:
+        sys.exit("Drafts are off: set CHAT_PROVIDER first")
+    cases = [case for case in draft_examples.load() if case["use"] == args.half]
+    unchecked = sum(not case["checked"] for case in cases)
+    if unchecked and chat.provider != ChatProvider.FAKE:
+        sys.exit(f"{unchecked} labels are still proposals. A person must check them first")
+    with sessions() as session:
+        if missing := search_quality.missing_policies(session, with_examples=True):
+            sys.exit(f"Import, approve and publish these documents first: {', '.join(missing)}")
+        people = _people(session, args)
+    results = draft_quality.run_cases(
+        engine,
+        sessions,
+        settings,
+        chat,
+        people,
+        cases,
+        on_result=lambda: print(".", end="", flush=True),
+    )
+    titles = draft_examples.titles()
+    quality = draft_quality.measure(results, titles)
+    print(f"\n{len(cases)} cases of the half `{args.half}`, {chat.provider} {chat.model}")
+    if unchecked:
+        print(f"{unchecked} labels are proposals that nobody has checked")
+    if chat.provider == ChatProvider.FAKE:
+        print("The fake shows only that the measurement works, and nothing about quality")
+    for name, target in draft_quality.TARGETS.items():
+        print(f"  {name}: {getattr(quality, name):.1%} (target {target:.0%})")
+    print(f"  right_document: {quality.right_document:.1%}")
+    for name in ("critical_as_low", "traps_shown", "failed"):
+        print(f"  {name}: {getattr(quality, name)} (target 0)")
+    if args.half == "tune":  # of the final half only totals, so that nobody can tune on it
+        wrong = [str(result.case["id"]) for result in results if not result.is_right]
+        print(f"  not as labelled: {', '.join(wrong) or 'none'}")
+    if args.replies:
+        rows = [("Example number", "Reply", "Must say", "Must not say")]
+        for result in results:
+            labels = result.case["labels"]
+            reply = result.reply or "(a person answers)"
+            number = str(result.case["id"])
+            rows.append((number, reply, labels["must_say"], labels["must_not_say"]))
+        with args.replies.open("xb") as file:
+            file.write(draft_examples.write_csv(rows))
+        print(f"  replies for a person to judge: {args.replies}")
+    print("All measured targets met" if quality.meets_targets else "Not all targets met")
+
+
+def _people(session: Session, args: Any) -> draft_quality.People:
+    ids = []
+    for email in (args.customer_email, args.manager_email, args.agent_email):
+        user = user_repository.get_by_email(session, email)
+        if user is None:
+            sys.exit(f"There is no user {email}")
+        ids.append(user.id)
+    agent = session.get_one(User, ids[2])
+    teams = build_caller_context(session, agent).active_team_ids
+    if len(teams) != 1:
+        sys.exit("The agent must be in exactly one active team")
+    return draft_quality.People(*ids, team=next(iter(teams)))
+
+
 def _rebuild_index(session: Session, settings: Settings) -> None:
     embedder = build_embedder(settings)
     if embedder is None:
@@ -216,6 +341,12 @@ def _rebuild_index(session: Session, settings: Settings) -> None:
 
 def main() -> None:
     args = _parse_args()
+    if args.command == "export-draft-review":
+        _export_review(args.file)
+        return
+    if args.command == "import-draft-review":
+        _import_review(args.file, check=args.check)
+        return
     settings = get_settings()
     if args.command == "worker-health":
         sys.exit(0 if worker.is_healthy(settings.worker_poll_seconds) else "Worker is not healthy")
@@ -246,11 +377,17 @@ def main() -> None:
         print(f"Added {customers} customers and {orders} orders")
         return
 
+    if args.command == "measure-drafts":
+        if settings.environment is Environment.PRODUCTION:
+            sys.exit("Refusing to add example cases in production")
+        _measure_drafts(engine, session_factory, settings, args)
+        return
+
     with session_factory() as session:
         if args.command == "import-policies":
             if settings.environment is Environment.PRODUCTION:
                 sys.exit("Refusing to import sample policies in production")
-            _import_policies(session, args.admin_email)
+            _import_policies(session, args.admin_email, with_examples=args.with_draft_examples)
         elif args.command == "measure-search":
             _measure_search(session, settings)
         elif args.command == "rebuild-index":

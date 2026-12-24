@@ -1,6 +1,6 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and the first half of Phase 5, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and most of Phase 5, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
@@ -8,7 +8,7 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
-| 5 (half built) | AI agents that investigate and draft | Phases 3 and 4 | A budget, and checking the labels of the example cases |
+| 5 (mostly built) | AI agents that investigate and draft | Phases 3 and 4 | A budget, and checking the labels of the example cases |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
 | 8 | Monitoring and deployment | Phases 6 and 7 | Hosting account, domain, performance targets |
@@ -48,21 +48,15 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Goal:** agents classify new cases, gather the facts and draft an answer with sources. They only suggest, and take no action themselves.
 
-**Built:** slices 1 to 5 of the [design](design/phase-5-drafting-agents.md#13-build-slices): the tables, the rules and limits, the interface to chat models, and the workflow up to checking whether the documents answer the customer. Only a fake model has been used, and there is no route yet.
+**Built:** slices 1 to 8 of the [design](design/phase-5-drafting-agents.md#13-build-slices): the workflow up to a checked reply with sources, the routes to ask, read, edit, accept and reject, and 60 labelled example cases with a measuring command. Only a fake model has been used.
 
-**Next:** drafting and checking the reply (6), routes to ask, read and decide (7), labelled example cases (8), and the paid measurements (9 and 10).
+**Next:** a person checks the labels, then the paid measurements (9 and 10).
 
 | ID | Requirement in short |
 |---|---|
 | FR-003 | Classify cases by category and intent |
-| FR-004 | Assign case priority |
 | FR-011 | A supervisor agent coordinates |
-| FR-012 | Agents have defined responsibilities |
-| FR-016 | Workflow execution history |
 | FR-021 | Agents retrieve relevant knowledge |
-| FR-022 | Answers name their sources |
-| FR-023 | Say so when information is missing |
-| FR-057 | Agent errors are observable |
 | FR-058 | Evaluate classification and retrieval |
 | FR-059 | No unnecessary sensitive data in traces |
 
@@ -70,7 +64,7 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Depends on:** Phase 3 for the tools agents read through, and Phase 4 for knowledge.
 
-**You provide:** a budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; and a person who checks the labels of the example cases (D65). Decisions D59 to D67 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
+**You provide:** a budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; and a person who checks the labels of the example cases (D65). Decisions D59 to D75 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
 
 **Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in our own records without customer details.
 

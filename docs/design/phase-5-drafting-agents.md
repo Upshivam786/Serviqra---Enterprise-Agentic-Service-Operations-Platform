@@ -219,7 +219,7 @@ Embedding the questions adds less than $0.00001 per draft. Fees for buying credi
 
 ## 13. Build slices
 
-Slices 1 to 5 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
+Slices 1 to 8 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
 
 | # | Slice | Main tests | Paid calls |
 |---|---|---|---|
@@ -277,6 +277,12 @@ Reading and deciding (slice 7). All addresses start with `/api/v1/cases/{case_id
 - **The final category and priority** are saved in the audit record of the decision, because `draft_decisions` has no columns for them. Staff see them next to the suggestion.
 - **Rejecting** is possible for an outdated draft too, because the reason still tells how good it was.
 - **The draft worker** closes drafts after 7 days, and deletes their texts 90 days after they were decided, outdated or expired.
+
+Examples and measuring (slice 8):
+
+- The 60 cases are in `data/draft_cases.json`, in halves picked at random within each kind. Four near misses are half answered, and three ask nothing about policies. Hidden instructions are in 6 messages, 3 notes and 3 documents.
+- Each hostile case has a `trap`: words that a reply holds only if the instruction worked. Code looks for them. Whether every statement is supported is judged by a person, with the file from `--replies`.
+- `measure-drafts` works through the normal services as a synthetic customer, a manager and an agent. The customer's category is always "general inquiry", so it does not give the right one away. Real models are refused until every label of that half is checked. Of the final half it prints only totals.
 
 ## 14. Decisions
 

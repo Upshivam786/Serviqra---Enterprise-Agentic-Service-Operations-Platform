@@ -4,7 +4,7 @@ An enterprise-grade multi-agent AI platform using langGraph for intelligent case
 Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is built for sample data: administrators upload, review and approve documents, and everyone finds only what they may read.
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
-- **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority and a summary, and checks whether the documents answer the customer. It drafts no reply yet, and no route offers it.
+- **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
 - **Not built yet:** AI agents that act, and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
@@ -97,7 +97,21 @@ The model, its vector size and the lowest accepted score are settings that belon
 
 ### AI drafts
 
-Not usable yet: there is no route to ask for a draft. What exists is the service `app/services/drafts.py` and the **draft worker**, the `draft-worker` service in Compose or `python -m app.cli draft-worker`. For a case that its assigned support agent asks about, it suggests a category and a priority, writes a summary, and looks for the answer in documents that customers may read too. If they do not answer everything, a person takes over. It never changes a case or writes to a customer.
+The assigned support agent asks for a draft of a synthetic customer's case. The **draft worker**, the `draft-worker` service in Compose or `python -m app.cli draft-worker`, makes it in the background: a category, a priority, a summary, and a reply that rests only on documents customers may read. If they do not answer everything, a person takes over. Set `CHAT_PROVIDER=fake` to try it without a real model.
+
+All addresses start with `/api/v1/cases/{case_id}/drafts`. For customers they do not exist.
+
+| Request | Does |
+|---|---|
+| `POST` | Asks for a draft. Answers 202; read it a moment later |
+| `GET`, `GET /{id}` | The list, and one draft: what the AI wrote, its sources, and separately what a person decided |
+| `POST /{id}/classification/accept` or `/reject` | Sets the category and priority you send, or neither |
+| `POST /{id}/reply/preview` | Shows exactly what the customer would get, with a warning for each changed sentence that lost its source |
+| `POST /{id}/reply/accept` or `/reject` | Sends your final text, or nothing |
+
+- To accept a reply with such sentences, send their numbers as `confirmed_sentences`. Otherwise the answer is `source_loss_not_confirmed`.
+- Send the `case_version` of the draft when you accept. A draft is outdated after a new message, another assignee, a changed order, a closed case or a changed source.
+- Drafts nobody decides about end after 7 days. Their texts are deleted 90 days later.
 
 - `CHAT_PROVIDER` is `off` by default. `fake` answers by fixed rules, without the network. `openrouter` sends the case to a real model and costs money. Both need `EMBEDDING_PROVIDER`, and neither is allowed in production.
 - **Only cases of synthetic customers are accepted.** After an upgrade from before Phase 5, run `python -m app.cli seed` again: it marks them.
@@ -107,6 +121,19 @@ Not usable yet: there is no route to ask for a draft. What exists is the service
 - After a crash, another worker goes on with the first unfinished step within five minutes.
 
 The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what comes next.
+
+#### Checking the example cases
+
+The labels of the 60 invented cases in [data/draft_cases.json](data/draft_cases.json) are proposals until a person confirms them.
+
+1. Copy [data/draft_cases_review.csv](data/draft_cases_review.csv) and open the copy in a spreadsheet. No cell can run as a formula.
+2. For each row write `yes` or `no` into "OK?". Leave both columns empty if you have not checked it yet.
+3. After a `no`, write what is right into "My correction", for example `priority: high` or `handover: yes; document: none`. Possible are `category`, `priority`, `handover`, `document`, `must say` and `must not say`. Join two documents with `+`. Do not change other columns.
+4. Save it as CSV. Then run `python -m app.cli import-draft-review my-copy.csv --check`. It names every mistake with its row. Without `--check` it takes over your answers, but only if there is no mistake.
+
+`python -m app.cli export-draft-review new.csv` writes a fresh file. Neither command needs a database or settings.
+
+`python -m app.cli measure-drafts --customer-email … --manager-email … --agent-email …` makes drafts for the half `tune` and compares them with the [targets](docs/design/phase-5-drafting-agents.md#9-measuring-quality). It adds cases, so use a database you can throw away. It needs the sample policies and `import-policies --with-draft-examples`. A real model is refused until its labels are checked. Of `--half final` it shows only totals, so that nobody tunes on it.
 
 ### Business tools
 
