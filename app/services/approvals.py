@@ -1,11 +1,12 @@
-"""Proposing, reading and cancelling approval requests (FR-005, FR-028, FR-032).
+"""Proposing, reading, deciding and cancelling approval requests (FR-005, FR-028, FR-032 to FR-034).
 
 approval_policy decides who may do what. This module writes the request, the
 case, its history and the audit records in one transaction. Proposing moves
 the case to waiting for approval; every way of ending a request must go
-through `_finish`, which releases the case again (D25).
+through `finish`, which releases the case again (D25).
 
-The reason is stored with the request only: never in history, audit records or logs.
+The reason and the decision note are stored with the request only: never in
+history, audit records or logs.
 """
 
 from collections.abc import Sequence
@@ -25,6 +26,7 @@ from app.models import (
     CaseEventType,
     CaseStatus,
     CaseVisibility,
+    Order,
     RefundReason,
 )
 from app.models.case import MAX_REASON_LENGTH
@@ -33,7 +35,7 @@ from app.repositories import cases as case_repository
 from app.repositories import orders as order_repository
 from app.services import approval_policy, audit, case_policy
 from app.services.approval_policy import OPEN_STATUSES, ApprovalRules, OrderFacts, RequestFacts
-from app.services.caller import reload_caller_context
+from app.services.caller import load_caller_context, reload_caller_context
 from app.services.case_assignment import case_change
 from app.services.case_policy import CallerContext, CaseFacts
 from app.services.cases import is_valid_text
@@ -167,11 +169,100 @@ def cancel_request(session: Session, caller: CallerContext, request_id: UUID) ->
             raise denial
         now = case_repository.clock(session)
         request.cancelled_by_user_id = caller.user_id
-        _finish(session, request, case, ApprovalStatus.CANCELLED, "approval.cancelled", caller, now)
+        finish(session, request, case, ApprovalStatus.CANCELLED, "approval.cancelled", caller, now)
     return ApprovalView(request=request, now=now)
 
 
-def _finish(
+def approve_request(
+    session: Session,
+    caller: CallerContext,
+    rules: ApprovalRules,
+    request_id: UUID,
+    *,
+    note: str | None = None,
+) -> ApprovalView:
+    """Allow the action to run. Nothing about the case or the order changes yet."""
+    return _decide(session, caller, rules, request_id, note, approve=True)
+
+
+def reject_request(
+    session: Session,
+    caller: CallerContext,
+    rules: ApprovalRules,
+    request_id: UUID,
+    *,
+    note: str,
+) -> ApprovalView:
+    """Refuse the action for good and release its case."""
+    return _decide(session, caller, rules, request_id, note, approve=False)
+
+
+def _decide(
+    session: Session,
+    caller: CallerContext,
+    rules: ApprovalRules,
+    request_id: UUID,
+    note: str | None,
+    *,
+    approve: bool,
+) -> ApprovalView:
+    denial = approval_policy.deny_access(caller)
+    if denial:
+        raise denial
+    note = note if note and note.strip() else None
+
+    def check(caller: CallerContext, request: ApprovalRequest, case: Case, order: Order) -> None:
+        facts, request_facts = CaseFacts.of(case), RequestFacts.of(request)
+        proposer = load_caller_context(session, request.requested_by_user_id)
+        denial = approval_policy.deny_decision(
+            caller,
+            facts,
+            request_facts,
+            rules,
+            case_repository.clock(session),
+            approve=approve,
+            has_note=note is not None,
+            unmet=approval_policy.deny_execution(
+                facts, request_facts, OrderFacts.of(order), proposer, rules
+            ),
+        )
+        if denial:
+            raise denial
+
+    # Checked before locking too, so nobody can hold up a request they may not decide.
+    request = approval_repository.get_any(session, request_id)
+    if request is None:
+        raise ApprovalNotFoundError
+    case = case_repository.get_any(session, request.case_id)
+    check(caller, request, case, order_repository.get_any(session, request.order_id))
+    if note is not None and not is_valid_text(note, MAX_REASON_LENGTH):
+        raise InvalidContentError
+
+    with case_change(session):
+        case = case_repository.lock(session, request.case_id)
+        request = approval_repository.lock(session, request_id)
+        order = order_repository.lock(session, request.order_id)
+        caller = reload_caller_context(session, caller)
+        if caller is None:
+            raise ApprovalNotFoundError
+        check(caller, request, case, order)
+        now = case_repository.clock(session)
+        request.decided_by_user_id = caller.user_id
+        request.decided_at = now
+        request.decision_note = note
+        decided = CaseEventType.APPROVAL_DECIDED
+        if approve:
+            request.status = ApprovalStatus.APPROVED
+            request.start_by = now + rules.start_within
+            session.flush()
+            _record(session, request, decided, "approval.approved", caller, now)
+        else:
+            status, action = ApprovalStatus.REJECTED, "approval.rejected"
+            finish(session, request, case, status, action, caller, now, event_type=decided)
+    return ApprovalView(request=request, now=now)
+
+
+def finish(
     session: Session,
     request: ApprovalRequest,
     case: Case,
@@ -179,6 +270,8 @@ def _finish(
     action: str,
     caller: CallerContext | None,
     now: datetime,
+    *,
+    event_type: CaseEventType = CaseEventType.APPROVAL_FINISHED,
 ) -> None:
     """End a request whose case and row are locked, and release the case (D25).
 
@@ -194,7 +287,7 @@ def _finish(
     request.status = status
     request.finished_at = now
     session.flush()
-    _record(session, request, CaseEventType.APPROVAL_FINISHED, action, caller, now)
+    _record(session, request, event_type, action, caller, now)
     if releases:
         _record_case_move(session, case, from_status, request, now)
 

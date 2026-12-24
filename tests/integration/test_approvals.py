@@ -79,6 +79,10 @@ APPROVAL_FIELDS = {
     "created_at",
     "overdue_after",
     "expires_at",
+    "decided_by_user_id",
+    "decided_at",
+    "decision_note",
+    "start_by",
     "cancelled_by_user_id",
     "finished_at",
 }
@@ -223,9 +227,12 @@ def test_a_proposal_is_recorded_completely(session, world, shop, case, propose):
         "status": "pending",
         "overdue": False,
         "requested_by_user_id": str(agent.id),
+        "decided_by_user_id": None,
+        "decision_note": None,
+        "start_by": None,
         "cancelled_by_user_id": None,
     }
-    assert body["finished_at"] is None
+    assert body["finished_at"] is body["decided_at"] is None
     session.refresh(order)
     assert order.refunded is False  # nothing runs before a manager approves
 
@@ -758,11 +765,17 @@ def test_nothing_is_returned_when_the_read_audit_fails(client, session, world, a
 
 
 @pytest.mark.parametrize("name", [*CUSTOMERS, "roleless"])
-def test_customers_are_always_refused_alike(three, case, propose, read, cancel, name):
+def test_customers_are_always_refused_alike(
+    client, world, auth, three, case, propose, read, cancel, name
+):
     """Even on their own case, and whether or not the request exists."""
+    headers = auth(world.users[name])
     responses = [propose(name, case), read(name), read(name, case_id=case.id)]
     for request_id in (three["overdue"], uuid4()):
         responses += [read(name, f"/{request_id}"), cancel(name, request_id)]
+        for route in ("approve", "reject"):
+            url = f"{APPROVALS}/{request_id}/{route}"
+            responses.append(client.post(url, json={"note": "x"}, headers=headers))
     for response in responses:
         assert (response.status_code, response.json()) == (403, FORBIDDEN)
 
@@ -836,6 +849,8 @@ def test_every_route_needs_a_token_and_a_single_kind_of_role(client, case, make_
         ("GET", APPROVALS, None),
         ("GET", f"{APPROVALS}/{uuid4()}", None),
         ("POST", f"{APPROVALS}/{uuid4()}/cancel", None),
+        ("POST", f"{APPROVALS}/{uuid4()}/approve", {}),
+        ("POST", f"{APPROVALS}/{uuid4()}/reject", {"note": "No"}),
     ):
         assert client.request(method, url, json=json_body).status_code == 401
         assert outcome(client.request(method, url, json=json_body, headers=both)) == (
@@ -873,6 +888,21 @@ def test_openapi_describes_the_approval_routes(client):
     assert documented_codes(client, "get", f"{APPROVALS}/{{approval_id}}") == missing
     assert documented_codes(client, "post", f"{APPROVALS}/{{approval_id}}/cancel") == missing | {
         "409": {"already_decided", "concurrent_update"}
+    }
+    decided = {"already_decided", "approval_expired", "concurrent_update"}
+    note = {"missing_content", "invalid_content"}
+    assert documented_codes(client, "post", f"{APPROVALS}/{{approval_id}}/reject") == {
+        "403": {"forbidden", "role_conflict", "own_proposal"},
+        "404": {"approval_not_found"},
+        "409": decided,
+        "422": note,
+    }
+    assert documented_codes(client, "post", f"{APPROVALS}/{{approval_id}}/approve") == {
+        "403": {"forbidden", "role_conflict", "own_proposal"},
+        "404": {"approval_not_found"},
+        "409": decided
+        | {"invalid_transition", "already_refunded", "order_changed", "proposer_not_eligible"},
+        "422": note | {"amount_over_limit"},
     }
 
 

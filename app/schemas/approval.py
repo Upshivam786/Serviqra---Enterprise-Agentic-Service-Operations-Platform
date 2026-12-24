@@ -25,6 +25,24 @@ class ApprovalCreateRequest(BaseModel):
     version: CaseVersion
 
 
+class ApprovalApproveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(
+        default=None,
+        max_length=MAX_REASON_LENGTH,
+        description="Required when the request is outside the window. Only staff can read it.",
+    )
+
+
+class ApprovalRejectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(
+        max_length=MAX_REASON_LENGTH, description="Why it is rejected. Only staff can read it."
+    )
+
+
 class ApprovalResponse(BaseModel):
     id: UUID
     action: ApprovalAction
@@ -44,6 +62,10 @@ class ApprovalResponse(BaseModel):
     created_at: datetime
     overdue_after: datetime
     expires_at: datetime
+    decided_by_user_id: UUID | None
+    decided_at: datetime | None
+    decision_note: str | None
+    start_by: datetime | None = Field(description="An approved action must start before this.")
     cancelled_by_user_id: UUID | None
     finished_at: datetime | None
 
@@ -71,6 +93,10 @@ def _response(request: ApprovalRequest, now: datetime) -> ApprovalResponse:
         created_at=request.created_at,
         overdue_after=request.overdue_after,
         expires_at=request.expires_at,
+        decided_by_user_id=request.decided_by_user_id,
+        decided_at=request.decided_at,
+        decision_note=request.decision_note,
+        start_by=request.start_by,
         cancelled_by_user_id=request.cancelled_by_user_id,
         finished_at=request.finished_at,
     )

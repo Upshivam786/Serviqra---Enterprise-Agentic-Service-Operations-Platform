@@ -21,6 +21,8 @@ EXPECTED = {
     "OwnProposalError": (PermissionDeniedError, 403, "own_proposal"),
     "ApprovalOpenError": (ConflictError, 409, "approval_open"),
     "AlreadyRefundedError": (ConflictError, 409, "already_refunded"),
+    "OrderChangedError": (ConflictError, 409, "order_changed"),
+    "ProposerNotEligibleError": (ConflictError, 409, "proposer_not_eligible"),
     "AlreadyDecidedError": (ConflictError, 409, "already_decided"),
     "ApprovalExpiredError": (ConflictError, 409, "approval_expired"),
     "CaseWithoutOrderError": (RuleViolationError, 422, "case_without_order"),

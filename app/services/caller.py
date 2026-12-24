@@ -5,6 +5,8 @@ User, so the customer-plus-staff refusal (R3) here cannot be skipped. It runs
 before anything about cases or orders is read.
 """
 
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -56,7 +58,12 @@ def reload_caller_context(session: Session, caller: CallerContext) -> CallerCont
 
     For operations that waited for a lock, during which roles can change.
     """
-    user = session.get(User, caller.user_id)
+    return load_caller_context(session, caller.user_id)
+
+
+def load_caller_context(session: Session, user_id: UUID) -> CallerContext | None:
+    """A user as they are now, or None if they may not use cases."""
+    user = session.get(User, user_id)
     if user is None:
         return None
     session.refresh(user, ["is_active", "roles"])

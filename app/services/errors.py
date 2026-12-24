@@ -143,6 +143,16 @@ class ApprovalExpiredError(ConflictError):
     message = "The approval request has expired."
 
 
+class OrderChangedError(ConflictError):
+    code = "order_changed"
+    message = "The order has changed since the refund was proposed."
+
+
+class ProposerNotEligibleError(ConflictError):
+    code = "proposer_not_eligible"
+    message = "The proposer may no longer propose this refund."
+
+
 # --- 422: a business rule about the request's values ----------------------------
 
 

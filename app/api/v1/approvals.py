@@ -11,19 +11,30 @@ from fastapi import APIRouter, Query
 from app.api.v1.pagination import PageOffset
 from app.models import ApprovalStatus
 from app.schemas.approval import (
+    ApprovalApproveRequest,
     ApprovalListResponse,
+    ApprovalRejectRequest,
     ApprovalResponse,
     approval_list_response,
     approval_response,
 )
 from app.schemas.error import error_responses
-from app.security.dependencies import CurrentCaller, SessionDep
+from app.security.dependencies import ApprovalRulesDep, CurrentCaller, SessionDep
 from app.services import approvals
 from app.services.errors import (
     AlreadyDecidedError,
+    AlreadyRefundedError,
+    AmountOverLimitError,
+    ApprovalExpiredError,
     ApprovalNotFoundError,
     CasePermissionError,
     ConcurrentUpdateError,
+    InvalidContentError,
+    InvalidTransitionError,
+    MissingContentError,
+    OrderChangedError,
+    OwnProposalError,
+    ProposerNotEligibleError,
     RoleConflictError,
 )
 
@@ -67,3 +78,53 @@ def cancel_request(
 ) -> ApprovalResponse:
     """Withdraw a pending request, as its proposer or a manager. The case returns to work."""
     return approval_response(approvals.cancel_request(session, caller, approval_id))
+
+
+# Possible for both decisions.
+_DECISION_ERRORS = (
+    CasePermissionError,
+    RoleConflictError,
+    OwnProposalError,
+    ApprovalNotFoundError,
+    AlreadyDecidedError,
+    ApprovalExpiredError,
+    ConcurrentUpdateError,
+    MissingContentError,
+    InvalidContentError,
+)
+
+
+@router.post(
+    "/{approval_id}/approve",
+    responses=error_responses(
+        *_DECISION_ERRORS,
+        InvalidTransitionError,
+        AlreadyRefundedError,
+        OrderChangedError,
+        ProposerNotEligibleError,
+        AmountOverLimitError,
+    ),
+)
+def approve_request(
+    approval_id: UUID,
+    body: ApprovalApproveRequest,
+    caller: CurrentCaller,
+    session: SessionDep,
+    rules: ApprovalRulesDep,
+) -> ApprovalResponse:
+    """Approve someone else's request, as a manager."""
+    view = approvals.approve_request(session, caller, rules, approval_id, note=body.note)
+    return approval_response(view)
+
+
+@router.post("/{approval_id}/reject", responses=error_responses(*_DECISION_ERRORS))
+def reject_request(
+    approval_id: UUID,
+    body: ApprovalRejectRequest,
+    caller: CurrentCaller,
+    session: SessionDep,
+    rules: ApprovalRulesDep,
+) -> ApprovalResponse:
+    """Reject someone else's request, as a manager. The case returns to work."""
+    view = approvals.reject_request(session, caller, rules, approval_id, note=body.note)
+    return approval_response(view)

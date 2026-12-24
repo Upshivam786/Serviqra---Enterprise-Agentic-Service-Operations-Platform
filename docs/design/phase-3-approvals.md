@@ -1,6 +1,6 @@
 # Phase 3 design: approvals and business tools
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions are D19 to D27 in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Slices 1 to 3 are built. Written 23 December 2026.
+**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions from D19 on are in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Slices 1 to 3 are built. Written 23 December 2026.
 
 **Goal:** a manager approves or rejects each sensitive action, and an approved action takes effect exactly once. No AI in this phase.
 
@@ -133,7 +133,9 @@ These transitions complete FR-005.
 - the approver is an active manager, within their limit, and not the proposer;
 - the proposer is active and still has a role that may propose this amount.
 
-If the recheck before running fails, the request becomes `failed` with a code. Reassigning the case does not invalidate a proposal (**proposed**).
+The order must also still match the reason: one that was delivered since is no longer `not_delivered` (D28).
+
+If the recheck when approving fails, the request stays pending, and a manager can reject or cancel it: these need no recheck of the order or the proposer. If the recheck before running fails, the request becomes `failed` with a code. Reassigning the case does not invalidate a proposal (**proposed**).
 
 **It takes effect once.** Four independent protections:
 
@@ -172,7 +174,7 @@ The simulated provider has its own table with a unique key, saves separately fro
 
 Records hold IDs, action, amount, currency, states, codes and the attempt number. They never hold the reason or the note. Each is saved in the same transaction as its change.
 
-**Staff history:** new internal case events `approval_requested`, `approval_decided` and `approval_finished`, with the request's ID and state.
+**Staff history:** new internal case events `approval_requested`, `approval_decided` and `approval_finished`, with the request's ID and state. A rejection is recorded once, as `approval_decided`.
 
 **Customers see:**
 - the case status, including waiting for approval, as today;
@@ -196,7 +198,7 @@ Records hold IDs, action, amount, currency, states, codes and the attempt number
 - Reasons and notes are 1 to 1,000 characters, as for escalation.
 - There is no route to run an action or to call the provider.
 - Hidden and missing requests give the same 404. Customers always get 403.
-- New 409 codes: `approval_open`, `already_decided`, `approval_expired`, `already_refunded`. New 403 code: `own_proposal`. New 422 codes: `amount_over_limit`, `unsupported_currency`, `not_refundable`, `case_without_order`.
+- New 409 codes: `approval_open`, `already_decided`, `approval_expired`, `already_refunded`, `order_changed`, `proposer_not_eligible`. New 403 code: `own_proposal`. New 422 codes: `amount_over_limit`, `unsupported_currency`, `not_refundable`, `case_without_order`.
 
 After approving, the request itself makes the first attempt, so the manager usually sees `executed` at once. A small **background worker** handles deadlines, retries and recovery. It is a CLI command in the same image, run as a new Docker Compose service. Deadlines are also checked on every decision, so a stopped worker can never let an expired request through.
 

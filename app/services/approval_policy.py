@@ -30,9 +30,12 @@ from app.services.errors import (
     CasePermissionError,
     CaseWithoutOrderError,
     DomainError,
+    InvalidTransitionError,
     MissingContentError,
     NotRefundableError,
+    OrderChangedError,
     OwnProposalError,
+    ProposerNotEligibleError,
     UnsupportedCurrencyError,
 )
 
@@ -59,6 +62,7 @@ class ApprovalRules:
 
 @dataclass(frozen=True)
 class OrderFacts:
+    customer_id: UUID
     amount: Decimal
     currency: str
     refunded: bool
@@ -67,6 +71,7 @@ class OrderFacts:
     @classmethod
     def of(cls, order: Any) -> "OrderFacts":
         return cls(
+            customer_id=order.customer_id,
             amount=order.amount,
             currency=order.currency,
             refunded=order.refunded,
@@ -79,6 +84,8 @@ class RequestFacts:
     requested_by_user_id: UUID
     status: ApprovalStatus
     amount: Decimal
+    currency: str
+    reason: RefundReason
     outside_window: bool
     expires_at: datetime
 
@@ -88,6 +95,8 @@ class RequestFacts:
             requested_by_user_id=request.requested_by_user_id,
             status=ApprovalStatus(request.status),
             amount=request.amount,
+            currency=request.currency,
+            reason=RefundReason(request.action_payload["reason_code"]),
             outside_window=request.outside_window,
             expires_at=request.expires_at,
         )
@@ -151,6 +160,10 @@ def proposal_limit(caller: CallerContext, rules: ApprovalRules) -> Decimal:
     return rules.manager_limit if is_manager else rules.agent_limit
 
 
+def _reason_fits(order: OrderFacts, reason: RefundReason) -> bool:
+    return (order.delivered_at is None) == (reason is RefundReason.NOT_DELIVERED)
+
+
 def deny_refund(
     caller: CallerContext, order: OrderFacts | None, reason: RefundReason, rules: ApprovalRules
 ) -> DomainError | None:
@@ -163,7 +176,7 @@ def deny_refund(
         return UnsupportedCurrencyError()
     if order.amount <= 0:
         return NotRefundableError()
-    if (order.delivered_at is None) != (reason is RefundReason.NOT_DELIVERED):
+    if not _reason_fits(order, reason):
         return NotRefundableError()
     if order.amount > proposal_limit(caller, rules):
         return AmountOverLimitError()
@@ -214,6 +227,39 @@ def deny_cancel(
     return None if request.status is ApprovalStatus.PENDING else AlreadyDecidedError()
 
 
+def deny_execution(
+    case: CaseFacts,
+    request: RequestFacts,
+    order: OrderFacts,
+    proposer: CallerContext | None,
+    rules: ApprovalRules,
+) -> DomainError | None:
+    """Whether what was proposed still holds: checked when approving, and again before
+    running (D28). The facts are the current ones, never those from the proposal.
+
+    `proposer` is None once they may not use cases at all.
+    """
+    if case.status not in (CaseStatus.WAITING_FOR_APPROVAL, CaseStatus.ESCALATED):
+        return InvalidTransitionError()
+    if order.refunded:
+        return AlreadyRefundedError()
+    if (
+        order.customer_id != case.customer_id
+        or (order.amount, order.currency) != (request.amount, request.currency)
+        or not _reason_fits(order, request.reason)  # delivered after all, for example
+    ):
+        return OrderChangedError()
+    if request.amount > rules.manager_limit:
+        return AmountOverLimitError()  # lowered since: now above everyone's limit
+    if (
+        proposer is None
+        or not proposer.staff_roles & {RoleName.SUPPORT_AGENT, RoleName.MANAGER}
+        or request.amount > proposal_limit(proposer, rules)
+    ):
+        return ProposerNotEligibleError()
+    return None
+
+
 def deny_decision(
     caller: CallerContext,
     case: CaseFacts,
@@ -223,8 +269,13 @@ def deny_decision(
     *,
     approve: bool,
     has_note: bool,
+    unmet: DomainError | None,
 ) -> DomainError | None:
-    """Approving and rejecting: a manager, but never their own proposal."""
+    """Approving and rejecting: a manager, but never their own proposal.
+
+    `unmet` is the answer of deny_execution. It only prevents approving: a
+    request that no longer holds can still be rejected.
+    """
     denial = deny_view(caller, case)
     if denial:
         return denial
@@ -236,6 +287,8 @@ def deny_decision(
         return AlreadyDecidedError()
     if now >= request.expires_at:
         return ApprovalExpiredError()
+    if approve and unmet:
+        return unmet
     if approve and request.amount > rules.manager_limit:
         return AmountOverLimitError()
     if not has_note and (request.outside_window or not approve):

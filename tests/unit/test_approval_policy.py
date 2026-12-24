@@ -26,11 +26,14 @@ from app.services.errors import (
     InvalidTransitionError,
     MissingContentError,
     NotRefundableError,
+    OrderChangedError,
     OwnProposalError,
+    ProposerNotEligibleError,
     UnsupportedCurrencyError,
 )
 from tests.unit.test_case_policy import (
     CALLERS,
+    CUSTOMER_ID,
     OTHER_CUSTOMER,
     OTHER_TEAM,
     SOMEONE_ELSE,
@@ -63,15 +66,27 @@ STRANGERS = [
 ]
 
 
-def order(amount="10.50", *, currency="INR", refunded=False, delivered_at=None):
-    return OrderFacts(Decimal(amount), currency, refunded, delivered_at)
+def order(
+    amount="10.50", *, currency="INR", refunded=False, delivered_at=None, customer_id=CUSTOMER_ID
+):
+    return OrderFacts(customer_id, Decimal(amount), currency, refunded, delivered_at)
 
 
-def request(status=A.PENDING, *, by=SOMEONE_ELSE, amount="10.50", late=False, expires_at=None):
+def request(
+    status=A.PENDING,
+    *,
+    by=SOMEONE_ELSE,
+    amount="10.50",
+    late=False,
+    expires_at=None,
+    reason=R.NOT_DELIVERED,
+):
     return RequestFacts(
         requested_by_user_id=by,
         status=status,
         amount=Decimal(amount),
+        currency="INR",
+        reason=reason,
         outside_window=late,
         expires_at=expires_at or NOW + timedelta(hours=1),
     )
@@ -296,10 +311,11 @@ def test_cancelling_works_after_every_deadline():  # D25
 # --- Deciding -------------------------------------------------------------------
 
 
-def decide(caller, case, asked, *, now=NOW, approve=True, has_note=True):
-    return kind_of(
-        policy.deny_decision(caller, case, asked, RULES, now, approve=approve, has_note=has_note)
+def decide(caller, case, asked, *, now=NOW, approve=True, has_note=True, unmet=None):
+    denial = policy.deny_decision(
+        caller, case, asked, RULES, now, approve=approve, has_note=has_note, unmet=unmet
     )
+    return kind_of(denial)
 
 
 @pytest.mark.parametrize(
@@ -344,6 +360,80 @@ def test_which_decisions_need_a_note(late, approve):
     needed = late or not approve
     without = decide(MANAGER, case, asked, approve=approve, has_note=False)
     assert without is (MissingContentError if needed else None)
+
+
+def test_a_request_that_no_longer_holds_can_only_be_rejected():
+    case, unmet = facts(S.WAITING_FOR_APPROVAL), OrderChangedError()
+    assert decide(MANAGER, case, request(), unmet=unmet) is OrderChangedError
+    assert decide(MANAGER, case, request(), unmet=unmet, approve=False) is None
+    # After who may decide and the request's own state, but before its values.
+    assert decide(AGENT, facts(assignee=AGENT.user_id), request(), unmet=unmet) is (
+        CasePermissionError
+    )
+    assert decide(MANAGER, case, request(A.APPROVED), unmet=unmet) is AlreadyDecidedError
+    too_much = request(amount="50000.01")
+    assert decide(MANAGER, case, too_much, unmet=unmet, has_note=False) is OrderChangedError
+
+
+# --- Whether the proposal still holds (D28) ---------------------------------------
+
+
+def still_holds(case_status=S.WAITING_FOR_APPROVAL, asked=None, now_order=None, proposer=AGENT):
+    return kind_of(
+        policy.deny_execution(
+            facts(case_status), asked or request(), now_order or order(), proposer, RULES
+        )
+    )
+
+
+@pytest.mark.parametrize("status", list(S))
+def test_the_case_must_still_wait_or_be_escalated(status):
+    expected = None if status in {S.WAITING_FOR_APPROVAL, S.ESCALATED} else InvalidTransitionError
+    assert still_holds(status) is expected
+
+
+@pytest.mark.parametrize(
+    ("changed", "expected"),
+    [
+        (order(), None),
+        (order(refunded=True), AlreadyRefundedError),
+        (order("10.51"), OrderChangedError),
+        (order("10.49"), OrderChangedError),
+        (order(currency="USD"), OrderChangedError),
+        (order(customer_id=OTHER_CUSTOMER), OrderChangedError),
+        (order(delivered_at=NOW), OrderChangedError),  # it arrived after all
+    ],
+)
+def test_the_order_must_be_as_proposed(changed, expected):
+    assert still_holds(now_order=changed) is expected
+
+
+@pytest.mark.parametrize(
+    ("roles", "limit"),
+    [
+        ((RoleName.SUPPORT_AGENT,), "10000"),
+        ((RoleName.MANAGER,), "50000"),
+        ((RoleName.SUPPORT_AGENT, RoleName.MANAGER), "50000"),
+        ((RoleName.ADMINISTRATOR,), None),
+        ((RoleName.AUDITOR,), None),
+        ((), None),
+    ],
+)
+def test_the_proposer_must_still_be_allowed_to_propose_it(roles, limit):
+    proposer = context(*roles)
+    if limit is None:
+        assert still_holds(proposer=proposer) is ProposerNotEligibleError
+        return
+    above = str(Decimal(limit) + CENT)
+    # Above the managers' limit, the amount is the problem, not the proposer.
+    too_much = AmountOverLimitError if limit == "50000" else ProposerNotEligibleError
+    for amount, expected in ((limit, None), (above, too_much)):
+        asked, same = request(amount=amount), order(amount)
+        assert still_holds(asked=asked, now_order=same, proposer=proposer) is expected
+
+
+def test_a_proposer_without_access_is_not_eligible():
+    assert still_holds(proposer=None) is ProposerNotEligibleError
 
 
 # --- Purity ---------------------------------------------------------------------
