@@ -18,7 +18,7 @@ from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
 from app.db import POOL_TIMEOUT_SECONDS, build_engine, build_session_factory
 from app.schemas.error import error_responses
-from app.services.errors import DomainError, SearchLimitError, ServiceBusyError
+from app.services.errors import DomainError, LimitReachedError, ServiceBusyError
 from app.services.knowledge_search import build_search_engine
 from app.services.payment_provider import SimulatedPaymentProvider
 
@@ -59,7 +59,7 @@ async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
     response = JSONResponse({"detail": exc.message, "code": exc.code}, status_code=exc.status)
     if exc.status == HTTPStatus.SERVICE_UNAVAILABLE and exc.code == ServiceBusyError.code:
         response.headers["Retry-After"] = str(POOL_TIMEOUT_SECONDS)
-    if isinstance(exc, SearchLimitError):
+    if isinstance(exc, LimitReachedError):
         response.headers["Retry-After"] = str(exc.retry_after_seconds)
     return response
 

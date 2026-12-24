@@ -9,6 +9,7 @@ from app.services import errors
 from app.services.errors import (
     ConflictError,
     DomainError,
+    LimitReachedError,
     NotFoundError,
     PermissionDeniedError,
     RuleViolationError,
@@ -52,7 +53,10 @@ EXPECTED = {
     "TooManyDocumentsError": (ConflictError, 409, "too_many_documents"),
     "SearchUnavailableError": (DomainError, 503, "unavailable"),
     "StaleDocumentError": (ConflictError, 409, "stale_version"),
-    "SearchLimitError": (DomainError, 429, "search_limit_reached"),
+    "SearchLimitError": (LimitReachedError, 429, "search_limit_reached"),
+    "DraftLimitError": (LimitReachedError, 429, "draft_limit_reached"),
+    "DraftBudgetError": (LimitReachedError, 503, "draft_budget_reached"),
+    "SampleCaseOnlyError": (RuleViolationError, 422, "sample_data_only"),
     "SearchNeedsAttentionError": (DomainError, 503, "search_needs_attention"),
     "SampleDataOnlyError": (RuleViolationError, 422, "sample_data_only"),
     "KnowledgeSearchOffError": (ConflictError, 409, "knowledge_search_off"),
@@ -72,7 +76,14 @@ EXPECTED = {
     "InvalidNoteTextError": (RuleViolationError, 422, "invalid_note_text"),
     "OrderNotAvailableError": (RuleViolationError, 422, "order_not_available"),
 }
-BASES = {DomainError, NotFoundError, PermissionDeniedError, ConflictError, RuleViolationError}
+BASES = {
+    DomainError,
+    NotFoundError,
+    PermissionDeniedError,
+    ConflictError,
+    LimitReachedError,
+    RuleViolationError,
+}
 
 
 def concrete_errors():

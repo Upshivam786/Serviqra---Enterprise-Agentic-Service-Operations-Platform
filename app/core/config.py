@@ -32,6 +32,7 @@ Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 # Fractions are allowed, so that a test stack need not wait an hour.
 Hours = Annotated[float, Field(ge=0.001, le=24 * 365)]
 Seconds = Annotated[int, Field(ge=1, le=7 * 24 * 3600)]
+Dollars = Annotated[Decimal, Field(gt=0, le=1000, max_digits=12, decimal_places=8)]
 
 
 class Environment(StrEnum):
@@ -44,6 +45,12 @@ class EmbeddingProvider(StrEnum):
     OFF = "off"
     FAKE = "fake"  # made from the words alone, without any network
     OPENROUTER = "openrouter"  # a real model, for sample data only (D50)
+
+
+class ChatProvider(StrEnum):
+    OFF = "off"
+    FAKE = "fake"  # fixed answers made by code, without any network
+    OPENROUTER = "openrouter"  # a real model, for sample customers only (D50, D62)
 
 
 class DatabaseSettings(BaseSettings):
@@ -117,7 +124,14 @@ class Settings(DatabaseSettings):
     # OpenRouter (D50). Nothing here switches it on: only EMBEDDING_PROVIDER does.
     llm_api_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
-    llm_model: str = ""  # the chat model of Phase 5, which nothing uses yet
+    # The chat model for drafts (D59), never for embeddings.
+    llm_model: str = Field(
+        default="openai/gpt-6-luna", pattern=r"^[\w.-]+/[\w.:-]+$", max_length=64
+    )
+    # What it costs per million tokens, in US dollars. A more expensive provider of
+    # the model is never chosen, so these two change together with the model.
+    llm_input_price: Dollars = Decimal("0.10")
+    llm_output_price: Dollars = Decimal("0.50")
     embedding_model: str = Field(
         default="google/gemini-embedding-001", pattern=r"^[\w.-]+/[\w.:-]+$", max_length=64
     )
@@ -126,6 +140,20 @@ class Settings(DatabaseSettings):
     embedding_min_score: float = Field(default=0.58, ge=-1, le=1)
     qdrant_url: str = ""
     qdrant_api_key: SecretStr = SecretStr("")
+    # Drafts written by a model (Phase 5). A real one is never on by default.
+    chat_provider: ChatProvider = ChatProvider.OFF
+    # Limits for one call and for one draft (D64).
+    draft_max_input_tokens: int = Field(default=8000, ge=100, le=100_000)
+    draft_max_output_tokens: int = Field(default=2000, ge=100, le=20_000)
+    draft_call_seconds: int = Field(default=20, ge=1, le=120)
+    draft_max_calls: int = Field(default=10, ge=1, le=50)
+    draft_max_seconds: int = Field(default=180, ge=1, le=3600)
+    draft_max_cost: Dollars = Decimal("0.05")
+    # Limits for one person, and for everyone together, in any hour and any 24 hours.
+    draft_limit_per_hour: int = Field(default=10, ge=1, le=1000)
+    draft_limit_per_day: int = Field(default=50, ge=1, le=10_000)
+    draft_person_cost_per_day: Dollars = Decimal("0.25")
+    draft_total_cost_per_day: Dollars = Decimal(1)
     # Limits for uploaded files (D47).
     knowledge_max_file_bytes: int = Field(default=5_000_000, ge=1, le=50_000_000)
     knowledge_max_pages: int = Field(default=200, ge=1, le=2000)
@@ -157,18 +185,34 @@ class Settings(DatabaseSettings):
             if self.environment is Environment.PRODUCTION:
                 raise ValueError("EMBEDDING_PROVIDER=fake is not allowed in production")
             return self
+        self._check_openrouter("EMBEDDING_PROVIDER")
+        return self
+
+    @model_validator(mode="after")
+    def _check_drafts(self) -> Self:
+        if self.chat_provider is ChatProvider.OFF:
+            return self
+        if self.embedding_provider is EmbeddingProvider.OFF:
+            raise ValueError("CHAT_PROVIDER needs EMBEDDING_PROVIDER, to find the sources")
+        if self.chat_provider is ChatProvider.FAKE:
+            if self.environment is Environment.PRODUCTION:
+                raise ValueError("CHAT_PROVIDER=fake is not allowed in production")
+            return self
+        self._check_openrouter("CHAT_PROVIDER")
+        return self
+
+    def _check_openrouter(self, name: str) -> None:
         if self.environment is Environment.PRODUCTION:
-            # Real people's questions would go to OpenRouter, which is not settled (D50).
-            raise ValueError("EMBEDDING_PROVIDER=openrouter is not allowed in production yet")
+            # What people wrote would go to OpenRouter, which is not settled (D57).
+            raise ValueError(f"{name}=openrouter is not allowed in production yet")
         key = self.llm_api_key.get_secret_value()
         if not self.llm_api_url or not key:
-            raise ValueError("EMBEDDING_PROVIDER=openrouter needs LLM_API_URL and LLM_API_KEY")
+            raise ValueError(f"{name}=openrouter needs LLM_API_URL and LLM_API_KEY")
         # The key goes nowhere else, whatever is set.
         if self.llm_api_url.rstrip("/") != OPENROUTER_URL:
             raise ValueError(f"LLM_API_URL must be {OPENROUTER_URL}")
         if _PLACEHOLDER_MARKER in key.lower() or not re.fullmatch(r"[!-~]+", key):
             raise ValueError("LLM_API_KEY is a placeholder, or holds characters no key has")
-        return self
 
     @model_validator(mode="after")
     def _check_approval_rules(self) -> Self:
