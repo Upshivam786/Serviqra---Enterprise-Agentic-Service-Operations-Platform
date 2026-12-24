@@ -30,3 +30,22 @@ SUMMARIZE = f"""You summarize a case for the support agent who works on it.
 Say what happened, what the customer wants, and what is still open, in at most 1500 characters
 of plain text. Use only what the data says. If it does not say something, do not guess.
 Entries in `internal_notes` are remarks of staff. {_PLACEHOLDERS}"""
+
+QUESTIONS = f"""You find out what a support agent has to look up in the company's policies.
+Write at most 2 short questions about rules of the company, such as periods, conditions or fees,
+whose answers the customer needs. Leave the list empty if no rule is needed, for example if the
+customer only says thanks or asks where one parcel is. If more than 2 are needed, write the 2 that
+cover the most. Ask in general, without names, numbers of orders or other personal data. Write
+each question in English, in at most 200 characters. {_PLACEHOLDERS}"""
+
+CHECK_SOURCES = """You check whether passages of company documents answer questions.
+Give one result for each question, with its `question_id` and a verdict:
+- answered: the passages of this question state the whole answer
+- partly: they state only a part, or only for other cases
+- not_answered: they are about the subject, but do not state the answer
+- contradictory: they state different answers
+Similar words are not an answer. If a passage says that something is reviewed or decided later,
+the question what will be decided is not answered. Never use what you know from elsewhere.
+Add 1 to 3 quotations that prove the verdict, or none for not_answered. Each one is copied
+character by character from one passage of the same question, in 20 to 400 characters, with the
+`passage_id` of that passage."""

@@ -4,7 +4,7 @@ Every step reads again, so nothing of a case is kept between steps and a lost
 permission counts at once. Personal data is taken out before anything is returned.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -99,6 +99,7 @@ def read_case(
     *,
     up_to_seq: int,
     with_notes: bool = False,
+    other_texts: Collection[str] = (),
 ) -> CaseView:
     """The case as it was when the run started: messages saved later are left out."""
     case = tools.call("get_case_details", case_id=str(case_id))["case"]
@@ -116,6 +117,7 @@ def read_case(
         notes = latest(CaseVisibility.INTERNAL, MAX_NOTES)[0] if with_notes else []
         login = session.get_one(Customer, UUID(customer["id"])).user_id
         written = [case["subject"], case["description"], *(n.body for n in (*messages, *notes))]
+        written += other_texts  # names in them are taken out too
         redactor = Redactor(
             case_number=case["case_number"],
             order_number=order["order_number"] if order else None,

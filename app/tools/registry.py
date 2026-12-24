@@ -105,8 +105,12 @@ def _company_policy(
     engine: SearchEngine | None,
     inputs: schemas.SearchCompanyPolicyInput,
 ) -> BaseModel:
-    found = search_response(knowledge_search.search(session, caller, engine, inputs.question))
-    return schemas.SearchCompanyPolicyOutput(found=found.found, results=found.results)
+    found = knowledge_search.search(session, caller, engine, inputs.question)
+    results = [
+        schemas.PolicyPassage(passage_id=passage.passage.id, **dict(result))
+        for passage, result in zip(found, search_response(found).results, strict=True)
+    ]
+    return schemas.SearchCompanyPolicyOutput(found=bool(found), results=results)
 
 
 # --- Changing something ---------------------------------------------------------

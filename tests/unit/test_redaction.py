@@ -17,6 +17,7 @@ REDACTOR = Redactor(
     [
         ("Mail me: asha.rao+shop@example.co.in, thanks", "Mail me: [EMAIL], thanks"),
         ("<a@b.example>", "<[EMAIL]>"),
+        ("Write to a.b@c.example. Thanks", "Write to [EMAIL]. Thanks"),
         ("Call +91 98765 43210 today", "Call [PHONE] today"),
         ("or (022) 2345-6789.", "or ([PHONE]."),
         ("9876543210", "[PHONE]"),

@@ -13,7 +13,7 @@ CUSTOMER, ORDER, CASE = "[CUSTOMER]", "[ORDER]", "[CASE]"
 
 _DIGITS = r"\d(?:[\s().\-\u2010-\u2015/]{0,3}\d)"
 _FORMS = (
-    (re.compile(r"[^\s@<>()\[\]\",;:]+@[^\s@<>()\[\]\",;:]+\.[^\s@<>()\[\]\",;:]+"), "[EMAIL]"),
+    (re.compile(r"[^\s@<>()\[\]\",;:]+@[^\s@<>()\[\]\",;:]+\.[^\s@<>()\[\]\",;:]*\w"), "[EMAIL]"),
     (re.compile(r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b", re.IGNORECASE), "[ID]"),
     (re.compile(r"\bCASE-\d+", re.IGNORECASE), "[OTHER CASE]"),
     (re.compile(r"\bORD-\d+", re.IGNORECASE), "[OTHER ORDER]"),

@@ -307,4 +307,6 @@ def _save(
     )
     session.add(draft)
     session.flush()
-    session.add_all(DraftCitation(draft_id=draft.id, **citation) for citation in parts.citations)
+    for citation in parts.citations:
+        ids = {name: UUID(citation[name]) for name in ("chunk_id", "version_id")}
+        session.add(DraftCitation(draft_id=draft.id, **citation | ids))

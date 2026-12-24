@@ -8,7 +8,7 @@ call to the model and changes nothing outside the run, so repeating one is safe.
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -19,24 +19,35 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents import prompts
-from app.agents.answers import CaseSummary, Classification
-from app.agents.case_view import READ_CASE, CaseView, StepTools, ToolFailedError, fit, read_case
+from app.agents import prompts, sources
+from app.agents.answers import CaseSummary, Classification, Questions, SourceCheck, Verdict
+from app.agents.case_view import (
+    READ_CASE,
+    SEARCH,
+    CaseView,
+    StepTools,
+    ToolFailedError,
+    fit,
+    read_case,
+)
 from app.models import Case, CaseVisibility, DraftStep, HandoverReason, Order
 from app.models.draft import MAX_DRAFT_REASON_LENGTH, MAX_SUMMARY_LENGTH
 from app.repositories import cases as case_repository
-from app.services import draft_limits, drafts
+from app.services import draft_limits, drafts, knowledge_search
 from app.services.case_policy import CallerContext
 from app.services.chat_errors import ChatError, ChatRefusedError, UnusableAnswerError
 from app.services.chat_models import ChatModel, ChatRequest, parse
 from app.services.draft_limits import DraftLimits, RunLimitError
 from app.services.drafts import (
+    ACCESS_LOST,
     AccessLostError,
     Claim,
     ClaimLostError,
     DraftModel,
     DraftParts,
 )
+from app.services.errors import NotFoundError, PermissionDeniedError
+from app.services.knowledge_search import FoundPassage
 from app.tools.runner import ToolRunner
 from app.workflows.checkpoints import CheckpointError, open_saver
 
@@ -52,6 +63,8 @@ class DraftState(TypedDict, total=False):
     basis: dict[str, Any]
     classification: dict[str, Any]
     summary: dict[str, str]
+    questions: list[dict[str, Any]]  # {"text", "verdict", "passage_ids"}, as they are saved
+    citations: list[dict[str, Any]]
     left_out: dict[str, bool]
     problem: dict[str, str]  # {"step", "rule"} of an answer that could not be used
     outcome: dict[str, str]  # {"handover": why} once a person has to take over
@@ -116,6 +129,9 @@ class _Attempt:
             return
         except AccessLostError as exc:
             self._finish({}, exc.code)
+            return
+        except (NotFoundError, PermissionDeniedError):  # lost while a step was reading
+            self._finish({}, ACCESS_LOST)
             return
         except (RunFailedError, RunLimitError) as exc:
             code = exc.code
@@ -193,7 +209,13 @@ class _Attempt:
         graph.add_edge(START, DraftStep.LOAD.value)
         graph.add_edge(DraftStep.LOAD.value, DraftStep.CLASSIFY.value)
         _then(graph, DraftStep.CLASSIFY, DraftStep.SUMMARIZE)
-        _then(graph, DraftStep.SUMMARIZE, None)
+        graph.add_node(DraftStep.QUESTIONS.value, self._find_questions)
+        graph.add_node(DraftStep.SEARCH.value, self._search)
+        graph.add_node(DraftStep.CHECK_SOURCES.value, self._check_sources)
+        _then(graph, DraftStep.SUMMARIZE, DraftStep.QUESTIONS)
+        _then(graph, DraftStep.QUESTIONS, DraftStep.SEARCH)
+        _then(graph, DraftStep.SEARCH, DraftStep.CHECK_SOURCES)
+        _then(graph, DraftStep.CHECK_SOURCES, None)
         return graph
 
     def _begin(self, step: DraftStep) -> CallerContext:
@@ -223,7 +245,13 @@ class _Attempt:
 
     def _classify(self, state: DraftState) -> DraftState:
         view = self._view(self._begin(DraftStep.CLASSIFY), state)
-        answer = self._ask(state, view, DraftStep.CLASSIFY, prompts.CLASSIFY, Classification)
+        answer = self._ask(
+            state,
+            DraftStep.CLASSIFY,
+            prompts.CLASSIFY,
+            Classification,
+            self._fitting(view, Classification),
+        )
         if not isinstance(answer, tuple):
             return answer
         found, more = answer
@@ -235,16 +263,111 @@ class _Attempt:
     def _summarize(self, state: DraftState) -> DraftState:
         caller = self._begin(DraftStep.SUMMARIZE)
         view = self._view(caller, state, with_notes=True)
-        answer = self._ask(state, view, DraftStep.SUMMARIZE, prompts.SUMMARIZE, CaseSummary)
+        answer = self._ask(
+            state,
+            DraftStep.SUMMARIZE,
+            prompts.SUMMARIZE,
+            CaseSummary,
+            self._fitting(view, CaseSummary),
+        )
         if not isinstance(answer, tuple):
             return answer
         found, more = answer
         return more | {"summary": {"text": _restored(view, found.summary, MAX_SUMMARY_LENGTH)}}
 
+    def _find_questions(self, state: DraftState) -> DraftState:
+        # Without the internal notes, the summary and the suggestions: from here on,
+        # everything could end up in front of the customer.
+        view = self._view(self._begin(DraftStep.QUESTIONS), state)
+        answer = self._ask(
+            state,
+            DraftStep.QUESTIONS,
+            prompts.QUESTIONS,
+            Questions,
+            self._fitting(view, Questions),
+        )
+        if not isinstance(answer, tuple):
+            return answer
+        found, more = answer
+        if not found.questions:
+            return more | _handover(HandoverReason.NO_POLICY_QUESTION)
+        questions = [{"text": t, "verdict": None, "passage_ids": []} for t in found.questions]
+        return more | {"questions": questions}
+
+    def _search(self, state: DraftState) -> DraftState:
+        self._begin(DraftStep.SEARCH)
+        tools = StepTools(self._workflow.tools, self._claim.user_id, SEARCH)
+        questions = []
+        for question in state["questions"]:
+            found = tools.call("search_company_policy", question=question["text"])["results"]
+            ids = [passage["passage_id"] for passage in found]
+            questions.append(question | {"passage_ids": ids})
+        return {"questions": questions}
+
+    def _check_sources(self, state: DraftState) -> DraftState:
+        caller = self._begin(DraftStep.CHECK_SOURCES)
+        # Nothing found, or nothing left that both may read: not answered.
+        questions = [q | {"verdict": Verdict.NOT_ANSWERED.value} for q in state["questions"]]
+        checked = [
+            sources.OpenQuestion(index, question["text"], passages)
+            for index, question in enumerate(questions)
+            if (passages := self._passages(caller, question["passage_ids"]))
+        ]
+        if not checked:
+            return {"questions": questions} | _handover(HandoverReason.NOT_ANSWERED)
+        redactor = self._view(caller, state, passages=checked).redactor
+        data = sources.request_data(checked, redactor)
+
+        def verify(answer: SourceCheck) -> tuple[dict[int, Verdict], list[dict[str, Any]]]:
+            ids = [str(found.passage.id) for question in checked for found in question.passages]
+            return sources.verified(checked, answer, self._passages(caller, ids))
+
+        answer = self._ask(
+            state,
+            DraftStep.CHECK_SOURCES,
+            prompts.CHECK_SOURCES,
+            SourceCheck,
+            lambda instructions: (ChatRequest(instructions, data, SourceCheck), False),
+            check=verify,
+            ends_as=HandoverReason.NO_ANSWER,
+        )
+        if not isinstance(answer, tuple):
+            return answer
+        (verdicts, citations), more = answer
+        for index, verdict in verdicts.items():
+            questions[index]["verdict"] = verdict.value
+        result = more | {"questions": questions, "citations": citations}
+        # Half an answer goes to a person too (D66).
+        if any(question["verdict"] != Verdict.ANSWERED for question in questions):
+            result |= _handover(HandoverReason.NOT_ANSWERED)
+        return result
+
     # --- What the steps share ---------------------------------------------------
 
+    def _passages(self, caller: CallerContext, ids: list[str]) -> Sequence[FoundPassage]:
+        """As they are now, and only what the agent and customers may both read."""
+        with self._sessions() as session:
+            found = knowledge_search.read_again(
+                session, caller, [UUID(id_) for id_ in ids], for_customers=True
+            )
+            session.expunge_all()
+            return found
+
+    def _fitting(
+        self, view: CaseView, schema: type[BaseModel]
+    ) -> Callable[[str], tuple[ChatRequest, bool]]:
+        limit = self._limits.input_tokens
+        return lambda instructions: fit(
+            view, lambda data: ChatRequest(instructions, data, schema), limit
+        )
+
     def _view(
-        self, caller: CallerContext, state: DraftState, *, with_notes: bool = False
+        self,
+        caller: CallerContext,
+        state: DraftState,
+        *,
+        with_notes: bool = False,
+        passages: Sequence[sources.OpenQuestion] = (),
     ) -> CaseView:
         tools = StepTools(self._workflow.tools, self._claim.user_id, READ_CASE)
         return read_case(
@@ -254,23 +377,41 @@ class _Attempt:
             self._claim.case_id,
             up_to_seq=state["basis"]["up_to_seq"],
             with_notes=with_notes,
+            other_texts=[
+                text
+                for question in passages
+                for found in question.passages
+                for text in (found.document.title, found.passage.section, found.passage.text)
+            ],
         )
 
     def _ask[T: BaseModel](
-        self, state: DraftState, view: CaseView, step: DraftStep, instructions: str, schema: type[T]
-    ) -> tuple[T, DraftState] | DraftState:
-        """The answer and what else to save, or only what to save if there is no answer."""
+        self,
+        state: DraftState,
+        step: DraftStep,
+        instructions: str,
+        schema: type[T],
+        request_for: Callable[[str], tuple[ChatRequest, bool]],
+        *,
+        check: Callable[[T], Any] = lambda answer: answer,
+        ends_as: HandoverReason | None = None,
+    ) -> tuple[Any, DraftState] | DraftState:
+        """The answer and what else to save, or only what to save if there is no answer.
+
+        `check` may refuse an answer too. After a second one that cannot be used,
+        the run ends as this handover, or fails if there is none.
+        """
         broken = _broken_rule(state, step)
         if broken:
             instructions += f"\n\nYour last answer could not be used ({broken}). Follow the schema."
-        request, left_out = fit(
-            view, lambda data: ChatRequest(instructions, data, schema), self._limits.input_tokens
-        )
+        request, left_out = request_for(instructions)
         try:
-            answer = self._call(step, request)
+            answer = check(self._call(step, request))
         except ChatRefusedError:
-            return {"problem": {}, "outcome": {"handover": HandoverReason.NO_ANSWER.value}}
+            return {"problem": {}} | _handover(HandoverReason.NO_ANSWER)
         except UnusableAnswerError as exc:
+            if broken and ends_as:
+                return {"problem": {}} | _handover(ends_as)
             if broken:
                 raise RunFailedError(exc.code) from None
             return {"problem": {"step": step.value, "rule": exc.rule}}
@@ -347,6 +488,10 @@ def _then(graph: StateGraph, step: DraftStep, following: DraftStep | None) -> No
     graph.add_conditional_edges(step.value, choose, list({step.value, after, END}))
 
 
+def _handover(reason: HandoverReason) -> DraftState:
+    return {"outcome": {"handover": reason.value}}
+
+
 def _broken_rule(state: DraftState, step: DraftStep) -> str | None:
     problem = state.get("problem") or {}
     return problem["rule"] if problem.get("step") == step.value else None
@@ -366,4 +511,6 @@ def _parts(state: DraftState) -> DraftParts | None:
         messages_left_out=bool(state.get("left_out")),
         classification=state.get("classification"),
         summary=state.get("summary", {}).get("text"),
+        questions=state.get("questions", []),
+        citations=state.get("citations", []),
     )

@@ -1,12 +1,21 @@
 """What the model may answer in each step. Anything else is refused, never repaired."""
 
 import unicodedata
+from enum import StrEnum
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.models import CaseCategory, CasePriority
-from app.models.draft import MAX_DRAFT_REASON_LENGTH, MAX_SUMMARY_LENGTH
+from app.models.draft import (
+    MAX_DRAFT_REASON_LENGTH,
+    MAX_QUOTATION_LENGTH,
+    MAX_SUMMARY_LENGTH,
+    MIN_QUOTATION_LENGTH,
+)
+
+MAX_QUESTIONS = 2
+MAX_QUOTATIONS = 3
 
 
 def _plain(text: str) -> str:
@@ -36,3 +45,31 @@ class Classification(Answer):
 
 class CaseSummary(Answer):
     summary: Annotated[PlainText, Field(max_length=MAX_SUMMARY_LENGTH)]
+
+
+class Questions(Answer):
+    questions: Annotated[
+        list[Annotated[PlainText, Field(max_length=200)]], Field(max_length=MAX_QUESTIONS)
+    ]
+
+
+class Verdict(StrEnum):
+    ANSWERED = "answered"
+    PARTLY = "partly"
+    NOT_ANSWERED = "not_answered"
+    CONTRADICTORY = "contradictory"
+
+
+class Quotation(Answer):
+    passage_id: str
+    text: Annotated[str, Field(min_length=MIN_QUOTATION_LENGTH, max_length=MAX_QUOTATION_LENGTH)]
+
+
+class CheckedQuestion(Answer):
+    question_id: str
+    verdict: Verdict
+    quotations: Annotated[list[Quotation], Field(max_length=MAX_QUOTATIONS)]
+
+
+class SourceCheck(Answer):
+    results: Annotated[list[CheckedQuestion], Field(max_length=MAX_QUESTIONS)]

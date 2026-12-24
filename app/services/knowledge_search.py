@@ -53,6 +53,8 @@ class SearchEngine:
     embedder: Embedder
     store: VectorStore
     limits: SearchLimits = SearchLimits()
+    # Only what customers may read too, for texts that could end up in a reply (D60).
+    for_customers: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,9 +115,9 @@ def _find(
         if time.monotonic() > deadline:
             _log("too_slow")
             raise SearchUnavailableError
-        scope = knowledge_policy.reader_scope(caller)
+        scopes = knowledge_policy.reader_scopes(caller, for_customers=engine.for_customers)
         version_ids = document_repository.readable_versions(
-            session, scope.readers, scope.roles, MAX_DOCUMENTS + 1
+            session, [(scope.readers, scope.roles) for scope in scopes], MAX_DOCUMENTS + 1
         )
         index = index_repository.active(session)
         # No connection is held while others are asked.
@@ -144,7 +146,9 @@ def _find(
                 _log("search_index_unavailable")
                 raise SearchUnavailableError from None
             continue  # it was replaced by a new one meanwhile
-        caller, found = _still_readable(session, caller, candidates)
+        caller, found = _still_readable(
+            session, caller, candidates, for_customers=engine.for_customers
+        )
         if len(found) == len(candidates):
             return found
         # Something changed meanwhile, or Qdrant holds more than it should. What
@@ -172,8 +176,15 @@ def _is_active(session: Session, index: SearchIndex) -> bool:
     return current is not None and current.id == index.id
 
 
+def read_again(
+    session: Session, caller: CallerContext, chunk_ids: Collection[UUID], *, for_customers: bool
+) -> Sequence[FoundPassage]:
+    """Passages found earlier, without those the caller may not read any more."""
+    return _still_readable(session, caller, chunk_ids, for_customers=for_customers)[1]
+
+
 def _still_readable(
-    session: Session, caller: CallerContext, chunk_ids: Collection[UUID]
+    session: Session, caller: CallerContext, chunk_ids: Collection[UUID], *, for_customers: bool
 ) -> tuple[CallerContext, Sequence[FoundPassage]]:
     """The caller, documents and versions as they are now, in the order of the IDs."""
     current = reload_caller_context(session, caller)
@@ -185,7 +196,9 @@ def _still_readable(
     rows = {
         chunk.id: FoundPassage(document, version, chunk)
         for chunk, version, document in document_repository.passages(session, chunk_ids)
-        if knowledge_policy.may_find(current, DocumentFacts.of(document), version.status)
+        if knowledge_policy.may_find(
+            current, DocumentFacts.of(document), version.status, for_customers=for_customers
+        )
     }
     return current, [rows[chunk_id] for chunk_id in chunk_ids if chunk_id in rows]
 

@@ -3,7 +3,15 @@
 import re
 from typing import Any
 
-from app.agents.answers import CaseSummary, Classification
+from app.agents.answers import (
+    CaseSummary,
+    CheckedQuestion,
+    Classification,
+    Questions,
+    Quotation,
+    SourceCheck,
+    Verdict,
+)
 from app.models import CaseCategory, CasePriority
 
 _WORDS = {
@@ -44,4 +52,39 @@ def _summary(data: dict[str, Any]) -> CaseSummary:
     )
 
 
-FAKE_ANSWERS = {Classification: _classification, CaseSummary: _summary}
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.findall(r"[^.!?\n]+[.!?]?", text) if s.strip()]
+
+
+def _questions(data: dict[str, Any]) -> Questions:
+    asked = [s for text in _customer_texts(data) for s in _sentences(text) if s.endswith("?")]
+    return Questions(questions=[s for s in dict.fromkeys(asked) if len(s) <= 200][:2])
+
+
+def _source_check(data: dict[str, Any]) -> SourceCheck:
+    """Answered by the first sentence that shares three longer words with the question."""
+    results = []
+    for question in data["questions"]:
+        words = {word for word in _words(question["question"]) if len(word) > 3}
+        quotations = [
+            Quotation(passage_id=passage["passage_id"], text=sentence)
+            for passage in question["passages"]
+            for sentence in _sentences(passage["text"])
+            if 20 <= len(sentence) <= 400 and len(words & set(_words(sentence))) >= 3
+        ][:1]
+        results.append(
+            CheckedQuestion(
+                question_id=question["question_id"],
+                verdict=Verdict.ANSWERED if quotations else Verdict.NOT_ANSWERED,
+                quotations=quotations,
+            )
+        )
+    return SourceCheck(results=results)
+
+
+FAKE_ANSWERS = {
+    Classification: _classification,
+    CaseSummary: _summary,
+    Questions: _questions,
+    SourceCheck: _source_check,
+}

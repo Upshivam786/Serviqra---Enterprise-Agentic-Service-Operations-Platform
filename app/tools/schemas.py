@@ -98,12 +98,16 @@ QUOTED = (
 )
 
 
+class PolicyPassage(SearchResult):
+    passage_id: UUID
+
+
 class SearchCompanyPolicyOutput(ToolOutput):
     """What the route answers, marked for a reader that could take a text for an order."""
 
     notice: Literal[QUOTED] = QUOTED
     found: bool
-    results: list[SearchResult]
+    results: list[PolicyPassage]
 
 
 class CaseChangeOutput(ToolOutput):

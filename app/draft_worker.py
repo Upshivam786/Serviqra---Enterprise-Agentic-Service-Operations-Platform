@@ -48,7 +48,7 @@ class DraftWorker(JobLoop):
         self._workflow = DraftWorkflow(
             engine,
             sessions,
-            tools or ToolRunner.of(settings, sessions),
+            tools or ToolRunner.of(settings, sessions, for_customers=True),
             chat,
             DraftLimits.of(settings),
             checkpoint_key=settings.checkpoint_key,
