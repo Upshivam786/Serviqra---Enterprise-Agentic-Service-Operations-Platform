@@ -1,6 +1,6 @@
 # Phase 3 design: approvals and business tools
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions are D19 to D27 in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Written 23 December 2026.
+**Status:** approved on 24 December 2026, with every recommended answer in section 11. The decisions are D19 to D27 in [SRS section 11](../requirements/SRS.md#decisions-on-approvals). Values marked **proposed** below are approved too. Slices 1 to 3 are built. Written 23 December 2026.
 
 **Goal:** a manager approves or rejects each sensitive action, and an approved action takes effect exactly once. No AI in this phase.
 

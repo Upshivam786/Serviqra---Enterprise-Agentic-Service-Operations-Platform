@@ -1,0 +1,69 @@
+"""Approval request routes. Permissions are decided by the service through approval_policy.
+
+Requests are proposed through POST /cases/{case_id}/approvals (cases.py).
+"""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+
+from app.api.v1.pagination import PageOffset
+from app.models import ApprovalStatus
+from app.schemas.approval import (
+    ApprovalListResponse,
+    ApprovalResponse,
+    approval_list_response,
+    approval_response,
+)
+from app.schemas.error import error_responses
+from app.security.dependencies import CurrentCaller, SessionDep
+from app.services import approvals
+from app.services.errors import (
+    AlreadyDecidedError,
+    ApprovalNotFoundError,
+    CasePermissionError,
+    ConcurrentUpdateError,
+    RoleConflictError,
+)
+
+router = APIRouter(prefix="/approvals", tags=["approvals"])
+
+
+@router.get("", responses=error_responses(CasePermissionError, RoleConflictError))
+def list_requests(
+    caller: CurrentCaller,
+    session: SessionDep,
+    status: ApprovalStatus | None = None,
+    case_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: PageOffset = 0,
+) -> ApprovalListResponse:
+    """Overdue requests first, then the newest. Agents see those on cases assigned to them."""
+    page = approvals.list_requests(session, caller, limit, offset, status=status, case_id=case_id)
+    return approval_list_response(page)
+
+
+@router.get(
+    "/{approval_id}",
+    responses=error_responses(CasePermissionError, RoleConflictError, ApprovalNotFoundError),
+)
+def get_request(approval_id: UUID, caller: CurrentCaller, session: SessionDep) -> ApprovalResponse:
+    return approval_response(approvals.get_request(session, caller, approval_id))
+
+
+@router.post(
+    "/{approval_id}/cancel",
+    responses=error_responses(
+        CasePermissionError,
+        RoleConflictError,
+        ApprovalNotFoundError,
+        AlreadyDecidedError,
+        ConcurrentUpdateError,
+    ),
+)
+def cancel_request(
+    approval_id: UUID, caller: CurrentCaller, session: SessionDep
+) -> ApprovalResponse:
+    """Withdraw a pending request, as its proposer or a manager. The case returns to work."""
+    return approval_response(approvals.cancel_request(session, caller, approval_id))

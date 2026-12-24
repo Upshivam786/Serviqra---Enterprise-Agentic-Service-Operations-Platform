@@ -1,10 +1,10 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built; approvals come next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds can be proposed, but not yet approved.
 
-- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, and managing support teams through the CLI.
-- **Not built yet:** approvals, agents, RAG and the frontend screens.
+- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds and listing, viewing and cancelling those requests, and managing support teams through the CLI.
+- **Not built yet:** approving, rejecting and running refunds, expiring old requests, agents, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -39,6 +39,12 @@ docker compose exec api python -m app.cli remove-team-member --team Deliveries -
 docker compose exec api python -m app.cli list-teams
 ```
 
+### Refund requests
+
+A support agent proposes a refund on a case assigned to them, or a manager on any case, with `POST /api/v1/cases/{id}/approvals`. The case must be in progress, or escalated for a manager. It then waits for approval until the request is cancelled with `POST /api/v1/approvals/{id}/cancel`. Refunds are always the full order amount and will only ever be simulated: no real payment provider is connected.
+
+Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. Until the background worker is built, requests do not expire by themselves; a manager can cancel old ones.
+
 ## Develop locally
 
 Needs Python 3.12 and Node 22.
@@ -53,7 +59,7 @@ uvicorn app.main:create_app --factory --reload
 
 The frontend runs separately: see [frontend/README.md](frontend/README.md).
 
-Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. The downgrade reports how many would be lost and refuses unless you accept it with `alembic -x allow_history_loss=true downgrade 0002`.
+Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 

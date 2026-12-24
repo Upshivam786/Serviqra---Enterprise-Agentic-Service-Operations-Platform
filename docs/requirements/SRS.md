@@ -367,7 +367,7 @@ The MVP will be considered functionally complete when:
 
 ## 11. Implementation Status
 
-As of 23 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
+As of 24 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
 
 | Requirement | Status | Basis |
 |---|---|---|
@@ -375,20 +375,25 @@ As of 23 December 2026. *Complete* means that code and automated tests prove the
 | FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
 | FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The system does not classify, and intent is never set. |
 | FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The system does not assess it. |
-| FR-005 | Partial | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Entering and leaving waiting for approval, which only the system may do, waits for approvals to exist. |
+| FR-005 | Partial | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Proposing a refund moves a case to waiting for approval, and cancelling the proposal returns it to in progress. Leaving that status through a decision or an expiry does not exist yet. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
-| FR-030 | Partial | Case creation, assignment, claims, status changes, category and priority changes, and notes are audited. The other business actions do not exist yet. |
-| FR-034 | Partial | The database requires a decision-maker and timestamp. There is no approval workflow. |
+| FR-028 | Partial | A refund can only be proposed, never run directly. Approving and running it do not exist yet. |
+| FR-030 | Partial | Case creation, assignment, claims, status changes, category and priority changes, notes, and proposing and cancelling refunds are audited. The other business actions do not exist yet. |
+| FR-032 | Complete | `GET /api/v1/approvals` lists every request for managers, overdue ones first, and can show only pending ones. |
+| FR-034 | Partial | The database requires a decision-maker and timestamp, and refuses to change them later. Nothing records a decision yet. |
+| FR-038 | Partial | The database allows one open or successful refund request per order. Running refunds does not exist yet. |
+| FR-039 | Partial | Requests get an overdue time and an expiry time when proposed, and overdue ones are listed first. Nothing expires them yet. |
 | FR-040 | Partial | Replies between the customer and staff are kept with each case. Conversations with agents do not exist yet. |
 | FR-045 | Complete | Password login with expiring access tokens. |
 | FR-046 | Partial | True of every current endpoint, including orders: support agents read only those on cases assigned to them that are not closed. Later phases add more. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
+| FR-048 | Partial | Proposing a refund checks the role, limit, case and order. Checks when approving and running do not exist yet. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited. Approvals and other sensitive actions do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are proposing and cancelling refunds and reads of those requests by administrators and auditors. Deciding on and running refunds do not exist yet. |
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
 
 ### Decisions on case changes

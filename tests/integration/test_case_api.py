@@ -373,7 +373,7 @@ def test_openapi_documents_the_error_codes(client):
     for route, conflicts, invalid in (
         (
             "status",
-            {"case_closed", "assignee_required"},
+            {"case_closed", "assignee_required", "approval_open"},
             {"missing_content", "invalid_content", "unexpected_content"},
         ),
         ("escalate", {"case_closed"}, {"missing_content", "invalid_content"}),

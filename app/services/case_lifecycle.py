@@ -23,9 +23,11 @@ from app.models import (
     CaseVisibility,
 )
 from app.models.case import MAX_REASON_LENGTH, MAX_TEXT_LENGTH
+from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.repositories import support_teams as team_repository
 from app.services import audit, case_policy
+from app.services.approval_policy import OPEN_STATUSES
 from app.services.case_assignment import (
     add_assignment_events,
     assignment_details,
@@ -118,6 +120,8 @@ def _transition(
         CaseFacts.of(case),
         to_status,
         operation,
+        # Read after the case: a request made later changes its version.
+        has_open_approval=approval_repository.has_request(session, OPEN_STATUSES, case_id=case.id),
         has_content=text is not None and bool(text.strip()),
     )
     if isinstance(denial, NotFoundError | PermissionDeniedError):

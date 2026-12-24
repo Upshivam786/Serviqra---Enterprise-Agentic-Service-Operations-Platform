@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from app.api.v1.pagination import PageOffset
+from app.schemas.approval import ApprovalCreateRequest, ApprovalResponse, approval_response
 from app.schemas.case import (
     CaseAssignmentRequest,
     CaseClosureRequest,
@@ -30,16 +31,20 @@ from app.schemas.case import (
     note_response,
 )
 from app.schemas.error import error_responses
-from app.security.dependencies import CurrentCaller, SessionDep
-from app.services import case_assignment, case_edits, case_lifecycle, case_notes
+from app.security.dependencies import ApprovalRulesDep, CurrentCaller, SessionDep
+from app.services import approvals, case_assignment, case_edits, case_lifecycle, case_notes
 from app.services import cases as case_service
 from app.services.errors import (
     AlreadyAssignedError,
+    AlreadyRefundedError,
+    AmountOverLimitError,
+    ApprovalOpenError,
     AssigneeNotEligibleError,
     AssigneeRequiredError,
     CaseClosedError,
     CaseNotFoundError,
     CasePermissionError,
+    CaseWithoutOrderError,
     ConcurrentUpdateError,
     InactiveTeamError,
     InvalidCaseTextError,
@@ -48,11 +53,13 @@ from app.services.errors import (
     InvalidTransitionError,
     MissingContentError,
     NotClaimableError,
+    NotRefundableError,
     OrderNotAvailableError,
     RoleConflictError,
     StaleCaseError,
     TeamNotFoundError,
     UnexpectedContentError,
+    UnsupportedCurrencyError,
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
@@ -164,6 +171,7 @@ _TRANSITION_ERRORS = (
     responses=error_responses(
         *_TRANSITION_ERRORS,
         CaseClosedError,
+        ApprovalOpenError,
         AssigneeRequiredError,
         MissingContentError,
         InvalidContentError,
@@ -299,3 +307,40 @@ def add_internal_note(
     """Write to colleagues. Only staff may, and only staff can read it."""
     note = case_notes.add_internal_note(session, caller, case_id, body=body.body)
     return StaffNoteResponse.model_validate(note)
+
+
+@router.post(
+    "/{case_id}/approvals",
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(
+        *_TRANSITION_ERRORS,
+        CaseClosedError,
+        ApprovalOpenError,
+        AlreadyRefundedError,
+        CaseWithoutOrderError,
+        UnsupportedCurrencyError,
+        NotRefundableError,
+        AmountOverLimitError,
+        MissingContentError,
+        InvalidContentError,
+    ),
+)
+def propose_action(
+    case_id: UUID,
+    body: ApprovalCreateRequest,
+    caller: CurrentCaller,
+    session: SessionDep,
+    rules: ApprovalRulesDep,
+) -> ApprovalResponse:
+    """Ask a manager to approve a refund of the case's order. The case then waits for them."""
+    # `action` has one possible value so far, which the request schema checks.
+    view = approvals.propose_refund(
+        session,
+        caller,
+        rules,
+        case_id,
+        version=body.version,
+        reason_code=body.reason_code,
+        reason=body.reason,
+    )
+    return approval_response(view)

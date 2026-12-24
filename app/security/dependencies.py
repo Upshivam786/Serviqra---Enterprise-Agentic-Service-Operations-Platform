@@ -1,6 +1,7 @@
 """Centralized authentication and authorization dependencies."""
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -12,6 +13,7 @@ from app.db import get_session
 from app.models import RoleName, User
 from app.repositories import users as user_repository
 from app.security.tokens import InvalidTokenError, decode_access_token
+from app.services.approval_policy import ApprovalRules
 from app.services.caller import build_caller_context
 from app.services.case_policy import CallerContext
 
@@ -24,6 +26,19 @@ def get_app_settings(request: Request) -> Settings:
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_approval_rules(settings: SettingsDep) -> ApprovalRules:
+    return ApprovalRules(
+        agent_limit=settings.refund_agent_limit,
+        manager_limit=settings.refund_manager_limit,
+        overdue_after=timedelta(hours=settings.approval_overdue_hours),
+        expires_after=timedelta(hours=settings.approval_expiry_hours),
+        start_within=timedelta(hours=settings.approval_start_hours),
+    )
+
+
+ApprovalRulesDep = Annotated[ApprovalRules, Depends(get_approval_rules)]
 
 
 def get_current_user(
