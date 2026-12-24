@@ -239,7 +239,15 @@ def test_from_the_import_to_a_search(engine, store, do, people, make_worker, run
         assert all(len(answer.found) == 5 for answer in answers)
         assert knowledge_rebuild.rebuild(session, FakeEmbedder(), store) == 8
         again = quality.ask_all(session, search_engine, questions)
-        assert [a.found[0][0] for a in again] == [a.found[0][0] for a in answers]
+        clear = 0
+        for before, after in zip(answers, again, strict=True):
+            scores = [score for _, score in before.found]
+            assert [score for _, score in after.found] == pytest.approx(scores, abs=1e-6)
+            # Equal scores, mostly 0 for no word in common, may come in any order.
+            if scores[0] - scores[1] > 1e-6:
+                clear += 1
+                assert after.found[0][0] == before.found[0][0]
+        assert clear == len(questions) - 10
         monkeypatch.setattr("app.cli.build_session_factory", lambda _: lambda: session)
         monkeypatch.setattr("app.cli.get_settings", base.search_settings)
         out = run_cli("measure-search", password=None)
