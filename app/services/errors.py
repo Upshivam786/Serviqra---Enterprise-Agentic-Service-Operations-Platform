@@ -219,6 +219,11 @@ class KnowledgeSearchOffError(ConflictError):
     message = "The knowledge search is switched off."
 
 
+class DraftsOffError(ConflictError):
+    code = "drafts_off"
+    message = "AI drafts are switched off."
+
+
 class TooManyDocumentsError(ConflictError):
     """D54: never a search over a part of them."""
 
@@ -274,14 +279,34 @@ class SearchNeedsAttentionError(DomainError):
 # --- 429: too many requests -----------------------------------------------------
 
 
-class SearchLimitError(DomainError):
+class LimitReachedError(DomainError):
+    """Later it works again, and the answer says when."""
+
     status = HTTPStatus.TOO_MANY_REQUESTS
-    code = "search_limit_reached"
-    message = "You have reached the limit for searches. Try again later."
 
     def __init__(self, *, retry_after_seconds: int = 60) -> None:
         super().__init__()
         self.retry_after_seconds = retry_after_seconds
+
+
+class SearchLimitError(LimitReachedError):
+    code = "search_limit_reached"
+    message = "You have reached the limit for searches. Try again later."
+
+
+class DraftLimitError(LimitReachedError):
+    """One person's number of drafts, or what they may cost."""
+
+    code = "draft_limit_reached"
+    message = "You have reached the limit for AI drafts. Please answer the case yourself."
+
+
+class DraftBudgetError(LimitReachedError):
+    """What the drafts of everyone together may cost in a day."""
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "draft_budget_reached"
+    message = "AI drafts are used up for today. Please answer the case yourself."
 
 
 # --- 422: a business rule about the request's values ----------------------------
@@ -348,6 +373,13 @@ class SampleDataOnlyError(RuleViolationError):
 
     code = "sample_data_only"
     message = "Only sample documents are accepted until documents can be deleted permanently."
+
+
+class SampleCaseOnlyError(RuleViolationError):
+    """D62"""
+
+    code = "sample_data_only"
+    message = "AI drafts are only available for cases of synthetic customers."
 
 
 class InvalidReadersError(RuleViolationError):

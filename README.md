@@ -3,8 +3,9 @@ An enterprise-grade multi-agent AI platform using langGraph for intelligent case
 
 Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is built for sample data: administrators upload, review and approve documents, and everyone finds only what they may read.
 
-- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing the documents of the knowledge search. Those documents cannot be searched yet.
-- **Not built yet:** searching documents, AI agents and the frontend screens.
+- **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
+- **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority and a summary, and checks whether the documents answer the customer. It drafts no reply yet, and no route offers it.
+- **Not built yet:** AI agents that act, and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -14,11 +15,11 @@ Needs Docker with Compose.
 
 ```bash
 cp .env.example .env        # then replace every "replace-me" value
-docker compose up --build -d --wait api worker knowledge-worker
+docker compose up --build -d --wait api worker knowledge-worker draft-worker
 curl http://localhost:8000/health
 ```
 
-This starts PostgreSQL and Qdrant, applies migrations, then starts the API and the two workers. An `.env` from before Phase 4 needs a `QDRANT_API_KEY`: without one, no Compose command runs. Outside production, API docs are at <http://localhost:8000/docs>.
+This starts PostgreSQL and Qdrant, applies migrations, then starts the API and the three workers. An `.env` from before Phase 4 needs a `QDRANT_API_KEY`: without one, no Compose command runs. Outside production, API docs are at <http://localhost:8000/docs>.
 
 No accounts exist by default. Load the synthetic data, then create the first administrator with `--bootstrap`, which works only while no administrator exists. Every later account needs an administrator's password:
 
@@ -94,9 +95,22 @@ The model, its vector size and the lowest accepted score are settings that belon
 
 `python -m app.cli measure-search` asks 96 fixed questions about the published sample policies, and compares the result with the [targets](docs/design/phase-4-knowledge.md#14-measuring-quality).
 
+### AI drafts
+
+Not usable yet: there is no route to ask for a draft. What exists is the service `app/services/drafts.py` and the **draft worker**, the `draft-worker` service in Compose or `python -m app.cli draft-worker`. For a case that its assigned support agent asks about, it suggests a category and a priority, writes a summary, and looks for the answer in documents that customers may read too. If they do not answer everything, a person takes over. It never changes a case or writes to a customer.
+
+- `CHAT_PROVIDER` is `off` by default. `fake` answers by fixed rules, without the network. `openrouter` sends the case to a real model and costs money. Both need `EMBEDDING_PROVIDER`, and neither is allowed in production.
+- **Only cases of synthetic customers are accepted.** After an upgrade from before Phase 5, run `python -m app.cli seed` again: it marks them.
+- Names, contact details and numbers are removed from what the model gets. This cannot find everything, so it is no permission to send real data.
+- The limits on calls, tokens, time and money are listed in [.env.example](.env.example), and checked before each call.
+- Changing `JWT_SECRET_KEY` ends drafts that are being made as failed. Request them again.
+- After a crash, another worker goes on with the first unfinished step within five minutes.
+
+The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what comes next.
+
 ### Business tools
 
-`app/tools` holds the nine tools that AI agents will use later: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
+`app/tools` holds nine tools for AI agents: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them. The draft worker uses only those that read. Server code calls them through `ToolRunner`:
 
 ```python
 runner = ToolRunner.of(settings, session_factory)
@@ -150,6 +164,7 @@ docker compose -f docker-compose.test.yml down
 | `app/api` | HTTP routes only |
 | `app/services` | Business rules and transactions |
 | `app/tools` | Business tools for AI agents, over the services |
+| `app/agents`, `app/workflows` | Instructions, answer forms and checks for AI models; the LangGraph workflow |
 | `app/repositories` | Database queries |
 | `app/models`, `app/schemas` | Database tables; API request and response shapes |
 | `app/security` | Password hashing, tokens, authentication and role checks |

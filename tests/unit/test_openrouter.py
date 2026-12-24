@@ -264,7 +264,7 @@ COMPLETE = {
     "qdrant_api_key": "synthetic-key-31x",
     "llm_api_url": "https://openrouter.ai/api/v1",
     "llm_api_key": KEY,
-    "llm_model": "openai/gpt-4.1-mini",
+    "llm_model": "openai/gpt-6-luna",
 }
 
 

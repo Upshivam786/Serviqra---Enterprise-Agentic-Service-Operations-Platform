@@ -1,0 +1,49 @@
+"""Who may have a draft made and who may read one: pure decisions, no I/O (design, section 3).
+
+The rules of cases stay in case_policy. This module only adds what is special
+about drafts, in the same order: not visible -> 404, relation -> 403, state -> 409,
+values -> 422.
+"""
+
+from datetime import timedelta
+
+from app.models import CaseStatus, CaseVisibility
+from app.services import case_policy
+from app.services.case_policy import Actor, CallerContext, CaseFacts
+from app.services.errors import (
+    CaseClosedError,
+    CaseNotFoundError,
+    CasePermissionError,
+    DomainError,
+    SampleCaseOnlyError,
+)
+
+MAX_ATTEMPTS = 3
+RETRY_DELAYS = (timedelta(seconds=30), timedelta(minutes=2))
+# A run belongs to one worker for this long after its last step.
+CLAIM = timedelta(minutes=5)
+
+
+def deny_draft(caller: CallerContext, case: CaseFacts, *, is_sample: bool) -> DomainError | None:
+    """Only the assigned support agent, and only for a synthetic customer (D62).
+
+    Asked again before every step: the workflow may do nothing that this person
+    may not do at that moment.
+    """
+    denial = deny_read(caller, case)
+    if denial:
+        return denial
+    if Actor.ASSIGNEE not in case_policy.actors_for(caller, case):
+        return CasePermissionError()
+    if case.status is CaseStatus.CLOSED:
+        return CaseClosedError()
+    return None if is_sample else SampleCaseOnlyError()
+
+
+def deny_read(caller: CallerContext, case: CaseFacts) -> DomainError | None:
+    """Whoever may read the internal notes of the case.
+
+    To its customer, drafts do not exist: the answer is that of a hidden case.
+    """
+    visible = case_policy.visible_visibilities(caller, case)
+    return None if CaseVisibility.INTERNAL in visible else CaseNotFoundError()

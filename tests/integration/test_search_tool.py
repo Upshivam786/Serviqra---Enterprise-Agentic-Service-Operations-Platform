@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, text
 
-from app.models import AuditEvent, RoleName
+from app.models import AuditEvent, DocumentChunk, RoleName
 from app.services.embeddings import FakeEmbedder
 from app.services.knowledge_search import SearchEngine
 from app.services.vector_store import build_vector_store
@@ -78,6 +78,9 @@ def test_every_role_gets_what_the_route_gives(session, use, ask, library, name):
     assert counts(session) == before  # it reads, and changes nothing
     route = ask(name).json()
     assert {"notice": QUOTED, "found": True, "results": answer.result["results"]} == answer.result
+    # Only the tool names the passage, so that a quotation can be checked against it.
+    passages = {str(id_) for id_ in session.scalars(select(DocumentChunk.id))}
+    assert {result.pop("passage_id") for result in answer.result["results"]} <= passages
     by_title = lambda result: result["title"]  # noqa: E731
     assert sorted(route["results"], key=by_title) == sorted(answer.result["results"], key=by_title)
 

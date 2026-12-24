@@ -1,9 +1,9 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, literal, select
 from sqlalchemy.orm import Session
 
-from app.models import Role, RoleName, User, UserRole
+from app.models import Customer, Role, RoleName, User, UserRole
 
 
 def get_by_id(session: Session, user_id: UUID) -> User | None:
@@ -35,3 +35,13 @@ def administrator_exists(session: Session) -> bool:
         .limit(1)
     )
     return session.scalar(query) is not None
+
+
+def names_in(session: Session, text: str) -> set[str]:
+    """The names of our users and customers that appear in this text."""
+    lowered = func.lower(literal(text))
+    names: set[str] = set()
+    for column in (User.full_name, Customer.name):
+        query = select(column).where(func.strpos(lowered, func.lower(func.btrim(column))) > 0)
+        names |= set(session.scalars(query.distinct()))
+    return {name for name in names if name.strip()}

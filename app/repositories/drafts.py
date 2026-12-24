@@ -1,0 +1,138 @@
+"""Runs of the draft workflow, their drafts, and what the calls to a model cost."""
+
+from collections.abc import Collection, Sequence
+from datetime import datetime, timedelta
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import ColumnElement, Text, cast, delete, exists, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.models import (
+    CHECKPOINT_TABLES,
+    Draft,
+    DraftRun,
+    DraftRunStatus,
+    DraftStatus,
+    ModelCall,
+)
+
+_ALL_COSTS = "draft_costs"
+
+
+def lock_requests(session: Session, user_id: UUID) -> None:
+    """One new run of a person at a time may be counted, until the transaction ends."""
+    _lock(session, f"drafts:{user_id}")
+
+
+def lock_costs(session: Session) -> None:
+    """One reservation at a time, over all workers. It is held only for a moment."""
+    _lock(session, _ALL_COSTS)
+
+
+def _lock(session: Session, name: str) -> None:
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(name, 0))))
+
+
+def nth_newest_run(session: Session, user_id: UUID, since: datetime, n: int) -> datetime | None:
+    """When the person's n-th newest run since then was asked for, if there are that many."""
+    return session.scalar(
+        select(DraftRun.created_at)
+        .where(DraftRun.requested_by_user_id == user_id, DraftRun.created_at > since)
+        .order_by(DraftRun.created_at.desc())
+        .offset(n - 1)
+        .limit(1)
+    )
+
+
+def _of_person(user_id: UUID) -> ColumnElement[bool]:
+    runs = select(DraftRun.id).where(DraftRun.requested_by_user_id == user_id)
+    return ModelCall.run_id.in_(runs)
+
+
+def cost_since(session: Session, since: datetime, user_id: UUID | None = None) -> Decimal:
+    """What was spent and reserved, by one person or by everyone."""
+    query = select(func.coalesce(func.sum(ModelCall.cost), 0)).where(ModelCall.started_at > since)
+    if user_id is not None:
+        query = query.where(_of_person(user_id))
+    return Decimal(session.scalar(query))
+
+
+def frees_enough_at(
+    session: Session, since: datetime, excess: Decimal, period: timedelta, user_id: UUID | None
+) -> datetime | None:
+    """When enough old calls are out of the period to have `excess` less in it."""
+    freed = func.sum(ModelCall.cost).over(order_by=(ModelCall.started_at, ModelCall.id))
+    query = select(ModelCall.started_at, freed.label("freed")).where(ModelCall.started_at > since)
+    if user_id is not None:
+        query = query.where(_of_person(user_id))
+    calls = query.subquery()
+    started = session.scalar(select(func.min(calls.c.started_at)).where(calls.c.freed >= excess))
+    return started + period if started else None
+
+
+def calls_and_cost(session: Session, run_id: UUID) -> tuple[int, Decimal]:
+    calls, cost = session.execute(
+        select(func.count(), func.coalesce(func.sum(ModelCall.cost), 0)).where(
+            ModelCall.run_id == run_id
+        )
+    ).one()
+    return calls, Decimal(cost)
+
+
+# --- Runs -----------------------------------------------------------------------
+
+
+def lock_run(session: Session, run_id: UUID) -> DraftRun | None:
+    query = select(DraftRun).where(DraftRun.id == run_id).with_for_update()
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
+def lock_unfinished(session: Session, case_id: UUID) -> DraftRun | None:
+    """The run of this case that is queued or running."""
+    query = select(DraftRun).where(DraftRun.case_id == case_id, DraftRun.finished_at.is_(None))
+    return session.scalar(query.with_for_update().execution_options(populate_existing=True))
+
+
+def due(session: Session, now: datetime, limit: int, skip: Collection[UUID]) -> Sequence[UUID]:
+    """Runs to start or go on with, also after the worker that had them died. Oldest first."""
+    return session.scalars(
+        select(DraftRun.id)
+        .where(
+            DraftRun.status.in_((DraftRunStatus.QUEUED, DraftRunStatus.RUNNING)),
+            or_(DraftRun.next_attempt_at.is_(None), DraftRun.next_attempt_at <= now),
+            DraftRun.id.not_in(skip),
+        )
+        .order_by(DraftRun.created_at, DraftRun.id)
+        .limit(limit)
+    ).all()
+
+
+def lock_open_drafts(session: Session, case_id: UUID) -> Sequence[Draft]:
+    return session.scalars(
+        select(Draft)
+        .join(DraftRun, DraftRun.id == Draft.run_id)
+        .where(DraftRun.case_id == case_id, Draft.status == DraftStatus.OPEN)
+        .with_for_update(of=Draft)
+    ).all()
+
+
+# --- Checkpoints of LangGraph -----------------------------------------------------
+
+
+def delete_checkpoints(session: Session, run_id: UUID) -> None:
+    for table in CHECKPOINT_TABLES:
+        session.execute(delete(table).where(table.c.thread_id == str(run_id)))
+
+
+def finished_with_checkpoints(
+    session: Session, _now: datetime, limit: int, skip: Collection[UUID]
+) -> Sequence[UUID]:
+    """Left behind by a worker that was slower than the one that finished the run."""
+    checkpoints = CHECKPOINT_TABLES[0]
+    is_left = exists().where(checkpoints.c.thread_id == cast(DraftRun.id, Text))
+    return session.scalars(
+        select(DraftRun.id)
+        .where(DraftRun.finished_at.is_not(None), is_left, DraftRun.id.not_in(skip))
+        .limit(limit)
+    ).all()

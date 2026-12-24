@@ -7,7 +7,7 @@ takes the document before its version, which prevents deadlocks.
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import Row, and_, func, or_, select
+from sqlalchemy import ColumnElement, Row, and_, func, or_, select
 from sqlalchemy.orm import Session, defer, undefer
 
 from app.models import (
@@ -101,25 +101,38 @@ def published_version(session: Session, document_id: UUID) -> DocumentVersion | 
     )
 
 
-def readable_versions(
-    session: Session, readers: Collection[DocumentReaders], roles: Collection[RoleName], limit: int
-) -> Sequence[UUID]:
-    """Published versions for these readers or naming one of these roles, at most `limit`."""
+def _is_for(
+    readers: Collection[DocumentReaders], roles: Collection[RoleName]
+) -> ColumnElement[bool]:
     names_a_role = (
         select(DocumentRole.document_id)
         .where(DocumentRole.document_id == Document.id, DocumentRole.role.in_(roles))
         .exists()
     )
+    return or_(
+        Document.readers.in_(readers),
+        and_(Document.readers == DocumentReaders.ROLES, names_a_role),
+    )
+
+
+def readable_versions(
+    session: Session,
+    scopes: Collection[tuple[Collection[DocumentReaders], Collection[RoleName]]],
+    limit: int,
+) -> Sequence[UUID]:
+    """Published versions, at most `limit`, that are in every one of these scopes.
+
+    A document is in a scope if it is for one of the readers, or names one of the roles.
+    """
+    if not scopes:
+        return []
     return session.scalars(
         select(DocumentVersion.id)
         .join(Document, Document.id == DocumentVersion.document_id)
         .where(
             DocumentVersion.status == VersionStatus.PUBLISHED,
             Document.removed_at.is_(None),
-            or_(
-                Document.readers.in_(readers),
-                and_(Document.readers == DocumentReaders.ROLES, names_a_role),
-            ),
+            *(_is_for(readers, roles) for readers, roles in scopes),
         )
         .limit(limit)
     ).all()

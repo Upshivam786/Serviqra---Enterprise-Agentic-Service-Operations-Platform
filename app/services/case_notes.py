@@ -16,7 +16,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import CaseEvent, CaseEventType, CaseNote, CaseStatus, CaseVisibility
+from app.models import Case, CaseEvent, CaseEventType, CaseNote, CaseStatus, CaseVisibility
 from app.models.case import MAX_TEXT_LENGTH
 from app.repositories import cases as case_repository
 from app.services import audit, case_policy
@@ -147,9 +147,34 @@ def _record_resumption(
     )
 
 
+def latest_notes(
+    session: Session,
+    caller: CallerContext,
+    case_id: UUID,
+    visibility: CaseVisibility,
+    limit: int,
+    *,
+    up_to_seq: int,
+) -> NotePage:
+    """The newest notes of one visibility, oldest first, without those saved later on."""
+    case = _viewable(session, caller, case_id, {"limit": limit, "latest": True})
+    if visibility not in case_policy.visible_visibilities(caller, CaseFacts.of(case)):
+        return NotePage(notes=[], total=0)
+    notes, total = case_repository.latest_notes(session, case_id, visibility, limit, up_to_seq)
+    return NotePage(notes=notes, total=total)
+
+
 def list_notes(
     session: Session, caller: CallerContext, case_id: UUID, limit: int, offset: int
 ) -> NotePage:
+    case = _viewable(session, caller, case_id, {"limit": limit, "offset": offset})
+    visible = case_policy.visible_visibilities(caller, CaseFacts.of(case))
+    notes, total = case_repository.list_notes(session, case_id, visible, limit, offset)
+    return NotePage(notes=notes, total=total)
+
+
+def _viewable(session: Session, caller: CallerContext, case_id: UUID, details: dict) -> Case:
+    """The case, if the caller may see it. Records the read where that is required."""
     case = case_repository.get_any(session, case_id)
     if case_policy.read_requires_audit(caller):
         # Committed before returning: if this fails, no note is released.
@@ -159,16 +184,12 @@ def list_notes(
             entity_type="case",
             entity_id=case_id,
             actor_user_id=caller.user_id,
-            details={"found": case is not None, "limit": limit, "offset": offset},
+            details={"found": case is not None} | details,
         )
         session.commit()
     if case is None:
         raise CaseNotFoundError
-    facts = CaseFacts.of(case)
-    denial = case_policy.deny_view(caller, facts)
+    denial = case_policy.deny_view(caller, CaseFacts.of(case))
     if denial:
         raise denial
-    notes, total = case_repository.list_notes(
-        session, case_id, case_policy.visible_visibilities(caller, facts), limit, offset
-    )
-    return NotePage(notes=notes, total=total)
+    return case

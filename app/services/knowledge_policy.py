@@ -84,16 +84,42 @@ def reader_scope(caller: CallerContext) -> ReaderScope:
     return ReaderScope(readers=frozenset(readers), roles=roles)
 
 
+# What every customer may read, whoever is asking.
+CUSTOMER_SCOPE = ReaderScope(
+    readers=frozenset({DocumentReaders.EVERYONE}), roles=frozenset({RoleName.CUSTOMER})
+)
+
+
+def reader_scopes(caller: CallerContext, *, for_customers: bool) -> tuple[ReaderScope, ...]:
+    """A document must be in all of them. `for_customers` can only take some away:
+
+    what goes into a reply must be readable for the caller and for customers (D60).
+    """
+    scope = reader_scope(caller)
+    return (scope, CUSTOMER_SCOPE) if for_customers else (scope,)
+
+
 def deny_search(caller: CallerContext) -> DomainError | None:
     """Everyone with a role may search, within what they may read."""
     return None if _roles(caller) else DocumentPermissionError()
 
 
-def may_find(caller: CallerContext, document: DocumentFacts, status: VersionStatus) -> bool:
+def may_find(
+    caller: CallerContext,
+    document: DocumentFacts,
+    status: VersionStatus,
+    *,
+    for_customers: bool = False,
+) -> bool:
     """Whether a search may return a passage of this version to this caller."""
     if document.is_removed or status is not VersionStatus.PUBLISHED:
         return False
-    scope = reader_scope(caller)
+    return all(
+        _covers(scope, document) for scope in reader_scopes(caller, for_customers=for_customers)
+    )
+
+
+def _covers(scope: ReaderScope, document: DocumentFacts) -> bool:
     if document.readers is DocumentReaders.ROLES:
         return bool(document.roles & scope.roles)
     return document.readers in scope.readers

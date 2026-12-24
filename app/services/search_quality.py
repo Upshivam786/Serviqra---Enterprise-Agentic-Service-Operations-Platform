@@ -122,7 +122,7 @@ def ask_all(
         if question.asker is not RoleName.CUSTOMER:
             readers.add(DocumentReaders.STAFF)
         versions = document_repository.readable_versions(
-            session, readers, {question.asker}, MAX_DOCUMENTS
+            session, [(readers, {question.asker})], MAX_DOCUMENTS
         )
         session.commit()
         vector = engine.embedder.embed_question(question.question)

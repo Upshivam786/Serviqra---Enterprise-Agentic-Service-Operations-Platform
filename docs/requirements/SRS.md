@@ -234,7 +234,7 @@ Refund execution in the MVP must be simulated.
 | Frontend | React + TypeScript |
 | Agent orchestration | LangGraph |
 | LLM platform | OpenRouter |
-| Initial model family | Embeddings: Gemini (`google/gemini-embedding-001`). Chat: OpenAI GPT (`openai/gpt-4.1-mini`) |
+| Initial model family | Embeddings: Gemini (`google/gemini-embedding-001`). Chat: OpenAI GPT (`openai/gpt-6-luna`) |
 | Primary database | PostgreSQL |
 | Vector database | Qdrant |
 | Cache | Redis |
@@ -373,21 +373,31 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 |---|---|---|
 | FR-001 | Complete | `POST /api/v1/cases`. Only customers create cases, by approved decision. |
 | FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
-| FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The system does not classify, and intent is never set. |
-| FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The system does not assess it. |
+| FR-003 | Partial | The customer's chosen category is stored, and the assigned agent or a manager can change it. The draft worker suggests a category, but nobody can accept it yet, and its quality is not measured. Intent is never set. |
+| FR-004 | Partial | Every case gets the default priority, medium, and the assigned agent or a manager can change it. The draft worker suggests one, but nobody can accept it yet, and its quality is not measured. |
 | FR-005 | Complete | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Proposing a refund moves a case to waiting for approval, and every way that request can end returns it to in progress. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
+| FR-010 | Complete | AI drafts are made by a LangGraph workflow in a worker of its own. |
+| FR-011 | Partial | Code coordinates the steps for classification, investigation and knowledge (design section 2). Drafting a reply is missing. |
+| FR-012 | Partial | Each step has fixed instructions, one form for its answer and its own list of reading tools. The steps that write and check a reply are missing. |
+| FR-013 | Complete | The steps exchange one typed state of IDs and checked answers, saved after each step and encrypted. |
+| FR-014 | Complete | Code branches on checked values: go on, ask once more, hand over to a person, or stop. |
+| FR-015 | Complete | A failed run leaves the case unchanged and keeps what was finished. Tested with a crash at every step, simultaneous workers, lost access, and models that refuse, fail or answer wrongly. |
+| FR-016 | Partial | Every run is stored with its last step, attempts, result and model calls, and its start and end are audited. Nobody can read this through the API yet. |
 | FR-017 | Complete | Administrators create documents and upload versions. Only the uploader can approve one (D42), and only approved versions are published. |
 | FR-018 | Complete | Text, Markdown and PDF files, read in a separate process with limits. Scans, encrypted, damaged and too long files are refused with a reason. |
 | FR-019 | Complete | Documents are split into passages and embedded with a real model through OpenRouter (D50). That is off by default and limited to sample data (D55). |
 | FR-020 | Complete | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL from which Qdrant is repaired or rebuilt. |
+| FR-021 | Partial | The workflow asks up to two questions about policies and searches documents that the agent and customers may both read. How well it does this with a real model is not measured. |
+| FR-022 | Partial | Literal quotations with their passage and version are checked by code and saved. There is no reply yet that shows them. |
+| FR-023 | Partial | A question that the documents do not fully answer ends as a handover to a person. No route shows that yet, and its quality is not measured. |
 | FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
-| FR-025 | Partial | The controlled tools exist. No agent uses them yet. |
+| FR-025 | Partial | The draft workflow reads cases, orders, customers and documents through the tools. Messages, notes and quoted passages come from the same services, with the same permissions. No agent changes anything yet. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
-| FR-027 | Partial | Every tool call checks the current permissions of its user. Agents have no permissions of their own yet. |
+| FR-027 | Partial | Every tool call checks the current permissions of its user, and each step of the draft workflow can use only its own reading tools. Agents that act do not exist yet. |
 | FR-028 | Complete | Refunds, the only sensitive operation so far, run only after a manager other than the proposer approves. No route, command or tool runs one directly. |
 | FR-029 | Complete | Every tool returns either a result with fixed fields or an error with a code and whether to retry. |
 | FR-030 | Complete | Case creation, assignment, claims, status changes, category and priority changes, notes, and every step of a refund, including those of the background worker, are audited. So is every tool call, including refused ones, with its tool, user, result and request ID. |
@@ -406,7 +416,11 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
 | FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, every tool call, and every change to and look at a document. Later phases add more sensitive actions. |
-| FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data and cannot be searched yet. Memory and workflows do not exist yet. |
+| FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data. The draft workflow reads only the case it was asked about, as the person who asked, and only cases of synthetic customers. Memory does not exist yet. |
+| FR-053 | Complete | Each run has an ID, which is in its log lines, its model calls and its audit records. |
+| FR-056 | Complete | Tokens and cost of every model call are stored. An unknown cost counts as the highest possible one. Tested against stand-ins, not yet with a real provider. |
+| FR-057 | Partial | Failed calls and runs are stored and logged with a fixed code. No route or screen shows them yet. |
+| FR-059 | Partial | Logs, audit records and stored errors hold no text of cases, prompts, answers or documents, and sending traces to LangSmith is switched off in code. Traces do not exist yet (D61). |
 
 ### Decisions on case changes
 
@@ -474,3 +488,23 @@ Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.m
 - **D56, lowest score:** it stays 0.58 until new questions support another one. A second set of questions supported none: no single score meets every target, and 0.58 never hid the right policy.
 - **D57, production:** OpenRouter is refused in production until its data handling is settled.
 - **D58, limit on searches:** one person may start 10 searches in any 60 seconds and 200 in any 24 hours, through the API and the tools together. Both are settings. Beyond that the answer is `search_limit_reached` (429) with the time to wait.
+
+### Decisions on AI drafts
+
+Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-agents.md) describes how they fit together.
+
+- **D59, chat model:** `openai/gpt-6-luna` replaces `openai/gpt-4.1-mini`, which OpenAI shuts down on 14 January 2027. `anthropic/claude-haiku-5.5` is measured on the same cases for comparison. This changes section 5.
+- **D60, sources of a reply:** a reply may use and cite only documents that customers may read.
+- **D61, Langfuse:** it waits for Phase 8. Until then our own records hold the steps, tokens, cost, time and errors of each run. FR-054 and acceptance criterion 12 stay open.
+- **D62, new parts:** migration 0007, a separate `draft-worker`, and the mark `customers.is_sample`, which only the `seed` command sets. Cases of customers without it never go to a model.
+- **D63, who classifies:** a category and priority that the AI suggests and a person accepts fulfil the category part of FR-003, and FR-004. Intent stays open until the intents are chosen.
+- **D64, limits:** those of section 8 of the design, all of them settings. Slices 9 and 10 may cost at most $3 together.
+- **D65, targets:** those of section 9 of the design. The owner, or a person they name, checks the labels of the example cases before anything is run.
+- **D66, half an answer:** if the documents do not answer every question, no reply is drafted and a person takes over.
+- **D67, texts of drafts:** they are deleted 90 days after the decision, until Phase 6 sets the periods. The numbers and decisions stay.
+- **D68, reads without a tool:** the draft workflow reads messages, notes and quoted passages through the existing services, not through a tool, with the same permissions of the agent who asked.
+- **D69, saved steps:** the steps of unfinished drafts are encrypted with AES-256-GCM. The key is derived from `JWT_SECRET_KEY`. Changing that secret ends unfinished drafts as failed, and staff are asked to request the draft again.
+- **D70, counting tokens:** the limit of 8,000 tokens uses a careful estimate, because the model's own way of counting is not public. The money limits count every byte as a token and do not depend on it. Slice 9 compares the estimate with the real numbers.
+- **D71, more than two policy questions:** the model gets one more try. If it still lists more than two, a person takes over with the reason "more than two policy questions". The category, the summary and every question are kept. No question is ever dropped silently.
+- **D72, cost of searches:** it does not count towards the limits on cost. It is below $0.00001 per draft, and the limit on searches covers it.
+- **D73, searches per attempt:** the limit of two searches applies to each attempt of a draft. With three attempts there can be six, and each counts towards the person's limit on searches.

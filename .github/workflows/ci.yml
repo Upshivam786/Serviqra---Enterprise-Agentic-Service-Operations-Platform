@@ -114,7 +114,7 @@ jobs:
             echo "EMBEDDING_PROVIDER=fake"
           } >> "$GITHUB_ENV"
       - name: Start the stack
-        run: docker compose up --build --detach --wait --wait-timeout 180 api worker knowledge-worker
+        run: docker compose up --build --detach --wait --wait-timeout 180 api worker knowledge-worker draft-worker
       - name: Check health and authentication
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8000/health

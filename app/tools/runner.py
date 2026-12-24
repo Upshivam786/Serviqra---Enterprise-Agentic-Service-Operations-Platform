@@ -12,7 +12,7 @@ import logging
 import time
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -99,13 +99,17 @@ class ToolRunner:
         self._search_engine = search_engine
 
     @classmethod
-    def of(cls, settings: Settings, session_factory: SessionFactory) -> "ToolRunner":
+    def of(
+        cls, settings: Settings, session_factory: SessionFactory, *, for_customers: bool = False
+    ) -> "ToolRunner":
+        """`for_customers` narrows searches to what customers may read too."""
+        engine = build_search_engine(settings)
         return cls(
             session_factory,
             ApprovalRules.of(settings),
             hash_key=settings.tool_call_key,
             timeout_seconds=settings.tool_timeout_seconds,
-            search_engine=build_search_engine(settings),
+            search_engine=engine and replace(engine, for_customers=for_customers),
         )
 
     def call(self, context: ToolContext, tool: str, arguments: Mapping[str, Any]) -> ToolResult:

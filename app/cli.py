@@ -7,7 +7,8 @@ Commands that change accounts or teams ask for an administrator's password.
 The one exception is `create-user --bootstrap`, for the first administrator.
 `worker` runs the background worker, and `worker-health` reports whether the one
 in the same container is working. `knowledge-worker` and `knowledge-worker-health`
-do the same for documents. `rebuild-index` replaces the search index, for example
+do the same for documents, and `draft-worker` and `draft-worker-health` for AI drafts.
+`rebuild-index` replaces the search index, for example
 after a change of the embedding model; searches use the old one until then.
 `measure-search` measures how well the sample policies are found.
 """
@@ -20,7 +21,7 @@ from uuid import UUID
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
-from app import knowledge_worker, worker
+from app import draft_worker, knowledge_worker, worker
 from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging
 from app.db import build_engine, build_session_factory
@@ -80,6 +81,8 @@ def _parse_args() -> argparse.Namespace:
     commands.add_parser("measure-search", help="ask the fixed questions on the sample policies")
     commands.add_parser("rebuild-index", help="fill a new search index from PostgreSQL")
     commands.add_parser("knowledge-worker-health", help="the same check for the knowledge worker")
+    commands.add_parser("draft-worker", help="make the AI drafts that support agents asked for")
+    commands.add_parser("draft-worker-health", help="the same check for the draft worker")
     return parser.parse_args()
 
 
@@ -220,10 +223,18 @@ def main() -> None:
         heartbeat = knowledge_worker.HEARTBEAT
         is_healthy = worker.is_healthy(settings.worker_poll_seconds, heartbeat)
         sys.exit(0 if is_healthy else "Knowledge worker is not healthy")
+    if args.command == "draft-worker-health":
+        is_healthy = worker.is_healthy(settings.worker_poll_seconds, draft_worker.HEARTBEAT)
+        sys.exit(0 if is_healthy else "Draft worker is not healthy")
     engine = build_engine(settings)
-    if args.command in ("worker", "knowledge-worker"):
+    workers = {
+        "worker": worker,
+        "knowledge-worker": knowledge_worker,
+        "draft-worker": draft_worker,
+    }
+    if args.command in workers:
         configure_logging(settings.log_level)
-        (worker if args.command == "worker" else knowledge_worker).run(settings, engine)
+        workers[args.command].run(settings, engine)
         return
     session_factory = build_session_factory(engine)
 

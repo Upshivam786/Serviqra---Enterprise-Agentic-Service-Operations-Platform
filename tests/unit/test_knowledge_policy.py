@@ -215,3 +215,16 @@ def test_file_limits(name, default, wrong):  # D47
     for value in wrong:
         with pytest.raises(ValidationError):
             make_settings(**{name: value})
+
+
+@every_caller
+def test_what_may_go_into_a_reply(name):  # D60
+    """Only what the caller and every customer may read. Never more than without it."""
+    caller = CALLERS[name]
+    every = [document(D.EVERYONE), document(D.STAFF), document(D.ROLES)]
+    every += [document(D.ROLES, *pair) for n in (1, 2) for pair in combinations(R, n)]
+    for facts in every:
+        narrowed = policy.may_find(caller, facts, V.PUBLISHED, for_customers=True)
+        for_customer = policy.may_find(CALLERS["customer"], facts, V.PUBLISHED)
+        assert narrowed is (policy.may_find(caller, facts, V.PUBLISHED) and for_customer)
+    assert not policy.may_find(caller, document(D.STAFF), V.PUBLISHED, for_customers=True)

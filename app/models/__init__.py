@@ -21,7 +21,22 @@ from app.models.case import (
     CaseStatus,
     CaseVisibility,
 )
+from app.models.checkpoint import CHECKPOINT_TABLES
 from app.models.customer import Customer
+from app.models.draft import (
+    Draft,
+    DraftCitation,
+    DraftDecision,
+    DraftOutcome,
+    DraftPart,
+    DraftRun,
+    DraftRunStatus,
+    DraftStatus,
+    DraftStep,
+    HandoverReason,
+    ModelCall,
+    RejectionReason,
+)
 from app.models.knowledge import (
     ChunkEmbedding,
     Document,
@@ -81,4 +96,17 @@ __all__ = [
     "UserRole",
     "VersionIndexing",
     "VersionStatus",
+    "CHECKPOINT_TABLES",
+    "Draft",
+    "DraftCitation",
+    "DraftDecision",
+    "DraftOutcome",
+    "DraftPart",
+    "DraftRun",
+    "DraftRunStatus",
+    "DraftStatus",
+    "DraftStep",
+    "HandoverReason",
+    "ModelCall",
+    "RejectionReason",
 ]

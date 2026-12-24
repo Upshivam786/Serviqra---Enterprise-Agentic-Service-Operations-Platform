@@ -158,3 +158,59 @@ def test_the_application_does_not_start_with_invalid_values(monkeypatch, tmp_pat
     finally:
         get_settings.cache_clear()
     assert "refund_agent_limit" in str(error.value)
+
+
+# --- Drafts (D59, D64) ------------------------------------------------------------
+
+KNOWLEDGE = {
+    "embedding_provider": "fake",
+    "qdrant_url": "http://qdrant.invalid:6333",
+    "qdrant_api_key": "synthetic-key-31x",
+}
+OPENROUTER = {"llm_api_url": "https://openrouter.ai/api/v1", "llm_api_key": "synthetic-key"}
+
+
+def test_drafts_are_off_by_default():
+    settings = make_settings(**KNOWLEDGE, **OPENROUTER)
+    assert settings.chat_provider == "off" and settings.llm_model == "openai/gpt-6-luna"
+
+
+@pytest.mark.parametrize("provider", ["fake", "openrouter"])
+def test_drafts_need_the_search_and_never_run_in_production(provider):
+    with pytest.raises(ValidationError, match="CHAT_PROVIDER needs EMBEDDING_PROVIDER"):
+        make_settings(chat_provider=provider, **OPENROUTER)
+    assert make_settings(chat_provider=provider, **KNOWLEDGE, **OPENROUTER)
+    with pytest.raises(ValidationError, match="not allowed in production"):
+        make_settings(chat_provider=provider, environment="production", **KNOWLEDGE, **OPENROUTER)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"llm_api_key": ""},
+        {"llm_api_url": ""},
+        {"llm_api_url": "https://openrouter.ai.example/api/v1"},
+        {"llm_api_url": "http://openrouter.ai/api/v1"},
+        {"llm_api_key": "replace-me"},
+        {"llm_model": "no-provider"},
+    ],
+)
+def test_real_drafts_need_a_complete_setting(change):
+    with pytest.raises(ValidationError):
+        make_settings(chat_provider="openrouter", **KNOWLEDGE, **OPENROUTER | change)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "draft_max_calls",
+        "draft_max_cost",
+        "draft_limit_per_hour",
+        "draft_total_cost_per_day",
+        "llm_input_price",
+    ],
+)
+def test_no_limit_can_be_switched_off(name):
+    for value in (0, -1):
+        with pytest.raises(ValidationError):
+            make_settings(**{name: value})
