@@ -249,6 +249,12 @@ def save_embeddings(session: Session, index_id: UUID, vectors: Mapping[UUID, lis
     session.execute(insert(ChunkEmbedding).values(rows).on_conflict_do_nothing())
 
 
+def not_published_yet(session: Session) -> Sequence[UUID]:
+    """Approved versions that are still being put into the index."""
+    query = select(DocumentVersion.id).where(DocumentVersion.status == VersionStatus.INDEXING)
+    return session.scalars(query).all()
+
+
 def reuse_embeddings(session: Session, version_id: UUID, index: SearchIndex) -> None:
     """Copy what another index with the same model and splitter already has."""
     other = aliased(SearchIndex)

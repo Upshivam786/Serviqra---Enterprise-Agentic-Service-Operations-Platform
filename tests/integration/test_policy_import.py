@@ -232,10 +232,24 @@ def test_from_the_import_to_a_search(engine, store, do, people, make_worker, run
         monkeypatch.setattr("app.cli.build_session_factory", lambda _: lambda: session)
         monkeypatch.setattr("app.cli.get_settings", base.search_settings)
         out = run_cli("measure-search", password=None)
+        # Searches use the score of the index, so another one would measure nothing real.
+        monkeypatch.setattr(FakeEmbedder, "min_score", 0.3)
+        with pytest.raises(SystemExit, match="rebuild-index"):
+            run_cli("measure-search", password=None)
+        monkeypatch.undo()
+        monkeypatch.setattr("app.cli.build_session_factory", lambda _: lambda: session)
+        monkeypatch.setattr("app.cli.get_settings", base.search_settings)
+        # Without one of them, the numbers would mean something else.
+        window = session.scalars(select(Document).where(Document.title == "Return window")).one()
+        window.readers = DocumentReaders.STAFF
+        session.commit()
+        with pytest.raises(SystemExit, match="first: Return window$"):
+            run_cli("measure-search", password=None)
     assert "hidden_shown: 0 (target 0)" in out and "right_first" in out
 
 
 def test_measuring_needs_embeddings_and_an_index(run_cli, monkeypatch):
+    monkeypatch.setattr(quality, "missing_policies", lambda _: [])
     with pytest.raises(SystemExit, match="Embeddings are off"):
         run_cli("measure-search", password=None)
     monkeypatch.setattr("app.cli.get_settings", base.search_settings)

@@ -243,7 +243,7 @@ Its failures have stable codes, for logs and administrators:
 |---|---|---|
 | Which providers offer the model? | Google Vertex AI (`us-central1`) and Google AI Studio | [Model endpoints](https://openrouter.ai/api/v1/models/google/gemini-embedding-001/endpoints) |
 | Price | $0.15 per million input tokens | Same |
-| Can a smaller vector be asked for? | There is a `dimensions` field. Which sizes this model accepts is not documented | [Embeddings](https://openrouter.ai/docs/api/reference/embeddings) |
+| Can a smaller vector be asked for? | There is a `dimensions` field. Which sizes this model accepts is not documented. **768 works**, as a real call showed | [Embeddings](https://openrouter.ai/docs/api/reference/embeddings) |
 | Providers that do not collect data | `provider.data_collection: "deny"` | [Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) |
 
 **Cost:** the sample policies are under 1,000 tokens. Even a million tokens a month costs $0.15. Qdrant runs in our own Docker for free.
@@ -274,6 +274,24 @@ A fixed set of 40 questions on the sample policies, written before any tuning:
 | Crash recovery, rebuild, two workers | The lowest score, and so "nothing found" for real questions |
 | Splitting, citations, file checks, errors | Every quality percentage |
 | Speed of PostgreSQL and Qdrant | Total time per search, and cost |
+
+### Results, 24 December 2026
+
+With `google/gemini-embedding-001`, 768 dimensions and the eight sample policies. As planned, the tuning half chose the lowest score: 0.58. The measuring half then gave:
+
+| Measured | Result | Target | |
+|---|---|---|---|
+| Right policy first | 12 of 12, 100% | 75% | Met |
+| Right policy in the first three | 12 of 12, 100% | 90% | Met |
+| Nothing found, for questions that no policy answers | 0 of 4, **0%** | 80% | **Missed** |
+| Hidden passages shown | 0 | 0 | Met |
+
+- **What failed:** "What are your opening hours?", "Do you have a shop in Berlin?", "Are you hiring at the moment?" and "Is there a discount for students?" each returned one to three passages that do not answer them, with scores from 0.58 to 0.60.
+- **Why:** the scores lie close together. In the tuning half, unanswerable questions reached at most 0.571, and the right policy scored at least 0.614. Four questions are too few to place the limit well between them: in the measuring half, unanswerable ones reached 0.596.
+- **0.60 would have met every target** in both halves. It is not used, because it could only be chosen after looking at the measuring half, which would then prove nothing. It should be tried with new questions.
+- In the tuning half, one question had its policy third instead of first: "My parcel never came. Am I able to ask for my money back?".
+- **Consequence:** a search may return passages that do not answer the question. Phase 5 has to judge that (FR-023), as section 10 says.
+- **Time:** a search took about 1.8 seconds, almost all of it for the embedding.
 
 ### The sample policies
 

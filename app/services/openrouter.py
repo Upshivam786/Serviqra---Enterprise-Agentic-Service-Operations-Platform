@@ -10,6 +10,7 @@ import logging
 import math
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from typing import Any
 
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 QUESTION_SECONDS = 5
 PASSAGES_SECONDS = 30
 MAX_RESPONSE_BYTES = 50_000_000
+MAX_CALLS = 40  # as many as the API has threads for requests
 
 _CODES: dict[int, tuple[str, bool]] = {
     401: ("embedding_invalid_key", False),
@@ -57,6 +59,7 @@ class OpenRouterEmbedder:
         self.model = model
         self.dimensions = dimensions
         self.min_score = min_score
+        self._threads = ThreadPoolExecutor(MAX_CALLS, thread_name_prefix="openrouter")
         self._client = httpx.Client(
             headers={"Authorization": f"Bearer {key.get_secret_value()}"},
             follow_redirects=False,
@@ -85,7 +88,19 @@ class OpenRouterEmbedder:
         return vectors
 
     def _post(self, body: dict[str, Any], seconds: float) -> Any:
-        """The answer's JSON. Everything that goes wrong is an EmbeddingError."""
+        """The answer's JSON. Everything that goes wrong is an EmbeddingError.
+
+        The timeouts of `httpx` are for each step, such as connecting, and add up.
+        So the call runs in a thread of its own, and is given up after `seconds`.
+        """
+        call = self._threads.submit(self._call, body, seconds)
+        try:
+            return call.result(timeout=seconds)
+        except TimeoutError:
+            call.cancel()  # if it has not started yet, it is never paid for
+            raise EmbeddingError("embedding_timeout") from None
+
+    def _call(self, body: dict[str, Any], seconds: float) -> Any:
         deadline = time.monotonic() + seconds
         content = bytearray()
         try:

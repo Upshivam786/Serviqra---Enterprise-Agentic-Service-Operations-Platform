@@ -7,6 +7,7 @@ is saved. The question is never stored or logged.
 """
 
 import logging
+import time
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -40,6 +41,7 @@ MAX_RESULTS = 5
 MAX_DOCUMENTS = 2000
 QDRANT_SECONDS = 3
 # How often to look again after something changed during the search.
+SECONDS_FOR_ROUNDS = 9  # none starts later, to stay within the time limit of a tool
 ROUNDS = 3
 
 
@@ -102,7 +104,11 @@ def _find(
 ) -> Sequence[FoundPassage]:
     vector: list[float] | None = None
     refused: set[UUID] = set()
+    deadline = time.monotonic() + SECONDS_FOR_ROUNDS
     for _ in range(ROUNDS):
+        if time.monotonic() > deadline:
+            _log("too_slow")
+            raise SearchUnavailableError
         scope = knowledge_policy.reader_scope(caller)
         version_ids = document_repository.readable_versions(
             session, scope.readers, scope.roles, MAX_DOCUMENTS + 1

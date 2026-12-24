@@ -19,7 +19,7 @@ from app.models import (
 from app.repositories.users import get_role
 from app.services import documents, knowledge_indexing, knowledge_rebuild, knowledge_search
 from app.services.embeddings import EmbeddingError, FakeEmbedder
-from app.services.errors import SearchUnavailableError
+from app.services.errors import ConcurrentUpdateError, SearchUnavailableError
 from app.services.knowledge_rebuild import RebuildError
 from app.services.knowledge_search import SearchEngine
 from app.services.vector_store import VectorStore
@@ -210,6 +210,75 @@ def test_a_rebuild_whose_collection_was_lost_starts_again(
     assert_only_the_active_index_is_left(engine, qdrant)
 
 
+def test_an_interrupted_rebuild_copies_everything_again(engine, qdrant, store, library, rebuild):
+    """Qdrant may have lost what an earlier attempt had already finished."""
+    with pytest.raises(CrashError):
+        rebuild(store=Dying(store, "count", "after", 3))
+    (building,) = indexes(engine)[IndexState.BUILDING]
+    for version in library:
+        store.delete(building.collection, version.id)
+    assert rebuild(NoEmbeddings()) == 3
+    assert indexes(engine)[IndexState.ACTIVE][0].id == building.id
+    assert points(engine, qdrant) == expected(engine, library)
+
+
+def test_a_rebuild_may_fail_any_number_of_times(engine, qdrant, store, library, rebuild):
+    """The five attempts are a rule for uploads, not for a rebuild."""
+    for _ in range(knowledge_indexing.MAX_ATTEMPTS + 1):
+        with pytest.raises(CrashError):
+            rebuild(store=Dying(store, "upsert", "before", 1))
+    assert rebuild() == 3
+    assert points(engine, qdrant) == expected(engine, library)
+
+
+def test_a_rebuild_uses_the_lowest_score_of_the_settings(engine, store, library, rebuild):
+    """Also one that stopped before the setting was changed."""
+
+    class Stricter(FakeEmbedder):
+        min_score = 0.9
+
+    with pytest.raises(CrashError):
+        rebuild(store=Dying(store, "count", "after", 2))
+    rebuild(Stricter())
+    assert indexes(engine)[IndexState.ACTIVE][0].min_score == 0.9
+
+
+def test_a_rebuild_keeps_the_embeddings_of_waiting_versions(
+    engine, store, library, rebuild, make_worker, make_document, upload, approve, later
+):
+    version = upload(make_document("Delta"))
+    approve(version)
+    with pytest.raises(CrashError):
+        make_worker(store=Dying(store, "upsert", "before", 1)).run_once()
+    rebuild()
+    later(timedelta(hours=1))
+    make_worker(NoEmbeddings()).run_once()
+    with Session(engine) as session:
+        assert session.get(base.DocumentVersion, version.id).status is V.PUBLISHED
+
+
+def test_a_rebuild_that_has_to_wait_too_long(library, rebuild, monkeypatch):
+    def busy(*_):
+        raise ConcurrentUpdateError
+
+    monkeypatch.setattr(knowledge_rebuild, "_activate", busy)
+    with pytest.raises(RebuildError) as error:
+        rebuild()
+    assert error.value.code == "busy"
+
+
+def test_a_running_worker_uses_the_new_index(
+    engine, qdrant, library, rebuild, make_worker, make_document, upload, approve
+):
+    worker = make_worker()
+    worker.run_once()
+    rebuild()
+    version = upload(make_document("Delta"))
+    approve(version)
+    worker.run_once()
+    assert points(engine, qdrant) == expected(engine, [*library, version])
+
+
 @pytest.mark.parametrize("kind", ["qdrant", "embeddings"])
 def test_a_rebuild_that_fails_leaves_the_old_index_in_use(
     engine, library, rebuild, find, away, kind
@@ -305,8 +374,18 @@ def test_a_new_version_published_during_a_rebuild(
     assert_only_the_active_index_is_left(engine, qdrant)
 
 
+@pytest.mark.parametrize("old_is_deleted", [True, False])
 def test_an_upload_that_is_indexed_when_the_index_is_replaced(
-    engine, qdrant, library, rebuild, make_worker, make_document, upload, approve, later
+    engine,
+    qdrant,
+    library,
+    rebuild,
+    make_worker,
+    make_document,
+    upload,
+    approve,
+    monkeypatch,
+    old_is_deleted,
 ):
     """The worker must not publish it into the old index: it would never be found."""
     version = upload(make_document("Delta"))
@@ -317,7 +396,10 @@ def test_an_upload_that_is_indexed_when_the_index_is_replaced(
             result = super().count(*args)
             if not rebuilt:
                 rebuilt.append(True)
-                rebuild(store=VectorStore(qdrant))
+                with monkeypatch.context() as patch:
+                    if not old_is_deleted:  # the moment before, or a Qdrant that is away
+                        patch.setattr(knowledge_rebuild, "drop_retired", lambda *_: None)
+                    rebuild(store=VectorStore(qdrant))
             return result
 
     rebuilt = []

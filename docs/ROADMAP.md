@@ -1,13 +1,13 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phase 3 and half of Phase 4, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
 | Phase | Goal | Needs | You provide |
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
-| 4 | Knowledge retrieval | Phase 2 | OpenRouter key, policy documents |
+| 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
 | 5 | AI agents that investigate and draft | Phases 3 and 4 | Model access and budget, Langfuse keys, labelled examples |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
@@ -35,21 +35,13 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Goal:** administrators add approved documents, and searches return only passages the reader may see.
 
-| ID | Requirement in short |
-|---|---|
-| FR-019 | Split documents and create embeddings |
-| FR-020 | Store embeddings in Qdrant |
-| FR-024 | Retrieval respects document permissions |
+**Built,** with the [design](design/phase-4-knowledge.md) and decisions D41 to D55: administrators upload, review and approve documents, and searches return only what each person may read, with the source. FR-019, FR-020 and FR-024 are complete.
 
-**Depends on:** Phase 2 for roles. Qdrant runs in Docker, so it needs no account.
+**Still open:**
 
-**You provide:** an OpenRouter key with credit, for the last slice only; and the real policy documents before real use. The rules are decisions D41 to D55.
-
-**Progress:** slices 1 to 9 of the [design](design/phase-4-knowledge.md#16-build-slices) are built: administrators upload, review and approve documents, a worker puts them into Qdrant with fake embeddings, and searches return only what each person may read. The sample policies can be imported. What is left:
-
-| Slice | Adds |
-|---|---|
-| 10 | Real embeddings, for sample data only, and measuring their quality. Needs OpenRouter |
+- **Quality target missed.** With real embeddings the right policy always came first and nothing hidden was shown, but questions that no policy answers still returned passages. See the [results](design/phase-4-knowledge.md#results-24-december-2026). Choose the lowest score again with more questions, at the latest with the real documents.
+- **Real documents** need the points under [Before real documents are uploaded](#before-real-documents-are-uploaded), and test questions of their own.
+- **Cost of searches.** With real embeddings every search is a paid call, and nothing limits how many one person makes. Add a limit before real use.
 
 **Done when:** an administrator uploads a document, a search for its subject returns the right passage with its source, and a person without permission gets no passage and no hint that one exists.
 

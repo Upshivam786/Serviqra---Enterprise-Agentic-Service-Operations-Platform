@@ -119,7 +119,7 @@ class Settings(DatabaseSettings):
     )
     # These two belong to the model. A change of any of the three needs a rebuild.
     embedding_dimensions: int = Field(default=768, ge=1, le=10_000)
-    embedding_min_score: float = Field(default=0.6, ge=-1, le=1)
+    embedding_min_score: float = Field(default=0.58, ge=-1, le=1)
     qdrant_url: str = ""
     qdrant_api_key: SecretStr = SecretStr("")
     # Limits for uploaded files (D47).

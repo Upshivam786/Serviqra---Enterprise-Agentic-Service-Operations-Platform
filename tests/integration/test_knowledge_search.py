@@ -640,6 +640,12 @@ def test_embeddings_that_fail(client, session, publish, engine_, ask, kind):
     assert outcome(ask()) == UNAVAILABLE
 
 
+def test_no_round_starts_too_late(publish, ask, monkeypatch):
+    publish("Window", ANSWER)
+    monkeypatch.setattr(knowledge_search, "SECONDS_FOR_ROUNDS", -1)
+    assert outcome(ask()) == UNAVAILABLE
+
+
 def test_a_failure_that_needs_an_administrator(client, publish, engine_, ask, caplog):
     """An invalid key, for example. "Try again shortly" would be wrong."""
     publish("Window", ANSWER)

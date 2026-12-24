@@ -8,6 +8,7 @@ they are sample data too. No text of a document is read.
 import json
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
@@ -81,6 +82,21 @@ def load_questions(data_dir: Path = DATA_DIR) -> list[Question]:
     ]
 
 
+def missing_policies(session: Session) -> list[str]:
+    """Sample policies that are not published as they are. Without them no result counts."""
+    missing = []
+    for policy in policy_import.load():
+        document = document_repository.by_title(session, policy.title)
+        version = document and document_repository.published_version(session, document.id)
+        if (
+            version is None
+            or version.sha256 != sha256(policy.content).hexdigest()
+            or document.readers is not policy.readers
+        ):
+            missing.append(policy.title)
+    return missing
+
+
 def ask_all(
     session: Session,
     engine: SearchEngine,
@@ -91,6 +107,8 @@ def ask_all(
     index = index_repository.active(session)
     if index is None or not describes(engine.embedder, index):
         raise SearchUnavailableError
+    if index.min_score != engine.embedder.min_score:
+        raise SearchUnavailableError  # searches still use another score than the settings
     answers = []
     for question in questions:
         readers = {DocumentReaders.EVERYONE}

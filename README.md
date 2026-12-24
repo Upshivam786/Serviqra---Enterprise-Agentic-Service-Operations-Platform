@@ -1,7 +1,7 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is half built: administrators upload, review and approve documents, and a second worker prepares them for the search, which comes next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, is built for sample data: administrators upload, review and approve documents, and everyone finds only what they may read.
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing the documents of the knowledge search. Those documents cannot be searched yet.
 - **Not built yet:** searching documents, AI agents and the frontend screens.
@@ -90,7 +90,7 @@ Qdrant publishes no port and accepts nobody without `QDRANT_API_KEY`.
 
 With `EMBEDDING_PROVIDER=openrouter`, the text of sample documents and **every search question** go to [OpenRouter](https://openrouter.ai/) and the provider behind it, which costs money. So it is off by default, for sample data only, and refused in production until its data handling is settled. It needs `LLM_API_URL=https://openrouter.ai/api/v1` and `LLM_API_KEY`; without them the application does not start. OpenRouter is asked to use only providers that do not collect data. If there is none, the search fails instead of relaxing that.
 
-The model, its vector size and the lowest accepted score are settings that belong together. After changing the model or the size, run `rebuild-index`. Until then, searches answer 503, because vectors of two models are never mixed.
+The model, its vector size and the lowest accepted score are settings that belong together. After changing any of them, run `docker compose exec api python -m app.cli rebuild-index`. Until then, searches answer 503 after a change of the model or the size, because vectors of two models are never mixed, and use the old score after a change of the score.
 
 `python -m app.cli measure-search` asks 40 fixed questions about the published sample policies, and compares the result with the [targets](docs/design/phase-4-knowledge.md#14-measuring-quality).
 

@@ -177,6 +177,19 @@ def test_an_answer_that_never_ends(make, monkeypatch):
     assert failure(make(httpx.Response(200, stream=Trickle()))).code == "embedding_timeout"
 
 
+def test_a_call_ends_in_time_whatever_is_slow(make, monkeypatch):
+    """Connecting, sending and waiting each have their own timeout, which add up."""
+    monkeypatch.setattr(openrouter, "QUESTION_SECONDS", 0.05)
+
+    def slow(_request):
+        time.sleep(0.5)
+        return httpx.Response(200, json=answer())
+
+    started = time.monotonic()
+    assert failure(make(slow)).code == "embedding_timeout"
+    assert time.monotonic() - started < 0.4
+
+
 def test_an_answer_that_is_too_large(make, monkeypatch):
     monkeypatch.setattr(openrouter, "MAX_RESPONSE_BYTES", 10)
     assert failure(make(answer())).code == "embedding_invalid_response"

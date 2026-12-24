@@ -131,7 +131,17 @@ services:
     command: ["python", "-m", "app.cli", "knowledge-worker"]
     environment: *knowledge-env
     healthcheck:
-      test: ["CMD", "python", "-m", "app.cli", "knowledge-worker-health"]
+      # Without our secrets: files are read in this container, by the same user.
+      test:
+        - CMD
+        - env
+        - -i
+        - PATH=/usr/local/bin:/usr/bin:/bin
+        - python
+        - -c
+        - |
+          from app import knowledge_worker, worker
+          raise SystemExit(not worker.is_healthy(${WORKER_POLL_SECONDS:-10}, knowledge_worker.HEARTBEAT))
       interval: 15s
       timeout: 10s
       start_period: 20s

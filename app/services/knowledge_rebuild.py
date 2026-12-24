@@ -19,6 +19,7 @@ from app.repositories import knowledge_index as index_repository
 from app.services import knowledge_indexing
 from app.services.case_assignment import case_change
 from app.services.embeddings import Embedder, describes, may_embed
+from app.services.errors import ConcurrentUpdateError
 from app.services.vector_store import VectorStore, VectorStoreError
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,8 @@ def rebuild(
                         raise RebuildError(failure)
         except VectorStoreError:
             raise RebuildError("search_index_unavailable") from None
+        except ConcurrentUpdateError:
+            raise RebuildError("busy") from None
         count = len(index_repository.published(session))
         session.commit()
         logger.info("search index rebuilt", extra={"index_id": str(index.id), "versions": count})
@@ -119,6 +122,11 @@ def drop_retired(session: Session, store: VectorStore) -> None:
     for index in retired:
         store.delete_collection(index.collection)
         with case_change(session):
+            active = index_repository.active(session)
+            if active is not None:
+                # What still waits to be published need not be paid for again.
+                for version_id in index_repository.not_published_yet(session):
+                    index_repository.reuse_embeddings(session, version_id, active)
             index_repository.clear(session, index.id)
 
 
@@ -130,6 +138,7 @@ def _start(session: Session, embedder: Embedder, store: VectorStore) -> SearchIn
         with case_change(session):
             # Qdrant may have lost something since. Copying again costs little.
             index_repository.forget_progress(session, index.id)
+            index.min_score = embedder.min_score  # may have been changed since
         return index
     with case_change(session):
         if index:

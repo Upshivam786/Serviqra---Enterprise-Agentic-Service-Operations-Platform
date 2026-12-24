@@ -175,6 +175,8 @@ def _measure_search(session: Session, settings: Settings) -> None:
     engine = build_search_engine(settings)
     if engine is None:
         sys.exit("Embeddings are off: set EMBEDDING_PROVIDER first")
+    if missing := search_quality.missing_policies(session):
+        sys.exit(f"Import, approve and publish these sample policies first: {', '.join(missing)}")
     try:
         answers = search_quality.ask_all(session, engine, search_quality.load_questions())
     except EmbeddingError as exc:
