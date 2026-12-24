@@ -1,6 +1,6 @@
 # Phase 4 design: knowledge search
 
-**Status:** waiting for approval. Written 24 December 2026. Nothing here is built.
+**Status:** approved on 24 December 2026, with every recommended answer in section 15. The decisions are D41 to D49 in [SRS section 11](../requirements/SRS.md#decisions-on-knowledge-search).
 
 **Goal:** an administrator uploads and approves documents. A search returns only passages the reader may see, each with its source, or says that nothing relevant was found. No answers are written by AI in this phase.
 
@@ -48,9 +48,9 @@ Migration `0006` adds these tables and changes no existing one.
 
 | Table | Holds |
 |---|---|
-| `documents` | Title, readers (`everyone`, `staff`, `roles`), who created it, removed when and by whom, row version |
+| `documents` | Title, readers (`everyone`, `staff`, `roles`), whether it is sample data, who created it, removed when and by whom, row version |
 | `document_roles` | The chosen roles, when readers is `roles` |
-| `document_versions` | Number, status, type, size, SHA-256, original file, failure code, uploaded and approved by whom and when |
+| `document_versions` | Number, status, type, size, SHA-256, original file, its text, pages without text, failure code, uploaded and approved by whom and when |
 | `document_chunks` | Version, position, section, pages, start and end in the text, text |
 | `search_indexes` | One row per Qdrant collection: embedding provider, model, dimensions, splitter version, lowest accepted score, state (`building`, `active`, `retired`) |
 | `chunk_embeddings` | Chunk, index, vector |
@@ -87,7 +87,7 @@ The rules live in a pure `knowledge_policy.py`, like `case_policy.py`. A custome
 - **Hidden documents have no influence.** The search compares every allowed passage exactly instead of using Qdrant's approximate index, so a hidden document cannot push out a result or change a score.
 - **No hints.** Responses hold no totals, scores or "some results were hidden". Finding nothing looks the same whether nothing exists, or it is hidden, removed or outdated.
 
-This fits hundreds to a few thousand documents. Slice 6 measures it with 2,000. Beyond that, the filter would change to reader groups stored in Qdrant, still with the check in step 3.
+This fits hundreds to a few thousand documents. Slice 6 measures it with 2,000. Beyond that, the filter would change to reader groups stored in Qdrant, still with the check in step 3. The list is **never shortened**: a search over part of what someone may read would look complete and not be.
 
 One small difference remains: someone who may read no document at all gets a faster answer, because nothing is searched.
 
@@ -126,6 +126,7 @@ If Qdrant loses only some points, searches can miss passages until the next comp
 | Scan: under 50 characters in total, or no text on more than half of the pages | Refused | `no_selectable_text` |
 | Damaged, or too slow to read | 30 seconds, 512 MB of memory | `file_unreadable` |
 | The same content as the current version | Refused | `duplicate_version` |
+| Nothing in it | Refused | `file_empty` |
 
 - **Permission first.** The file is sent as the raw request body, so the login and role are checked before any of it is read. A normal web form would be received first. No file name is sent or stored.
 - **Reading is isolated.** The worker reads each file in a separate process with limits on time and memory, and without access to our secrets.
@@ -200,6 +201,8 @@ The question is sent in the body so that it never appears in an address or acces
 
 ## 13. Embeddings, settings and packages
 
+**Only sample data may go to Google** until the owner approves otherwise (D41). Each document records whether it is sample data. With `google`, the worker embeds only those, and refuses the others with a clear reason.
+
 One small interface with two functions, for passages and for questions. Two implementations:
 
 - **Fake:** turns words into a vector by hashing. The same text always gives the same vector, and shared words give similar ones. Needs no network.
@@ -207,11 +210,11 @@ One small interface with two functions, for passages and for questions. Two impl
 
 | Setting | Values |
 |---|---|
-| `EMBEDDING_PROVIDER` | `off` (default), `fake`, `google`. Production refuses to start with `fake` |
-| `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Required only with `google` |
+| `EMBEDDING_PROVIDER` | `off` (default), `fake`, `google`. Production refuses to start with `fake`. `google` is refused until slice 9 builds it |
+| `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Startup fails if either is missing with `google` |
 | `QDRANT_URL`, `QDRANT_API_KEY` | Qdrant accepts anyone by default, so a key is required and its port stays inside Docker |
 
-**Packages:** nothing new is installed. `qdrant-client` and `pypdf` are already in `requirements.txt`. `google-genai` is already installed through another package and becomes a direct requirement, because [Google retired the older SDK's modules](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/deprecations). The Qdrant image is new, for Compose, the test setup and CI, pinned to one version.
+**Packages:** nothing new is installed. `qdrant-client` and `pypdf` are already in `requirements.txt`. `google-genai` is already installed through another package and becomes a direct requirement, because [Google retired the older SDK's modules](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/deprecations). The Qdrant image is new, for Compose, the test setup and CI, pinned to one version by its digest.
 
 ### Google: findings, checked 24 December 2026
 
@@ -263,7 +266,7 @@ A fixed set of 40 questions on the sample policies, written before any tuning:
 
 **`data/policies.json` is sample data, not real policy.** It says so itself: "this teaching demo never transfers real money", "Order IDs in this demonstration are synthetic examples", "the teaching demo marks the order as refund approved in PostgreSQL". It is good for building and testing, but should not be shown to real customers. It also asks for photos of damaged items, which cases cannot hold.
 
-A CLI command, run by an administrator with their password, imports each of the eight policies as its own Markdown document. They wait in review and are approved like any other. Suggested readers: staff for "Customer privacy" and "Refund processing", which describe internal matters, and everyone for the other six.
+A CLI command, run by an administrator with their password, imports each of the eight policies as its own Markdown document. They are marked as sample data, which every response about them shows. They wait in review and are approved like any other. Suggested readers: staff for "Customer privacy" and "Refund processing", which describe internal matters, and everyone for the other six.
 
 ## 15. Decisions needed
 
@@ -276,6 +279,8 @@ A CLI command, run by an administrator with their password, imports each of the 
 7. **The limits in section 7 and targets in section 14?** Recommended: yes. The file limits are settings.
 8. **Which languages?** Recommended: English first. Other languages need their own test questions.
 9. **Who supplies the real policies?** Needed before real use, not for building.
+
+All nine recommended answers were approved on 24 December 2026.
 
 ## 16. Build slices
 

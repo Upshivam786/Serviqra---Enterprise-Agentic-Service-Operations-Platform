@@ -446,3 +446,17 @@ Approved on 24 December 2026.
 - **D38, time limit:** one tool call may take 15 seconds. This is a setting, `TOOL_TIMEOUT_SECONDS`.
 - **D39, busy database:** when every database connection is in use, any request or tool call waits at most 5 seconds for one. The API then answers 503 with the code `unavailable` and a `Retry-After` header, and a tool answers `unavailable`. Both may be retried. A retried approval is never paid twice: if the first one was saved, the answer is `already_decided`.
 - **D40, key for repeated calls:** the key for the hashes in `tool_calls` is derived from `JWT_SECRET_KEY`, as D36 describes. Changing that secret means that repeats of older calls are refused.
+
+### Decisions on knowledge search
+
+Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.md) describes how they fit together.
+
+- **D41, what may go to Google:** only sample data, until the owner approves otherwise. Processing it outside India is acceptable. Real embedding calls are off by default, need `EMBEDDING_PROVIDER=google`, and the application refuses to start if that setting is incomplete.
+- **D42, approval:** only the administrator who uploaded a version can approve it, even if they are away or have left. Another administrator can discard it and upload it again.
+- **D43, auditors:** they see the list of documents and their metadata, but no text beyond what they may search.
+- **D44, removed documents:** the file and text are kept for administrators only, until Phase 6 sets a retention period. An audited way to delete them permanently must exist before real documents are uploaded.
+- **D45, audit of searches:** every search is audited, for customers too, with the versions returned and never the question.
+- **D46, new parts:** migration 0006, Qdrant, a separate `knowledge-worker`, a ninth tool, `search_company_policy`, and `google-genai` as a direct requirement. This extends the eight tools of D35. Qdrant has a pinned version and is not reachable from outside the Docker network by default.
+- **D47, limits and targets:** the file limits in section 7 of the design are settings with those defaults, and section 14 holds the quality targets.
+- **D48, language:** English first. Other languages need their own test questions.
+- **D49, policies:** `data/policies.json` is sample data, and is labelled so wherever it is loaded or shown to staff. The owner supplies the real policies before real use.
