@@ -40,6 +40,7 @@ class UnreadableFileError(Exception):
 class ExtractedText:
     text: str
     pages_without_text: list[int]
+    pages_with_notes: list[int]
 
 
 def declared_type(content_type: str | None) -> MediaType:
@@ -83,7 +84,8 @@ _HIDDEN = frozenset({"Cc", "Cf", "Cs"})
 
 def extract(media_type: MediaType, content: bytes, settings: Settings) -> ExtractedText:
     """The cleaned text of a file, read in a separate, limited process."""
-    pages = [clean(page) for page in _run_extractor(media_type, content, settings)]
+    answer = _run_extractor(media_type, content, settings)
+    pages = [clean(page) for page in answer["pages"]]
     empty = [number for number, page in enumerate(pages, start=1) if not page.strip()]
     if media_type is MediaType.PDF:
         characters = sum(len("".join(page.split())) for page in pages)
@@ -91,10 +93,14 @@ def extract(media_type: MediaType, content: bytes, settings: Settings) -> Extrac
             raise UnreadableFileError("no_selectable_text")
     elif empty:
         raise UnreadableFileError("no_selectable_text")
-    return ExtractedText(text=PAGE_BREAK.join(pages), pages_without_text=empty)
+    return ExtractedText(
+        text=PAGE_BREAK.join(pages),
+        pages_without_text=empty,
+        pages_with_notes=answer["notes"],
+    )
 
 
-def _run_extractor(media_type: MediaType, content: bytes, settings: Settings) -> list[str]:
+def _run_extractor(media_type: MediaType, content: bytes, settings: Settings) -> dict:
     limits = (
         settings.knowledge_read_seconds,
         settings.knowledge_read_memory_mb,
@@ -117,4 +123,4 @@ def _run_extractor(media_type: MediaType, content: bytes, settings: Settings) ->
         raise UnreadableFileError("file_unreadable") from None
     if "error" in answer:
         raise UnreadableFileError(answer["error"])
-    return answer["pages"]
+    return answer

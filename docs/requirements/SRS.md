@@ -380,6 +380,11 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
+| FR-017 | Complete | Administrators create documents and upload versions. Only the uploader can approve one (D42), and only approved versions are published. |
+| FR-018 | Complete | Text, Markdown and PDF files, read in a separate process with limits. Scans, encrypted, damaged and too long files are refused with a reason. |
+| FR-019 | Partial | Documents are split into passages. The embeddings are fake ones that compare words; no real model is used yet. |
+| FR-020 | Partial | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL. They are fake so far, and Qdrant cannot be refilled yet if it loses its data. |
+| FR-024 | Partial | The rules for each role and kind of reader exist and are tested. There is no search yet that applies them. |
 | FR-025 | Partial | The controlled tools exist. No agent uses them yet. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
 | FR-027 | Partial | Every tool call checks the current permissions of its user. Agents have no permissions of their own yet. |
@@ -400,8 +405,8 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-048 | Complete | Refunds are checked against the policy when proposed, when approved and again before they start. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, and every tool call. Later phases add more sensitive actions. |
-| FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, every tool call, and every change to and look at a document. Later phases add more sensitive actions. |
+| FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data and cannot be searched yet. Memory and workflows do not exist yet. |
 
 ### Decisions on case changes
 

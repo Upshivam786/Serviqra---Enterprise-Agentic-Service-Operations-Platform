@@ -7,7 +7,8 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.logging import JsonFormatter
@@ -25,7 +26,7 @@ from app.models import (
 )
 from app.repositories.users import get_role
 from app.services import audit, documents
-from app.services.errors import TitleTakenError, VersionInProgressError
+from app.services.errors import ConcurrentUpdateError, TitleTakenError, VersionInProgressError
 from tests.conftest import make_settings
 from tests.files import encrypt, make_pdf
 from tests.integration.test_case_api import documented_codes
@@ -414,6 +415,7 @@ def test_a_pdf_in_review(call, document, upload, read):
         (encrypt(make_pdf(SECRET), ""), {}, "file_encrypted"),
         (make_pdf(SECRET, SECRET), {"knowledge_max_pages": 1}, "file_too_long"),
         (make_pdf(SECRET, SECRET), {"knowledge_max_characters": 60}, "file_too_long"),
+        (make_pdf(SECRET, SECRET), {"knowledge_max_passages": 1}, "file_too_long"),
     ],
 )
 def test_files_that_cannot_be_used(session, call, document, upload, read, content, limits, code):
@@ -571,7 +573,7 @@ def test_openapi_documents_the_error_codes(client):
         "409": {"version_state", "concurrent_update"}
     }
     assert documented_codes(client, "post", f"{version}/retry") == missing | {
-        "409": {"version_state", "concurrent_update"}
+        "409": {"version_state", "knowledge_search_off", "concurrent_update"}
     }
     assert documented_codes(client, "post", f"{version}/approve") == {
         "403": {"forbidden", "role_conflict", "not_uploader"},
@@ -676,3 +678,68 @@ def test_a_role_lost_while_the_file_arrived(engine, make_live_admin):
                 session, admin.caller, document_id, media_type=MediaType.TEXT, content=b"Text"
             )
         assert session.scalar(select(func.count()).select_from(DocumentVersion)) == 0
+
+
+def test_a_look_is_saved_before_it_is_answered(engine, make_live_admin):
+    """Read back on another connection: an uncommitted record would vanish with a crash."""
+    admin, document_id = make_live_admin()
+    with Session(engine, expire_on_commit=False) as session:
+        make_version(session, session.get(Document, document_id), admin.user)
+        session.commit()
+        for action, look in (
+            ("document.listed", lambda: documents.list_documents(session, admin.caller, 10, 0)),
+            ("document.viewed", lambda: documents.get_document(session, admin.caller, document_id)),
+            ("document.viewed", lambda: documents.review_version(
+                session, admin.caller, document_id, 1
+            )),
+        ):  # fmt: skip
+            with Session(engine) as other:
+                before = len(audited(other, action))
+            look()
+            with Session(engine) as other:
+                assert len(audited(other, action)) == before + 1
+
+
+def test_a_role_lost_just_before_creating(engine, make_live_admin):
+    admin, _ = make_live_admin()
+    with Session(engine) as other:
+        other.execute(delete(UserRole).where(UserRole.user_id == admin.user.id))
+        other.commit()
+    options = {"readers": DocumentReaders.STAFF, "roles": [], "is_sample": True}
+    with Session(engine) as session, pytest.raises(documents.DocumentPermissionError):
+        documents.create_document(session, admin.caller, title="Late", **options)
+
+
+def test_an_upload_waits_for_other_changes_to_the_document(engine, make_live_admin, monkeypatch):
+    admin, document_id = make_live_admin()
+    monkeypatch.setattr("app.services.case_assignment.LOCK_TIMEOUT_MS", 200)
+    options = {"media_type": MediaType.TEXT, "content": b"Text"}
+    with Session(engine) as holder, Session(engine) as session:
+        documents.document_repository.lock(holder, document_id)
+        with pytest.raises(ConcurrentUpdateError):
+            documents.upload_version(session, admin.caller, document_id, **options)
+
+
+def test_a_passage_saved_late_holds_up_the_review(engine, make_live_admin):
+    """The trigger locks the version, so no passage slips into one under review."""
+    admin, document_id = make_live_admin()
+    with Session(engine, expire_on_commit=False) as session:
+        version = make_version(session, session.get(Document, document_id), admin.user)
+        session.commit()
+    with Session(engine) as late, Session(engine) as other:
+        late.add(
+            DocumentChunk(
+                version_id=version.id,
+                position=0,
+                section="Document",
+                start_offset=0,
+                end_offset=4,
+                text="Late",
+            )
+        )
+        late.flush()
+        other.execute(text("SET lock_timeout = 200"))
+        with pytest.raises(OperationalError, match="lock timeout"):
+            other.execute(
+                update(DocumentVersion).values(status=V.IN_REVIEW, extracted_text="Some text")
+            )

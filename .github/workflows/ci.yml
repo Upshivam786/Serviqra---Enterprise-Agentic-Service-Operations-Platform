@@ -120,7 +120,8 @@ jobs:
           status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/api/v1/orders)"
           test "$status" = "401"
           # Qdrant must not be reachable from outside the Docker network.
-          test -z "$(docker compose ps qdrant --format '{{range .Publishers}}{{if .PublishedPort}}{{.PublishedPort}}{{end}}{{end}}')"
+          ports="$(docker compose ps qdrant --format 'running{{range .Publishers}}{{if .PublishedPort}} {{.PublishedPort}}{{end}}{{end}}')"
+          test "$ports" = "running"
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color

@@ -116,6 +116,7 @@ class Settings(DatabaseSettings):
     knowledge_max_file_bytes: int = Field(default=5_000_000, ge=1, le=50_000_000)
     knowledge_max_pages: int = Field(default=200, ge=1, le=2000)
     knowledge_max_characters: int = Field(default=500_000, ge=1, le=5_000_000)
+    knowledge_max_passages: int = Field(default=2000, ge=1, le=20_000)
     knowledge_read_seconds: int = Field(default=30, ge=1, le=300)
     knowledge_read_memory_mb: int = Field(default=512, ge=128, le=4096)
 

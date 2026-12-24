@@ -4,6 +4,7 @@ Run as `python -m app.cli knowledge-worker`, apart from the worker for refunds, 
 that a large or harmful file never delays one. Several may run at once.
 """
 
+import ctypes
 import logging
 import tempfile
 import threading
@@ -87,7 +88,18 @@ class KnowledgeWorker(JobLoop):
         knowledge_indexing.delete_points(session, self._store, self._index, version_id)
 
 
+def hide_memory() -> None:
+    """Keep the process that reads files from looking up our secrets in /proc.
+
+    It runs as the same user, which could otherwise open this one's environment.
+    """
+    pr_set_dumpable = 4
+    if ctypes.CDLL(None, use_errno=True).prctl(pr_set_dumpable, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl failed")
+
+
 def run(settings: Settings, engine: Engine) -> None:
+    hide_memory()
     stop = stop_on_signals()
     HEARTBEAT.unlink(missing_ok=True)  # from before a restart
     embedder = build_embedder(settings)

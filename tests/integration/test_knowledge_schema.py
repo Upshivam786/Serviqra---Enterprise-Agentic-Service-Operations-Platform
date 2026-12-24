@@ -134,7 +134,11 @@ def test_an_uploaded_file_never_changes(session, document, admin, status, change
 @pytest.mark.parametrize("status", [V.IN_REVIEW, V.INDEXING, V.PUBLISHED])
 def test_what_was_reviewed_never_changes(session, document, admin, status):
     version = make_version(session, document, admin, status)
-    for change in ("extracted_text = 'Other'", "pages_without_text = '{1}'"):
+    for change in (
+        "extracted_text = 'Other'",
+        "pages_without_text = '{1}'",
+        "pages_with_notes = '{1}'",
+    ):
         sql = f"UPDATE document_versions SET {change} WHERE id = :id"  # noqa: S608 (fixed text)
         refused(session, sql, "text of a document version cannot change", id=version.id)
     chunk = (
@@ -218,6 +222,16 @@ def test_a_removed_document_is_final_and_frees_its_title(session, document, admi
     make_document(session, admin, title="RETURNS")
 
 
+def test_the_roles_of_a_removed_document_are_final(session, admin):
+    document = make_document(session, admin, "Pay", DocumentReaders.ROLES, [RoleName.MANAGER])
+    document.removed_at, document.removed_by_user_id = func.now(), admin.id
+    session.flush()
+    add = "INSERT INTO document_roles VALUES (:id, 'customer')"
+    refused(session, add, "removed document cannot change", id=document.id)
+    for change in ("DELETE FROM document_roles", "UPDATE document_roles SET role = 'customer'"):
+        refused(session, change, "removed document cannot change")
+
+
 def test_other_impossible_values(session, document, admin):
     version = make_version(session, document, admin)
     for sql, constraint in (
@@ -284,7 +298,10 @@ def test_embeddings_and_indexing_belong_to_an_index(session, document, admin):
         ]
     )
     session.flush()
-    refused(session, "UPDATE chunk_embeddings SET vector = '{}'", "vector_not_empty")
+    refused(session, "UPDATE chunk_embeddings SET vector = '{1}'", "embeddings cannot change")
+    session.execute(text("DELETE FROM chunk_embeddings"))
+    empty = "INSERT INTO chunk_embeddings VALUES (:chunk, :index, '{}')"
+    refused(session, empty, "vector_not_empty", chunk=chunk.id, index=index.id)
     refused(
         session,
         "UPDATE version_indexing SET state = 'ready', next_attempt_at = now()",

@@ -219,6 +219,7 @@ def test_the_qdrant_key_is_a_secret():
         ("knowledge_max_file_bytes", 5_000_000, (0, 50_000_001)),
         ("knowledge_max_pages", 200, (0, 2001)),
         ("knowledge_max_characters", 500_000, (0, 5_000_001)),
+        ("knowledge_max_passages", 2000, (0, 20_001)),
         ("knowledge_read_seconds", 30, (0, 301)),
         ("knowledge_read_memory_mb", 512, (127, 4097)),
     ],

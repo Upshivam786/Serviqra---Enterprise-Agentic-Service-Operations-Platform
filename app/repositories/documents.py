@@ -8,7 +8,7 @@ from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, undefer
+from sqlalchemy.orm import Session, defer, undefer
 
 from app.models import Document, DocumentChunk, DocumentVersion, VersionStatus
 
@@ -95,8 +95,10 @@ def content(session: Session, version_id: UUID) -> bytes | None:
 
 
 def chunks(session: Session, version_id: UUID) -> Sequence[DocumentChunk]:
+    """Where the passages are. Their text is part of the version's."""
     return session.scalars(
         select(DocumentChunk)
+        .options(defer(DocumentChunk.text, raiseload=True))
         .where(DocumentChunk.version_id == version_id)
         .order_by(DocumentChunk.position)
     ).all()

@@ -41,7 +41,13 @@ TABLES = (
     "documents",
     "search_indexes",
 )
-GUARDED = ("documents", "document_versions", "document_chunks")
+GUARDED = (
+    "documents",
+    "document_roles",
+    "document_versions",
+    "document_chunks",
+    "chunk_embeddings",
+)
 _GUARDS = {
     "documents": """
         IF TG_OP = 'DELETE' THEN
@@ -73,8 +79,9 @@ _GUARDS = {
                OLD.content, OLD.uploaded_by_user_id, OLD.created_at)
         THEN
             problem := 'an uploaded file cannot change';
-        ELSIF (NEW.extracted_text, NEW.pages_without_text)
-              IS DISTINCT FROM (OLD.extracted_text, OLD.pages_without_text)
+        ELSIF (NEW.extracted_text, NEW.pages_without_text, NEW.pages_with_notes)
+              IS DISTINCT FROM 
+                  (OLD.extracted_text, OLD.pages_without_text, OLD.pages_with_notes)
               AND (OLD.status, NEW.status) <> ('uploaded', 'in_review')
         THEN
             problem := 'the text of a document version cannot change';
@@ -99,8 +106,20 @@ _GUARDS = {
         IF TG_OP <> 'INSERT' THEN
             problem := 'passages cannot change';
         ELSIF NOT EXISTS (SELECT FROM document_versions
-                          WHERE id = NEW.version_id AND status = 'uploaded') THEN
+                          WHERE id = NEW.version_id AND status = 'uploaded' FOR SHARE) THEN
             problem := 'passages are saved before the review';
+        END IF;
+    """,
+    "document_roles": """
+        IF EXISTS (SELECT FROM documents WHERE removed_at IS NOT NULL
+                   AND (TG_OP <> 'INSERT' AND id = OLD.document_id
+                        OR TG_OP <> 'DELETE' AND id = NEW.document_id)) THEN
+            problem := 'a removed document cannot change';
+        END IF;
+    """,
+    "chunk_embeddings": """
+        IF TG_OP = 'UPDATE' THEN
+            problem := 'embeddings cannot change';
         END IF;
     """,
 }
@@ -287,6 +306,7 @@ def upgrade() -> None:
         sa.Column(
             "pages_without_text", sa.ARRAY(sa.Integer()), server_default="{}", nullable=False
         ),
+        sa.Column("pages_with_notes", sa.ARRAY(sa.Integer()), server_default="{}", nullable=False),
         sa.Column("failure_code", sa.String(length=64), nullable=True),
         sa.Column("uploaded_by_user_id", sa.Uuid(), nullable=False),
         sa.Column("approved_by_user_id", sa.Uuid(), nullable=True),

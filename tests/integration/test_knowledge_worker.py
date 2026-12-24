@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -73,12 +74,15 @@ def qdrant():
 
 
 @pytest.fixture
-def store(qdrant):
-    before = {c.name for c in qdrant.get_collections().collections}
+def store(engine, qdrant):
     yield VectorStore(qdrant)
-    for collection in qdrant.get_collections().collections:
-        if collection.name not in before:  # only what this test created
-            qdrant.delete_collection(collection.name)
+    # Only this test's own collections: other runs may use the same Qdrant.
+    with Session(engine) as session:
+        for index in session.scalars(select(SearchIndex)):
+            qdrant.delete_collection(index.collection)
+        # `engine` has already made certain that this is the test database.
+        session.execute(text("TRUNCATE search_indexes CASCADE"))
+        session.commit()
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +110,7 @@ def people(engine, password_hash):
     finally:
         # `engine` has already made certain that this is the test database.
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE users, search_indexes CASCADE"))
+            connection.execute(text("TRUNCATE users CASCADE"))
 
 
 @pytest.fixture
@@ -427,9 +431,11 @@ def test_qdrant_away(engine, qdrant, replacing, make_worker, away, later, do, pe
     assert [v.needs_attention for v in view.versions] == [True, False]
 
     retry = (knowledge_indexing.retry_version, replacing.document_id, 2)
-    assert not do(people.other, *retry).needs_attention  # any administrator can
+    with pytest.raises(KnowledgeSearchOffError):  # it would wait for ever, without a warning
+        do(people.other, *retry, embeddings_on=False)
+    assert not do(people.other, *retry, embeddings_on=True).needs_attention  # any administrator
     with pytest.raises(VersionStateError):
-        do(people.other, *retry)
+        do(people.other, *retry, embeddings_on=True)
     make_worker().run_once()
     assert_replaced(engine, qdrant, replacing)
     assert len(audited(engine, "document.version_retried")) == 1
@@ -600,6 +606,104 @@ def test_two_workers_on_the_same_version(engine, qdrant, replacing, make_worker,
     started = []
     make_worker(Slow()).run_once()
     assert_replaced(engine, qdrant, replacing)
+
+
+@pytest.mark.parametrize("then", ["fails", "goes on"])
+def test_a_worker_that_was_overtaken_leaves_the_claim_alone(
+    engine, replacing, make_worker, later, then
+):
+    """Otherwise it could end the claim of the one that took over."""
+    claims = []
+
+    class SlowThenLate(FakeEmbedder):
+        def embed_passages(self, texts):
+            later(CLAIM)
+            with pytest.raises(CrashError):  # the second one is still at it, as far as we know
+                make_worker(Dying(FakeEmbedder(), "embed_passages", "after")).run_once()
+            claims.append(work(engine, replacing.second))
+            if then == "fails":
+                raise knowledge_indexing.EmbeddingError
+            return super().embed_passages(texts)
+
+    make_worker(SlowThenLate()).run_once()
+    (claim,), row = claims, work(engine, replacing.second)
+    assert (row.attempts, row.next_attempt_at) == (2, claim.next_attempt_at)
+    assert row.failure_code is None
+    assert statuses(engine) == {1: V.PUBLISHED, 2: V.INDEXING}
+
+
+def test_the_claim_is_extended_and_the_heart_beats_while_working(
+    engine, qdrant, replacing, make_worker, later, tmp_path
+):
+    heartbeat = tmp_path / "heartbeat"
+
+    class Long(FakeEmbedder):
+        def embed_passages(self, texts):
+            assert heartbeat.exists()
+            heartbeat.unlink()
+            later(CLAIM * 0.6)  # longer than one claim in all
+            make_worker(store=VectorStore(qdrant)).run_once()  # finds nothing to do
+            assert statuses(engine)[2] is V.INDEXING
+            return super().embed_passages(texts)
+
+    make_worker(Long()).run_once()
+    assert_replaced(engine, qdrant, replacing)
+    assert work(engine, replacing.second).attempts == 1
+
+
+def test_no_transaction_is_open_during_slow_calls(engine, qdrant, store, replacing, make_worker):
+    calls = []
+
+    class Watched:
+        def __init__(self, real):
+            self._real = real
+
+        def __getattr__(self, name):
+            attribute = getattr(self._real, name)
+            if not callable(attribute):
+                return attribute
+
+            def call(*args, **kwargs):
+                with engine.connect() as connection:
+                    idle = connection.scalar(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity WHERE state = "
+                            "'idle in transaction' AND datname = current_database()"
+                        )
+                    )
+                calls.append((name, idle))
+                return attribute(*args, **kwargs)
+
+            return call
+
+    make_worker(Watched(FakeEmbedder()), Watched(store)).run_once()
+    assert {name for name, _ in calls} == {
+        "embed_passages",
+        "has_collection",
+        "create_collection",
+        "upsert",
+        "count",
+        "delete",
+    }
+    assert [name for name, idle in calls if idle] == []
+
+
+def test_points_are_kept_while_somebody_works_on_them(
+    engine, qdrant, store, replacing, make_worker, do, people, later
+):
+    with pytest.raises(CrashError):
+        make_worker(store=Dying(store, "count", "before")).run_once()
+    do(people.other, documents.discard_version, replacing.document_id, 2)
+    make_worker().run_once()  # that worker may still be alive
+    assert str(replacing.second.id) in points(engine, qdrant)
+    with Session(engine, expire_on_commit=False) as session:
+        index = session.scalars(select(SearchIndex)).one()
+        knowledge_indexing.delete_points(session, store, index, replacing.second.id)
+    assert work(engine, replacing.second) is not None  # so it is done again later
+    later(CLAIM)
+    make_worker().run_once()
+    assert set(points(engine, qdrant)) == {str(replacing.first.id)}
+    assert work(engine, replacing.second) is None
 
 
 def test_the_first_index_is_created_once(engine, make_worker):
@@ -831,6 +935,9 @@ def test_the_worker_process(engine, qdrant, store, make_document, do, people, ap
         approve(version)
         until(lambda: statuses(engine) == {1: V.PUBLISHED}, seconds=20)
         assert health() == 0
+        if os.getuid() != 0:  # the reader of files runs as the same user
+            with pytest.raises(PermissionError):
+                Path(f"/proc/{process.pid}/environ").read_bytes()
         process.send_signal(signal.SIGTERM)
         output, _ = process.communicate(timeout=10)
     finally:

@@ -39,6 +39,9 @@ class VersionResponse(BaseModel):
     size_bytes: int
     sha256: str
     pages_without_text: list[int] = Field(description="Look at these pages in the original.")
+    pages_with_notes: list[int] = Field(
+        description="These pages hold comments or form fields, which are left out of the text."
+    )
     failure_code: str | None = Field(description="Why the file could not be used.")
     needs_attention: bool = Field(
         description="Every attempt to make it searchable failed. An administrator can retry."
@@ -96,6 +99,7 @@ def _version_fields(view: VersionView) -> dict:
         "size_bytes": version.size_bytes,
         "sha256": version.sha256,
         "pages_without_text": version.pages_without_text,
+        "pages_with_notes": version.pages_with_notes,
         "failure_code": version.failure_code,
         "needs_attention": view.needs_attention,
         "indexing_failure_code": view.indexing_failure_code,

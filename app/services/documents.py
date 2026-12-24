@@ -191,6 +191,9 @@ def read_version(session: Session, settings: Settings, version_id: UUID) -> None
     try:
         extracted = document_files.extract(media_type, content, settings)
         passages = text_splitter.split(extracted.text, media_type)
+        # Thousands of tiny sections would keep the worker busy for very long.
+        if len(passages) > settings.knowledge_max_passages:
+            raise UnreadableFileError("file_too_long")
     except UnreadableFileError as exc:
         failure = exc.code
 
@@ -218,6 +221,7 @@ def read_version(session: Session, settings: Settings, version_id: UUID) -> None
             version.status = VersionStatus.IN_REVIEW
             version.extracted_text = extracted.text
             version.pages_without_text = extracted.pages_without_text
+            version.pages_with_notes = extracted.pages_with_notes
     logger.info(
         "document version read",
         extra={"version_id": str(version_id), "failure_code": failure, "passages": len(passages)},

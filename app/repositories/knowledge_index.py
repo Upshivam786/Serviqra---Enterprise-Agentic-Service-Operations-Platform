@@ -135,15 +135,19 @@ def has_ready_versions(session: Session, index_id: UUID) -> bool:
     return bool(session.scalar(query))
 
 
-def not_embedded(
-    session: Session, version_id: UUID, index_id: UUID, limit: int
+def not_embedded_after(
+    session: Session, version_id: UUID, index_id: UUID, position: int, limit: int
 ) -> Sequence[DocumentChunk]:
     has_embedding = exists().where(
         ChunkEmbedding.chunk_id == DocumentChunk.id, ChunkEmbedding.index_id == index_id
     )
     return session.scalars(
         select(DocumentChunk)
-        .where(DocumentChunk.version_id == version_id, ~has_embedding)
+        .where(
+            DocumentChunk.version_id == version_id,
+            DocumentChunk.position > position,
+            ~has_embedding,
+        )
         .order_by(DocumentChunk.position)
         .limit(limit)
     ).all()

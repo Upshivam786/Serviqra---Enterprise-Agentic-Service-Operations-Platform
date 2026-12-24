@@ -15,13 +15,22 @@ published yet.
 
 import logging
 from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import DocumentVersion, IndexingState, IndexState, SearchIndex, VersionStatus
+from app.models import (
+    DocumentVersion,
+    IndexingState,
+    IndexState,
+    SearchIndex,
+    VersionIndexing,
+    VersionStatus,
+)
 from app.repositories import cases as case_repository
 from app.repositories import documents as document_repository
 from app.repositories import knowledge_index as index_repository
@@ -49,6 +58,22 @@ class IndexMismatchError(Exception):
 
 class _ClaimLostError(Exception):
     """The version was given up, or another worker took over."""
+
+
+@dataclass
+class _Claim:
+    """Belongs to this attempt while the row still holds the time it wrote last."""
+
+    version_id: UUID
+    index: SearchIndex
+    until: datetime
+
+    def lock(self, session: Session) -> tuple[DocumentVersion, VersionIndexing]:
+        version = document_repository.lock_version(session, self.version_id)
+        work = index_repository.get_work(session, self.version_id, self.index.id)
+        if work is None or work.next_attempt_at != self.until:
+            raise _ClaimLostError
+        return version, work
 
 
 # --- For administrators ---------------------------------------------------------
@@ -79,7 +104,12 @@ def approve_version(
 
 
 def retry_version(
-    session: Session, caller: CallerContext, document_id: UUID, number: int
+    session: Session,
+    caller: CallerContext,
+    document_id: UUID,
+    number: int,
+    *,
+    embeddings_on: bool,
 ) -> VersionView:
     """Start the attempts again, after every one of them failed."""
     with changing_version(session, caller, document_id, number) as (caller, _, version):
@@ -93,6 +123,8 @@ def retry_version(
         )
         if denial:
             raise denial
+        if not embeddings_on:
+            raise KnowledgeSearchOffError
         work.attempts, work.next_attempt_at, work.failure_code = 0, None, None
         record_version(session, caller.user_id, "document.version_retried", version)
     return version_view(version, work, now)
@@ -146,23 +178,24 @@ def index_version(
     on_progress: Callable[[], None] = lambda: None,
 ) -> None:
     """One attempt at steps 1 to 3 for an approved version."""
-    if not _claim(session, embedder, index, version_id):
+    claim = _claim(session, embedder, index, version_id)
+    if claim is None:
         return
 
     def progress() -> None:
-        _extend_claim(session, index, version_id)
+        _extend(session, claim)
         on_progress()
 
     try:
         _embed(session, embedder, index, version_id, progress)
         _copy(session, store, index, version_id, progress)
-        _publish(session, index, version_id)
+        _publish(session, claim)
     except _ClaimLostError:
-        _release(session, index, version_id)
+        _release(session, claim)
     except EmbeddingError:
-        _fail(session, index, version_id, "embedding_unavailable")
+        _fail(session, claim, "embedding_unavailable")
     except VectorStoreError:
-        _fail(session, index, version_id, "search_index_unavailable")
+        _fail(session, claim, "search_index_unavailable")
 
 
 def delete_points(
@@ -177,34 +210,37 @@ def delete_points(
         )
 
 
-def _claim(session: Session, embedder: Embedder, index: SearchIndex, version_id: UUID) -> bool:
+def _claim(
+    session: Session, embedder: Embedder, index: SearchIndex, version_id: UUID
+) -> _Claim | None:
     with case_change(session):
         version = document_repository.lock_version(session, version_id)
         if version is None or version.status is not VersionStatus.INDEXING:
-            return False
+            return None
         now = case_repository.clock(session)
         work = index_repository.start_work(session, version_id, index.id)
         waits = work.next_attempt_at is not None and work.next_attempt_at > now
         if work.state is IndexingState.READY or waits or work.attempts >= MAX_ATTEMPTS:
-            return False
+            return None
         document = document_repository.get(session, version.document_id)
         if not may_embed(embedder, is_sample=document.is_sample):
             work.attempts, work.next_attempt_at = MAX_ATTEMPTS, None
             work.failure_code = "real_data_not_allowed"
-            return False
+            return None
         work.attempts += 1
         work.next_attempt_at, work.failure_code = now + CLAIM, None
-    return True
+    return _Claim(version_id, index, now + CLAIM)
 
 
-def _extend_claim(session: Session, index: SearchIndex, version_id: UUID) -> None:
-    """Before each batch. Also stops the work once the version is given up."""
+def _extend(session: Session, claim: _Claim) -> None:
+    """Before each slow call. It commits, so no transaction is open during one."""
     with case_change(session):
-        version = document_repository.lock_version(session, version_id)
-        work = index_repository.get_work(session, version_id, index.id)
-        if version.status is not VersionStatus.INDEXING or work is None:
+        version, work = claim.lock(session)
+        if version.status is not VersionStatus.INDEXING:
             raise _ClaimLostError
-        work.next_attempt_at = case_repository.clock(session) + CLAIM
+        until = case_repository.clock(session) + CLAIM
+        work.next_attempt_at = until
+    claim.until = until
 
 
 def _embed(
@@ -215,8 +251,12 @@ def _embed(
     progress: Callable[[], None],
 ) -> None:
     title = document_repository.title_of(session, version_id)
-    while chunks := index_repository.not_embedded(session, version_id, index.id, BATCH_SIZE):
-        progress()  # commits, so no transaction is open while the provider works
+    after = -1
+    while chunks := index_repository.not_embedded_after(
+        session, version_id, index.id, after, BATCH_SIZE
+    ):
+        after = chunks[-1].position
+        progress()
         # With title and section, so that "30 days" is found under "Return window".
         vectors = embedder.embed_passages(
             [f"{title}\n{chunk.section}\n{chunk.text}" for chunk in chunks]
@@ -236,6 +276,7 @@ def _copy(
     version_id: UUID,
     progress: Callable[[], None],
 ) -> None:
+    progress()
     if not store.has_collection(index.collection):
         if index_repository.has_ready_versions(session, index.id):
             # Qdrant lost its data. An index with this version alone would look
@@ -251,15 +292,17 @@ def _copy(
         progress()
         store.upsert(index.collection, version_id, [(id_, vector) for id_, _, vector in batch])
         copied, after = copied + len(batch), batch[-1][1]
+    progress()
     if copied == 0 or store.count(index.collection, version_id) != copied:
         raise VectorStoreError
 
 
-def _publish(session: Session, index: SearchIndex, version_id: UUID) -> None:
+def _publish(session: Session, claim: _Claim) -> None:
+    version_id = claim.version_id
     with case_change(session):
         document_id = session.get_one(DocumentVersion, version_id).document_id
         document = document_repository.lock(session, document_id)
-        version = document_repository.lock_version(session, version_id)
+        version, work = claim.lock(session)
         if not knowledge_policy.may_publish(DocumentFacts.of(document), version.status):
             raise _ClaimLostError  # removed or discarded at the last moment
         old = document_repository.published_version(session, document_id)
@@ -267,33 +310,31 @@ def _publish(session: Session, index: SearchIndex, version_id: UUID) -> None:
             old.status = VersionStatus.REPLACED
             session.flush()  # there is never more than one published version
         version.status = VersionStatus.PUBLISHED
-        work = index_repository.get_work(session, version_id, index.id)
         work.state, work.next_attempt_at, work.failure_code = IndexingState.READY, None, None
         replaced = {"replaced_version": old.number if old else None}
         record_version(session, None, "document.version_published", version, replaced)
     logger.info("document version published", extra={"version_id": str(version_id)})
 
 
-def _release(session: Session, index: SearchIndex, version_id: UUID) -> None:
+def _release(session: Session, claim: _Claim) -> None:
     """Let the points be deleted now, instead of once the claim has run out."""
-    with case_change(session):
-        work = index_repository.get_work(session, version_id, index.id)
-        if work is not None and work.state is IndexingState.PENDING:
-            work.next_attempt_at = None
+    with suppress(_ClaimLostError), case_change(session):
+        _, work = claim.lock(session)
+        work.next_attempt_at = None
 
 
-def _fail(session: Session, index: SearchIndex, version_id: UUID, code: str) -> None:
-    with case_change(session):
-        document_repository.lock_version(session, version_id)
-        work = index_repository.get_work(session, version_id, index.id)
-        if work is None or work.state is IndexingState.READY:
-            return
-        work.failure_code = code
-        work.next_attempt_at = _next_attempt(work.attempts, case_repository.clock(session))
-        attempts = work.attempts
+def _fail(session: Session, claim: _Claim, code: str) -> None:
+    try:
+        with case_change(session):
+            _, work = claim.lock(session)
+            work.failure_code = code
+            work.next_attempt_at = _next_attempt(work.attempts, case_repository.clock(session))
+            attempts = work.attempts
+    except _ClaimLostError:
+        return  # another worker is on it
     logger.warning(
         "document version not indexed",
-        extra={"version_id": str(version_id), "failure_code": code, "attempts": attempts},
+        extra={"version_id": str(claim.version_id), "failure_code": code, "attempts": attempts},
     )
 
 

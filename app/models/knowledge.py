@@ -172,6 +172,8 @@ class DocumentVersion(TimestampMixin, Base):
     content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True, deferred_raiseload=True)
     extracted_text: Mapped[str | None] = mapped_column(Text, deferred=True, deferred_raiseload=True)
     pages_without_text: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default="{}")
+    # Comments and form fields, whose text is not in the extracted text.
+    pages_with_notes: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default="{}")
     failure_code: Mapped[str | None] = mapped_column(String(64))
     uploaded_by_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), index=True

@@ -50,7 +50,7 @@ Migration `0006` adds these tables and changes no existing one.
 |---|---|
 | `documents` | Title, readers (`everyone`, `staff`, `roles`), whether it is sample data, who created it, removed when and by whom, row version |
 | `document_roles` | The chosen roles, when readers is `roles` |
-| `document_versions` | Number, status, type, size, SHA-256, original file, its text, pages without text, failure code, uploaded and approved by whom and when |
+| `document_versions` | Number, status, type, size, SHA-256, original file, its text, pages without text or with comments, failure code, uploaded and approved by whom and when |
 | `document_chunks` | Version, position, section, pages, start and end in the text, text |
 | `search_indexes` | One row per Qdrant collection: embedding provider, model, dimensions, splitter version, lowest accepted score, state (`building`, `active`, `retired`) |
 | `chunk_embeddings` | Chunk, index, vector |
@@ -113,7 +113,7 @@ If Qdrant loses only some points, searches can miss passages until the next comp
 
 **Rebuild:** `python -m app.cli rebuild-index` creates a new collection, fills it from PostgreSQL, and makes it active in one PostgreSQL transaction once every published version is in it. Until then searches use the old one. A new embedding model or splitter works the same way, but needs new embeddings. Fake and real embeddings are therefore never mixed.
 
-**While embeddings are off,** files are read and reviewed, but approving is refused with `knowledge_search_off`: the version would otherwise wait for ever.
+**While embeddings are off,** files are read and reviewed, but approving and retrying are refused with `knowledge_search_off`: the version would otherwise wait for ever.
 
 **A separate worker.** Reading PDFs and making embeddings run in their own Compose service, `knowledge-worker`, with the same image and loop as the refund worker. A large or harmful file can then never delay a refund.
 
@@ -123,18 +123,18 @@ If Qdrant loses only some points, searches can miss passages until the next comp
 |---|---|---|
 | Type, judged by content and not only by the declared type | Text, Markdown (both UTF-8), PDF | `unsupported_file` |
 | Size, counted while receiving | 5 MB | `file_too_large` |
-| Length | 200 pages, 500,000 characters | `file_too_long` |
+| Length | 200 pages, 500,000 characters, 2,000 passages | `file_too_long` |
 | Encrypted PDF, even with an empty password | Refused | `file_encrypted` |
 | Scan: under 50 characters in total, or no text on more than half of the pages | Refused | `no_selectable_text` |
 | Damaged, or too slow to read | 30 seconds, 512 MB of memory | `file_unreadable` |
 | The same content as the current version | Refused | `duplicate_version` |
-| Nothing in it | Refused | `file_empty` |
+| Zero bytes. A text of only white space gives `no_selectable_text` | Refused | `file_empty` |
 
 - **Permission first.** The file is sent as the raw request body, so the login and role are checked before any of it is read. A normal web form would be received first. No file name is sent or stored.
-- **Reading is isolated.** The worker reads each file in a separate process with limits on time and memory, and without access to our secrets.
+- **Reading is isolated.** The worker reads each file in a separate process with limits on time and memory, and without access to our secrets: it gets an empty environment, and cannot look into that of the worker.
 - **Nothing in a file is run or followed:** no scripts, forms, attachments or links.
 - **Invisible text is exposed.** Control, zero-width and direction-changing characters are removed. White or tiny text in a PDF appears in the review like any other.
-- If some pages of an accepted PDF have no text, the review lists them.
+- If some pages of an accepted PDF have no text, the review lists them. It also lists pages with comments or form fields, because their text is not extracted.
 
 ## 8. Text is data
 

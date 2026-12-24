@@ -209,11 +209,26 @@ def approve_version(
     "/{document_id}/versions/{number}/retry",
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(
-        *DENIALS, DocumentNotFoundError, VersionStateError, ConcurrentUpdateError
+        *DENIALS,
+        DocumentNotFoundError,
+        VersionStateError,
+        KnowledgeSearchOffError,
+        ConcurrentUpdateError,
     ),
 )
 def retry_version(
-    document_id: UUID, number: VersionNumber, caller: CurrentCaller, session: SessionDep
+    document_id: UUID,
+    number: VersionNumber,
+    caller: CurrentCaller,
+    session: SessionDep,
+    settings: SettingsDep,
 ) -> VersionResponse:
     """Try again to publish an approved version that needs attention. Any administrator can."""
-    return version_response(knowledge_indexing.retry_version(session, caller, document_id, number))
+    view = knowledge_indexing.retry_version(
+        session,
+        caller,
+        document_id,
+        number,
+        embeddings_on=settings.embedding_provider is not EmbeddingProvider.OFF,
+    )
+    return version_response(view)
