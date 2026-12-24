@@ -18,7 +18,7 @@ from app.core.config import Settings
 from app.models import Document, DocumentChunk, DocumentVersion, SearchIndex
 from app.repositories import documents as document_repository
 from app.repositories import knowledge_index as index_repository
-from app.services import audit, document_files, knowledge_policy
+from app.services import audit, document_files, knowledge_policy, search_limit
 from app.services.caller import reload_caller_context
 from app.services.case_policy import CallerContext
 from app.services.embeddings import Embedder, EmbeddingError, build_embedder, describes
@@ -31,6 +31,7 @@ from app.services.errors import (
     TooManyDocumentsError,
 )
 from app.services.knowledge_policy import DocumentFacts
+from app.services.search_limit import SearchLimits
 from app.services.vector_store import VectorStore, VectorStoreError, build_vector_store
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ class SearchEngine:
 
     embedder: Embedder
     store: VectorStore
+    limits: SearchLimits = SearchLimits()
 
 
 @dataclass(frozen=True)
@@ -67,7 +69,8 @@ def build_search_engine(settings: Settings) -> SearchEngine | None:
     embedder = build_embedder(settings)
     if embedder is None:
         return None
-    return SearchEngine(embedder, build_vector_store(settings, timeout_seconds=QDRANT_SECONDS))
+    store = build_vector_store(settings, timeout_seconds=QDRANT_SECONDS)
+    return SearchEngine(embedder, store, SearchLimits.of(settings))
 
 
 def search(
@@ -82,6 +85,7 @@ def search(
         raise InvalidQuestionError
     if engine is None:
         raise KnowledgeSearchOffError
+    search_limit.start(session, caller.user_id, engine.limits)
     found = _find(session, caller, engine, question)
     details = {
         "found": bool(found),

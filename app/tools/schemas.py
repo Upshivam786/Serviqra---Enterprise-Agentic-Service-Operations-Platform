@@ -141,6 +141,7 @@ class ToolError(BaseModel):
     message: str
     retry: Retry
     fields: list[str] = []  # the invalid inputs, by the names of the schema
+    retry_after_seconds: int | None = None  # when a limit was reached: not before then
 
 
 class ToolResult(BaseModel):

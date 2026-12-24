@@ -148,18 +148,20 @@ def test_not_in_production(run_cli, monkeypatch, settings):
 # --- The questions --------------------------------------------------------------
 
 
-def test_the_questions_are_those_of_the_design():
+def test_the_questions():
     questions = quality.load_questions()
-    assert len(questions) == len({q.question for q in questions}) == 40
+    assert len({q.id for q in questions}) == len({q.question.lower() for q in questions}) == 96
     assert Counter((q.kind, q.use) for q in questions) == {
-        ("answered", "tune"): 12,
+        ("answered", "tune"): 24 + 12,
         ("answered", "measure"): 12,
-        ("none", "tune"): 4,
-        ("none", "measure"): 4,
-        ("hidden", "tune"): 4,
+        ("none", "tune"): 8 + 12,
+        ("none", "measure"): 12,
+        ("hidden", "tune"): 8 + 4,
         ("hidden", "measure"): 4,
     }
-    assert set(Counter(q.policy for q in questions if q.kind == "answered").values()) == {3}
+    # No question that already measured once does so again.
+    assert all(q.id > 100 for q in questions if q.use == "measure")
+    assert set(Counter(q.policy for q in questions if q.kind == "answered").values()) == {6}
     readers = {policy.title: policy.readers for policy in policy_import.load()}
     for q in questions:
         if q.policy:
@@ -209,6 +211,15 @@ def test_the_chosen_score_separates_the_two_kinds():
     assert quality.choose_min_score(answers) == pytest.approx(0.7)
 
 
+def test_the_middle_of_all_equally_good_scores_is_chosen():
+    """Scores of other titles in between change nothing, so they do not split the range."""
+    answers = [
+        Answer(question(), [("A", 0.8), ("B", 0.65), ("C", 0.62)]),
+        Answer(question("none"), [("B", 0.6)]),
+    ]
+    assert quality.choose_min_score(answers) == pytest.approx(0.7)
+
+
 def test_from_the_import_to_a_search(engine, store, do, people, make_worker, run_cli, monkeypatch):
     """All of it with fake embeddings, whose quality means nothing."""
     do(people.uploader, policy_import.import_policies)
@@ -228,7 +239,15 @@ def test_from_the_import_to_a_search(engine, store, do, people, make_worker, run
         assert all(len(answer.found) == 5 for answer in answers)
         assert knowledge_rebuild.rebuild(session, FakeEmbedder(), store) == 8
         again = quality.ask_all(session, search_engine, questions)
-        assert [a.found[0][0] for a in again] == [a.found[0][0] for a in answers]
+        clear = 0
+        for before, after in zip(answers, again, strict=True):
+            scores = [score for _, score in before.found]
+            assert [score for _, score in after.found] == pytest.approx(scores, abs=1e-6)
+            # Equal scores, mostly 0 for no word in common, may come in any order.
+            if scores[0] - scores[1] > 1e-6:
+                clear += 1
+                assert after.found[0][0] == before.found[0][0]
+        assert clear == len(questions) - 10
         monkeypatch.setattr("app.cli.build_session_factory", lambda _: lambda: session)
         monkeypatch.setattr("app.cli.get_settings", base.search_settings)
         out = run_cli("measure-search", password=None)

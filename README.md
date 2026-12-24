@@ -76,7 +76,7 @@ Administrators manage the documents that the knowledge search will use. **Only s
 
 Publishing a new version replaces the old one. Auditors see the list and the metadata, but no text.
 
-`POST /api/v1/knowledge/search` takes a `question` and returns up to five passages, each with its document, version and section. Everyone finds only what they may read, administrators too. `found` is false when nothing relevant exists. If Qdrant or the embedding provider is away, the answer is 503, never an empty result.
+`POST /api/v1/knowledge/search` takes a `question` and returns up to five passages, each with its document, version and section. Everyone finds only what they may read, administrators too. `found` is false when nothing relevant exists. If Qdrant or the embedding provider is away, the answer is 503, never an empty result. One person may search 10 times in a minute and 200 times in a day; after that the answer is 429, and `Retry-After` says how long to wait.
 
 The **knowledge worker** is the `knowledge-worker` service in Compose, or `python -m app.cli knowledge-worker`. If Qdrant or OpenRouter does not answer, it tries again after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts, or at once if trying again cannot help, for example with an invalid key, `needs_attention` is true, and `POST .../versions/{n}/retry` starts again. After each start and then every hour it compares Qdrant with PostgreSQL and repairs any difference, including a lost Qdrant volume.
 
@@ -92,7 +92,7 @@ With `EMBEDDING_PROVIDER=openrouter`, the text of sample documents and **every s
 
 The model, its vector size and the lowest accepted score are settings that belong together. After changing any of them, run `docker compose exec api python -m app.cli rebuild-index`. Until then, searches answer 503 after a change of the model or the size, because vectors of two models are never mixed, and use the old score after a change of the score.
 
-`python -m app.cli measure-search` asks 40 fixed questions about the published sample policies, and compares the result with the [targets](docs/design/phase-4-knowledge.md#14-measuring-quality).
+`python -m app.cli measure-search` asks 96 fixed questions about the published sample policies, and compares the result with the [targets](docs/design/phase-4-knowledge.md#14-measuring-quality).
 
 ### Business tools
 

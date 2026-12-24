@@ -22,6 +22,7 @@ from app.services.embeddings import EmbeddingError, FakeEmbedder
 from app.services.errors import ConcurrentUpdateError, SearchUnavailableError
 from app.services.knowledge_rebuild import RebuildError
 from app.services.knowledge_search import SearchEngine
+from app.services.search_limit import SearchLimits
 from app.services.vector_store import VectorStore
 from tests.integration import test_knowledge_worker as base
 from tests.integration.test_knowledge_schema import V, make_version
@@ -70,7 +71,8 @@ def rebuild(engine, store):
 @pytest.fixture
 def find(engine, store, people, do):
     def find(question="The Alpha rule", embedder=None, user=None):
-        search_engine = SearchEngine(embedder or FakeEmbedder(), store)
+        limits = SearchLimits(per_minute=1000)  # some tests look at every step
+        search_engine = SearchEngine(embedder or FakeEmbedder(), store, limits)
         found = do(user or people.other, knowledge_search.search, search_engine, question)
         return [passage.document.title for passage in found]
 

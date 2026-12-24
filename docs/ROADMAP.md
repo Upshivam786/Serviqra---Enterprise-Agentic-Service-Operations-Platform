@@ -35,13 +35,12 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Goal:** administrators add approved documents, and searches return only passages the reader may see.
 
-**Built,** with the [design](design/phase-4-knowledge.md) and decisions D41 to D55: administrators upload, review and approve documents, and searches return only what each person may read, with the source. FR-019, FR-020 and FR-024 are complete.
+**Built,** with the [design](design/phase-4-knowledge.md) and decisions D41 to D58: administrators upload, review and approve documents, and searches return only what each person may read, with the source. FR-019, FR-020 and FR-024 are complete.
 
 **Still open:**
 
-- **Quality target missed.** With real embeddings the right policy always came first and nothing hidden was shown, but questions that no policy answers still returned passages. See the [results](design/phase-4-knowledge.md#results-24-december-2026). Choose the lowest score again with more questions, at the latest with the real documents.
+- **Quality target missed.** The right policy came first for every new question and nothing hidden was shown, but questions that no policy answers still return passages, and [no lowest score fixes that](design/phase-4-knowledge.md#second-measurement-24-december-2026). The lowest score stays 0.58 (D56), and Phase 5 checks whether the passages answer the question.
 - **Real documents** need the points under [Before real documents are uploaded](#before-real-documents-are-uploaded), and test questions of their own.
-- **Cost of searches.** With real embeddings every search is a paid call, and nothing limits how many one person makes. Add a limit before real use.
 
 **Done when:** an administrator uploads a document, a search for its subject returns the right passage with its source, and a person without permission gets no passage and no hint that one exists.
 
@@ -153,7 +152,7 @@ A search covers at most 2,000 documents. Someone who may read more gets the erro
 Until then, only sample documents may be used.
 
 - **Permanent deletion.** Removing a document hides it at once, but its file, text and embeddings stay in PostgreSQL (D44). An administrator needs an audited way to delete all three for good, for example when a document holds personal data. The audit record keeps who, when and which document, and none of its text.
-- **Data handling of OpenRouter.** It is accepted for sample data only (D50). Before real documents or real customer questions are sent, settle what OpenRouter and the providers behind it store, for how long, where, and under which agreement. OpenRouter says that it samples a small number of prompts to categorize them, and that its labels for providers' policies are not definitive.
+- **Data handling of OpenRouter.** It is accepted for sample data only (D50), and the application refuses to use it in production (D57). Before real documents or real customer questions are sent, settle what OpenRouter and the providers behind it store, for how long, where, and under which agreement. OpenRouter says that it samples a small number of prompts to categorize them, and that its labels for providers' policies are not definitive.
 
 ## Not planned
 

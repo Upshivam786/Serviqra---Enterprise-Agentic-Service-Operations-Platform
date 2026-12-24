@@ -1,7 +1,7 @@
 """Measuring how well a search finds the sample policies (Phase 4 design, section 14).
 
-40 fixed questions. Half of them choose the lowest accepted score, and the other
-half measure the result. It sends the questions to the embedding provider, so
+96 fixed questions. 68 of them choose the lowest accepted score, and the other 28
+measure the result. It sends the questions to the embedding provider, so
 they are sample data too. No text of a document is read.
 """
 
@@ -67,19 +67,26 @@ class Quality:
 
 
 def load_questions(data_dir: Path = DATA_DIR) -> list[Question]:
+    """The first set, and a second one written later, half of which measures.
+
+    The first set was already used to measure once, so now it can only help to
+    choose the lowest score.
+    """
     titles = {policy.id: policy.title for policy in policy_import.load(data_dir)}
-    rows = json.loads((data_dir / "policy_questions.json").read_text(encoding="utf-8"))
-    return [
-        Question(
-            id=row["id"],
-            use=row["use"],
-            asker=RoleName(row["asker"]),
-            policy=row["policy"] and titles[row["policy"]],
-            may_read=row["may_read"],
-            question=row["question"],
-        )
-        for row in rows
-    ]
+    questions = []
+    for name in ("policy_questions.json", "policy_questions_2.json"):
+        for row in json.loads((data_dir / name).read_text(encoding="utf-8")):
+            questions.append(
+                Question(
+                    id=row["id"],
+                    use=row["use"] if name == "policy_questions_2.json" else "tune",
+                    asker=RoleName(row["asker"]),
+                    policy=row["policy"] and titles[row["policy"]],
+                    may_read=row["may_read"],
+                    question=row["question"],
+                )
+            )
+    return questions
 
 
 def missing_policies(session: Session) -> list[str]:
@@ -155,15 +162,16 @@ def measure(answers: Collection[Answer], min_score: float) -> Quality:
 def choose_min_score(answers: Collection[Answer]) -> float:
     """The score with the best sum of "right in the first three" and "nothing found".
 
-    Between two scores that were seen, the result stays the same. Of several
-    equally good ranges, the middle of the widest is taken.
+    Between two scores that were seen, the result stays the same. Neighbouring
+    ranges that are equally good count as one, and the middle of the widest is taken.
     """
     seen = sorted({score for answer in answers for _, score in answer.found})
-    best, widest, chosen = -1.0, 0.0, 0.0
+    ranges: list[tuple[float, float, float]] = []  # (how good, from, to)
     for low, high in zip([seen[0] - 0.01, *seen], [*seen, seen[-1] + 0.01], strict=True):
-        middle = (low + high) / 2
-        quality = measure(answers, middle)
+        quality = measure(answers, (low + high) / 2)
         total = quality.right_in_three + quality.nothing_found
-        if (total, high - low) > (best, widest):
-            best, widest, chosen = total, high - low, middle
-    return chosen
+        if ranges and ranges[-1][0] == total:
+            low = ranges.pop()[1]
+        ranges.append((total, low, high))
+    _, low, high = max(ranges, key=lambda found: (found[0], found[2] - found[1]))
+    return (low + high) / 2
