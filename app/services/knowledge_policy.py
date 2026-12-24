@@ -6,9 +6,17 @@ every document, but finds in a search only what they are a reader of.
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
-from app.models import Document, DocumentReaders, DocumentVersion, RoleName, VersionStatus
+from app.models import (
+    Document,
+    DocumentReaders,
+    DocumentVersion,
+    IndexingState,
+    RoleName,
+    VersionStatus,
+)
 from app.services.case_policy import CallerContext
 from app.services.errors import (
     DocumentPermissionError,
@@ -20,6 +28,8 @@ from app.services.errors import (
 
 # A version that can still be published, and so can still be given up.
 IN_PROGRESS = frozenset({VersionStatus.UPLOADED, VersionStatus.IN_REVIEW, VersionStatus.INDEXING})
+# After this many failed attempts to index a version, an administrator has to look.
+MAX_ATTEMPTS = 5
 _LIST_ROLES = frozenset({RoleName.ADMINISTRATOR, RoleName.AUDITOR})
 
 
@@ -133,6 +143,14 @@ def deny_retry(
         return denial
     is_stuck = version.status is VersionStatus.INDEXING and needs_attention
     return None if is_stuck else VersionStateError()
+
+
+def needs_attention(
+    state: IndexingState, attempts: int, next_attempt_at: datetime | None, now: datetime
+) -> bool:
+    """Every attempt was used. The last one may also have died without an answer."""
+    is_running = next_attempt_at is not None and next_attempt_at > now
+    return state is IndexingState.PENDING and attempts >= MAX_ATTEMPTS and not is_running
 
 
 def may_publish(document: DocumentFacts, status: VersionStatus) -> bool:

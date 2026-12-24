@@ -108,6 +108,8 @@ def requests(document_id):
         "upload": ("POST", f"/{document_id}/versions", file),
         "review": ("GET", version, {}),
         "discard": ("POST", f"{version}/discard", {}),
+        "approve": ("POST", f"{version}/approve", {}),
+        "retry": ("POST", f"{version}/retry", {}),
     }
 
 
@@ -134,7 +136,7 @@ def test_who_may_do_what(session, call, world, document, upload):
 
 def test_missing_documents_and_versions(call, document, upload):
     upload(document["id"])
-    for action in ("get", "upload", "review", "discard"):
+    for action in ("get", "upload", "review", "discard", "approve", "retry"):
         method, path, options = requests(uuid4())[action]
         assert outcome(call("administrator", method, path, **options)) == (
             404,
@@ -519,8 +521,8 @@ def test_nothing_is_shown_or_saved_without_its_audit_record(
 
     monkeypatch.setattr(audit, "record", fail)
     for action, (method, path, options) in requests(document["id"]).items():
-        if action == "upload":
-            continue  # one is in progress already
+        if action in ("upload", "approve", "retry"):
+            continue  # refused in this state: see test_knowledge_worker
         with pytest.raises(RuntimeError):
             call("administrator", method, path, **options)
     session.expire_all()
@@ -567,6 +569,14 @@ def test_openapi_documents_the_error_codes(client):
     assert documented_codes(client, "get", version) == missing
     assert documented_codes(client, "post", f"{version}/discard") == missing | {
         "409": {"version_state", "concurrent_update"}
+    }
+    assert documented_codes(client, "post", f"{version}/retry") == missing | {
+        "409": {"version_state", "concurrent_update"}
+    }
+    assert documented_codes(client, "post", f"{version}/approve") == {
+        "403": {"forbidden", "role_conflict", "not_uploader"},
+        "404": {"document_not_found"},
+        "409": {"document_removed", "version_state", "knowledge_search_off", "concurrent_update"},
     }
     paths = client.get("/openapi.json").json()["paths"]
     body = paths[f"{DOCUMENTS}/{{document_id}}/versions"]["post"]["requestBody"]
@@ -617,7 +627,7 @@ def test_two_uploads_at_once(engine, make_live_admin):
             for admin, content in ((first, b"First"), (second, b"Second"))
         )
     )
-    assert sorted(type(r) for r in results if not isinstance(r, DocumentVersion)) == [
+    assert sorted(type(r) for r in results if not isinstance(r, documents.VersionView)) == [
         VersionInProgressError
     ]
     with Session(engine) as session:

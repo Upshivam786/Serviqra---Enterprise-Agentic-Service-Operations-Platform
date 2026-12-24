@@ -1,6 +1,7 @@
 """Every role against every kind of reader and status (Phase 4 design, section 4)."""
 
 import ast
+from datetime import UTC, datetime, timedelta
 from itertools import chain, combinations
 from pathlib import Path
 from uuid import uuid4
@@ -9,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import EmbeddingProvider
-from app.models import DocumentReaders, RoleName, VersionStatus
+from app.models import DocumentReaders, IndexingState, RoleName, VersionStatus
 from app.services import knowledge_policy as policy
 from app.services.errors import (
     DocumentPermissionError,
@@ -133,6 +134,16 @@ def test_a_removed_document_takes_nothing_more():
     assert not policy.may_publish(removed, V.INDEXING)
 
 
+def test_when_indexing_needs_attention():
+    now = datetime(2026, 12, 24, tzinfo=UTC)
+    later, pending = now + timedelta(seconds=1), IndexingState.PENDING
+    assert policy.needs_attention(pending, 5, None, now)
+    assert policy.needs_attention(pending, 5, now, now)  # the last attempt died
+    assert not policy.needs_attention(pending, 5, later, now)  # it is still running
+    assert not policy.needs_attention(pending, 4, None, now)
+    assert not policy.needs_attention(IndexingState.READY, 5, None, now)
+
+
 def test_roles_are_named_exactly_when_they_decide():
     for readers in D:
         assert policy.are_valid_readers(readers, [R.MANAGER]) is (readers is D.ROLES)
@@ -146,6 +157,7 @@ def test_policy_module_is_pure():
     assert imported <= {
         "collections.abc",
         "dataclasses",
+        "datetime",
         "uuid",
         "app.models",
         "app.services.case_policy",

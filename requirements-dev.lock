@@ -593,7 +593,9 @@ google-crc32c==1.9.1 \
 google-genai==2.33.0 \
     --hash=sha256:f3f8ab696b35caf95c222e05268740c1ccd6934257890506be73b126150d3b14 \
     --hash=sha256:fced7f746da45264b34bcf6044a6fcdb91ebad1825e95c324ee48addb6e557ae
-    # via google-cloud-aiplatform
+    # via
+    #   -r requirements.txt
+    #   google-cloud-aiplatform
 google-resumable-media==2.11.1 \
     --hash=sha256:295299bf590682f1bdeb381cec845e3c95c04b1efa7c118342c2fca2d47b2d38 \
     --hash=sha256:e00ecb2af9297fcd49a5b5fd444130f62b3b239f93ced529d61c0046d022e0af

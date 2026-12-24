@@ -209,6 +209,11 @@ class VersionStateError(ConflictError):
     message = "The version's current status does not allow this."
 
 
+class KnowledgeSearchOffError(ConflictError):
+    code = "knowledge_search_off"
+    message = "The knowledge search is switched off, so nothing can be published."
+
+
 # --- 413 and 415: an uploaded file that is refused at once -----------------------
 
 

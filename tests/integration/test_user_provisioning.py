@@ -222,5 +222,7 @@ def test_no_api_route_can_create_users_or_grant_roles(client):
         ("post", "/api/v1/approvals/{approval_id}/reject"),
         ("post", "/api/v1/documents"),
         ("post", "/api/v1/documents/{document_id}/versions"),
+        ("post", "/api/v1/documents/{document_id}/versions/{number}/approve"),
         ("post", "/api/v1/documents/{document_id}/versions/{number}/discard"),
+        ("post", "/api/v1/documents/{document_id}/versions/{number}/retry"),
     }

@@ -106,12 +106,14 @@ The worker does each step so that it can be repeated:
 | Crash after step 2 | The points exist, but the version is not published, so no search includes it. Step 2 repeats |
 | Crash after step 3 | Old points remain, but no search includes them. Step 4 repeats |
 | Removed while being indexed | Step 3 checks again under a lock and does not publish |
-| Google or Qdrant away | Retried with growing delays. After 5 attempts it is flagged for administrators, who can retry |
-| Qdrant lost its data | Search answers `unavailable` if the collection is missing. The worker compares both at startup and every hour, and fills any gap |
+| Google or Qdrant away | Retried after 30 seconds, then 2, 10 and 30 minutes. After 5 attempts it is flagged for administrators, who can retry |
+| Qdrant lost its data | Nothing new is published into an index that would then be half empty. Search answers `unavailable` if the collection is missing. The worker compares both at startup and every hour, and fills any gap |
 
 If Qdrant loses only some points, searches can miss passages until the next comparison. They can never show a wrong one.
 
 **Rebuild:** `python -m app.cli rebuild-index` creates a new collection, fills it from PostgreSQL, and makes it active in one PostgreSQL transaction once every published version is in it. Until then searches use the old one. A new embedding model or splitter works the same way, but needs new embeddings. Fake and real embeddings are therefore never mixed.
+
+**While embeddings are off,** files are read and reviewed, but approving is refused with `knowledge_search_off`: the version would otherwise wait for ever.
 
 **A separate worker.** Reading PDFs and making embeddings run in their own Compose service, `knowledge-worker`, with the same image and loop as the refund worker. A large or harmful file can then never delay a refund.
 
@@ -192,7 +194,7 @@ The question is sent in the body so that it never appears in an address or acces
 | Audit record | Holds |
 |---|---|
 | `document.created`, `document.readers_changed`, `document.removed` | Document ID, readers |
-| `document.version_uploaded`, `_failed`, `_approved`, `_published`, `_discarded` | Version number, type, size, hash, failure code |
+| `document.version_uploaded`, `_failed`, `_approved`, `_retried`, `_published`, `_discarded` | Version number, type, size, hash, failure code |
 | `document.viewed`, `document.listed` | Who looked, for administrators and auditors (as D10) |
 | `knowledge.searched` | Whether something was found, and the IDs of the versions returned. Saved before the answer is released |
 | `knowledge.index_activated` | Provider, model, dimensions |

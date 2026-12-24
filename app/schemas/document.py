@@ -9,13 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models import (
     Document,
     DocumentReaders,
-    DocumentVersion,
     MediaType,
     RoleName,
     VersionStatus,
 )
 from app.models.knowledge import MAX_TITLE_LENGTH
-from app.services.documents import DocumentPage, DocumentView, VersionReview
+from app.services.documents import DocumentPage, DocumentView, VersionReview, VersionView
 
 IsSample = Annotated[
     bool, Field(description="Made up for development and tests: not real company policy.")
@@ -41,6 +40,10 @@ class VersionResponse(BaseModel):
     sha256: str
     pages_without_text: list[int] = Field(description="Look at these pages in the original.")
     failure_code: str | None = Field(description="Why the file could not be used.")
+    needs_attention: bool = Field(
+        description="Every attempt to make it searchable failed. An administrator can retry."
+    )
+    indexing_failure_code: str | None = Field(description="Why the last attempt failed.")
     uploaded_by_user_id: UUID
     uploaded_at: datetime
     approved_by_user_id: UUID | None
@@ -84,7 +87,8 @@ class VersionReviewResponse(VersionResponse):
     passages: list[PassageResponse] = Field(description="What will be searched and cited.")
 
 
-def _version_fields(version: DocumentVersion) -> dict:
+def _version_fields(view: VersionView) -> dict:
+    version = view.version
     return {
         "number": version.number,
         "status": version.status,
@@ -93,6 +97,8 @@ def _version_fields(version: DocumentVersion) -> dict:
         "sha256": version.sha256,
         "pages_without_text": version.pages_without_text,
         "failure_code": version.failure_code,
+        "needs_attention": view.needs_attention,
+        "indexing_failure_code": view.indexing_failure_code,
         "uploaded_by_user_id": version.uploaded_by_user_id,
         "uploaded_at": version.created_at,
         "approved_by_user_id": version.approved_by_user_id,
@@ -100,8 +106,8 @@ def _version_fields(version: DocumentVersion) -> dict:
     }
 
 
-def version_response(version: DocumentVersion) -> VersionResponse:
-    return VersionResponse(**_version_fields(version))
+def version_response(view: VersionView) -> VersionResponse:
+    return VersionResponse(**_version_fields(view))
 
 
 def document_response(view: DocumentView) -> DocumentResponse:

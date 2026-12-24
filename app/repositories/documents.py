@@ -73,6 +73,23 @@ def lock_version(session: Session, version_id: UUID) -> DocumentVersion | None:
     )
 
 
+def published_version(session: Session, document_id: UUID) -> DocumentVersion | None:
+    return session.scalar(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.document_id == document_id,
+            DocumentVersion.status == VersionStatus.PUBLISHED,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
+def title_of(session: Session, version_id: UUID) -> str:
+    """The title of the version's document."""
+    query = select(Document.title).join(DocumentVersion, DocumentVersion.document_id == Document.id)
+    return session.scalars(query.where(DocumentVersion.id == version_id)).one()
+
+
 def content(session: Session, version_id: UUID) -> bytes | None:
     return session.scalar(select(DocumentVersion.content).where(DocumentVersion.id == version_id))
 

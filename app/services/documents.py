@@ -9,6 +9,7 @@ import logging
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from uuid import UUID
 
@@ -24,10 +25,13 @@ from app.models import (
     DocumentVersion,
     MediaType,
     RoleName,
+    VersionIndexing,
     VersionStatus,
 )
 from app.models.knowledge import MAX_TITLE_LENGTH
+from app.repositories import cases as case_repository
 from app.repositories import documents as document_repository
+from app.repositories import knowledge_index as index_repository
 from app.services import audit, document_files, knowledge_policy, text_splitter
 from app.services.caller import reload_caller_context
 from app.services.case_assignment import case_change
@@ -48,9 +52,16 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class VersionView:
+    version: DocumentVersion
+    needs_attention: bool  # every attempt to index it failed
+    indexing_failure_code: str | None  # of the last attempt
+
+
+@dataclass(frozen=True)
 class DocumentView:
     document: Document
-    versions: Sequence[DocumentVersion]  # newest first
+    versions: Sequence[VersionView]  # newest first
 
 
 @dataclass(frozen=True)
@@ -62,7 +73,7 @@ class DocumentPage:
 @dataclass(frozen=True)
 class VersionReview:
     document: Document
-    version: DocumentVersion
+    version: VersionView
     text: str | None  # until the file was read, or if it could not be
     passages: Sequence[DocumentChunk]
 
@@ -132,7 +143,7 @@ def upload_version(
     *,
     media_type: MediaType,
     content: bytes,
-) -> DocumentVersion:
+) -> VersionView:
     """Save a file as the document's next version. The knowledge worker reads it later."""
     _refuse_if(knowledge_policy.deny_manage(caller))
     document_files.check_type(media_type, content)
@@ -160,7 +171,7 @@ def upload_version(
         session.add(version)
         session.flush()
         record_version(session, caller.user_id, "document.version_uploaded", version)
-    return version
+    return VersionView(version, needs_attention=False, indexing_failure_code=None)
 
 
 def read_version(session: Session, settings: Settings, version_id: UUID) -> None:
@@ -215,13 +226,13 @@ def read_version(session: Session, settings: Settings, version_id: UUID) -> None
 
 def discard_version(
     session: Session, caller: CallerContext, document_id: UUID, number: int
-) -> DocumentVersion:
+) -> VersionView:
     """Give up a version that is not published yet, whoever uploaded it."""
     with changing_version(session, caller, document_id, number) as (caller, _, version):
         _refuse_if(knowledge_policy.deny_discard(caller, VersionFacts.of(version)))
         version.status = VersionStatus.DISCARDED
         record_version(session, caller.user_id, "document.version_discarded", version)
-    return version
+    return VersionView(version, needs_attention=False, indexing_failure_code=None)
 
 
 # --- Reading --------------------------------------------------------------------
@@ -233,7 +244,7 @@ def list_documents(
     """Every document, removed ones last. Metadata only, so auditors see it too (D43)."""
     _refuse_if(knowledge_policy.deny_list(caller))
     documents, total = document_repository.list_page(session, limit, offset)
-    versions = document_repository.versions_of(session, [document.id for document in documents])
+    versions = _version_views(session, [document.id for document in documents])
     details = {
         "limit": limit,
         "offset": offset,
@@ -241,7 +252,7 @@ def list_documents(
     }
     _record_read(session, caller, "document.listed", None, details)
     views = [
-        DocumentView(document, [v for v in versions if v.document_id == document.id])
+        DocumentView(document, [v for v in versions if v.version.document_id == document.id])
         for document in documents
     ]
     return DocumentPage(documents=views, total=total)
@@ -250,7 +261,7 @@ def list_documents(
 def get_document(session: Session, caller: CallerContext, document_id: UUID) -> DocumentView:
     _refuse_if(knowledge_policy.deny_list(caller))
     document = document_repository.get(session, document_id)
-    versions = document_repository.versions_of(session, [document_id])
+    versions = _version_views(session, [document_id])
     _record_read(session, caller, "document.viewed", document_id, {"found": document is not None})
     if document is None:
         raise DocumentNotFoundError
@@ -264,12 +275,30 @@ def review_version(
     _refuse_if(knowledge_policy.deny_manage(caller))
     version = document_repository.get_version(session, document_id, number, with_text=True)
     passages = document_repository.chunks(session, version.id) if version else []
+    views = [v for v in _version_views(session, [document_id]) if v.version.number == number]
+    text = version.extracted_text if version else None
     details = {"found": version is not None, "version": number}
     _record_read(session, caller, "document.viewed", document_id, details)
     if version is None:
         raise DocumentNotFoundError
     document = document_repository.get(session, document_id)
-    return VersionReview(document, version, version.extracted_text, passages)
+    return VersionReview(document, views[0], text, passages)
+
+
+def version_view(
+    version: DocumentVersion, work: VersionIndexing | None, now: datetime
+) -> VersionView:
+    if work is None or version.status is not VersionStatus.INDEXING:
+        return VersionView(version, needs_attention=False, indexing_failure_code=None)
+    stuck = knowledge_policy.needs_attention(work.state, work.attempts, work.next_attempt_at, now)
+    return VersionView(version, stuck, work.failure_code)
+
+
+def _version_views(session: Session, document_ids: Collection[UUID]) -> list[VersionView]:
+    versions = document_repository.versions_of(session, document_ids)
+    work = index_repository.work_of(session, [version.id for version in versions])
+    now = case_repository.clock(session)
+    return [version_view(version, work.get(version.id), now) for version in versions]
 
 
 # --- Shared ---------------------------------------------------------------------
@@ -306,9 +335,13 @@ def changing_version(
 
 
 def record_version(
-    session: Session, actor_user_id: UUID | None, action: str, version: DocumentVersion
+    session: Session,
+    actor_user_id: UUID | None,
+    action: str,
+    version: DocumentVersion,
+    more: dict | None = None,
 ) -> None:
-    details = {
+    details = (more or {}) | {
         "version": version.number,
         "media_type": version.media_type.value,
         "size_bytes": version.size_bytes,

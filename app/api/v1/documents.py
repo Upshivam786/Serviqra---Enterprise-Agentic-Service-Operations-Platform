@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, Request, status
 
 from app.api.v1.pagination import PageOffset
+from app.core.config import EmbeddingProvider
 from app.models import MediaType
 from app.schemas.document import (
     DocumentCreateRequest,
@@ -21,7 +22,7 @@ from app.schemas.document import (
 )
 from app.schemas.error import error_responses
 from app.security.dependencies import CurrentCaller, SessionDep, SettingsDep
-from app.services import document_files, documents
+from app.services import document_files, documents, knowledge_indexing
 from app.services.errors import (
     ConcurrentUpdateError,
     DocumentNotFoundError,
@@ -32,6 +33,8 @@ from app.services.errors import (
     FileTooLargeError,
     InvalidReadersError,
     InvalidTitleError,
+    KnowledgeSearchOffError,
+    NotUploaderError,
     RoleConflictError,
     TitleTakenError,
     UnsupportedFileError,
@@ -169,3 +172,48 @@ def discard_version(
 ) -> VersionResponse:
     """Give up a version that is not published yet. Any administrator can."""
     return version_response(documents.discard_version(session, caller, document_id, number))
+
+
+@router.post(
+    "/{document_id}/versions/{number}/approve",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=error_responses(
+        *DENIALS,
+        NotUploaderError,
+        DocumentNotFoundError,
+        DocumentRemovedError,
+        VersionStateError,
+        KnowledgeSearchOffError,
+        ConcurrentUpdateError,
+    ),
+)
+def approve_version(
+    document_id: UUID,
+    number: VersionNumber,
+    caller: CurrentCaller,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> VersionResponse:
+    """Only the administrator who uploaded it. It is published in the background."""
+    view = knowledge_indexing.approve_version(
+        session,
+        caller,
+        document_id,
+        number,
+        embeddings_on=settings.embedding_provider is not EmbeddingProvider.OFF,
+    )
+    return version_response(view)
+
+
+@router.post(
+    "/{document_id}/versions/{number}/retry",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=error_responses(
+        *DENIALS, DocumentNotFoundError, VersionStateError, ConcurrentUpdateError
+    ),
+)
+def retry_version(
+    document_id: UUID, number: VersionNumber, caller: CurrentCaller, session: SessionDep
+) -> VersionResponse:
+    """Try again to publish an approved version that needs attention. Any administrator can."""
+    return version_response(knowledge_indexing.retry_version(session, caller, document_id, number))
