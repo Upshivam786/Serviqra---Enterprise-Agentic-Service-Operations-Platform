@@ -549,6 +549,22 @@ def test_services_that_use_caller_context_never_take_a_user():
 # --- Orders and the team directory ----------------------------------------------
 
 
+@pytest.mark.parametrize("status", list(S))
+def test_who_may_read_a_customers_profile(status):  # D37
+    """An agent reads the profile exactly when they read the order; see also test_tools."""
+    agent, manager = context(RoleName.SUPPORT_AGENT, teams=[TEAM]), context(RoleName.MANAGER)
+    assigned = facts(status, assignee=agent.user_id)
+    denial = policy.deny_customer_profile(agent, assigned)
+    assert (denial is None) is policy.grants_order_access(agent, assigned)
+    queued = facts(status, assignee=None)
+    assert policy.deny_customer_profile(agent, queued) is not None
+    for reader in (manager, context(RoleName.ADMINISTRATOR), context(RoleName.AUDITOR)):
+        assert policy.deny_customer_profile(reader, assigned) is None
+    assert kind_of(policy.deny_customer_profile(customer(OTHER_CUSTOMER), assigned)) is (
+        CaseNotFoundError
+    )
+
+
 def test_order_scope_per_caller():
     owner, agent = customer(), context(RoleName.SUPPORT_AGENT, teams=[TEAM])
     assert policy.order_scope(owner) == policy.OrderScope(customer_id=CUSTOMER_ID)

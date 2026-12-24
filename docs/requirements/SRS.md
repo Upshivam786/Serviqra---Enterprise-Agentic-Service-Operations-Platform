@@ -380,8 +380,13 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
-| FR-028 | Complete | Refunds, the only sensitive operation so far, run only after a manager other than the proposer approves. No route or command runs one directly. |
-| FR-030 | Partial | Case creation, assignment, claims, status changes, category and priority changes, notes, and every step of a refund, including those of the background worker, are audited. The other business actions do not exist yet. |
+| FR-025 | Partial | The controlled tools exist. No agent uses them yet. |
+| FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
+| FR-027 | Partial | Every tool call checks the current permissions of its user. Agents have no permissions of their own yet. |
+| FR-028 | Complete | Refunds, the only sensitive operation so far, run only after a manager other than the proposer approves. No route, command or tool runs one directly. |
+| FR-029 | Complete | Every tool returns either a result with fixed fields or an error with a code and whether to retry. |
+| FR-030 | Complete | Case creation, assignment, claims, status changes, category and priority changes, notes, and every step of a refund, including those of the background worker, are audited. So is every tool call, including refused ones, with its tool, user, result and request ID. |
+| FR-031 | Partial | The tool that proposes a refund exists. No agent uses it yet. |
 | FR-032 | Complete | `GET /api/v1/approvals` lists every request for managers, overdue ones first, and can show only pending ones. |
 | FR-033 | Complete | Managers approve or reject others' requests within their limit. Permission, limit, expiry, case and order are checked again under locks. |
 | FR-034 | Complete | Every decision records who and when. The database requires both and refuses to change them later. |
@@ -395,7 +400,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-048 | Complete | Refunds are checked against the policy when proposed, when approved and again before they start. |
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
-| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund and reads of refund requests by administrators and auditors. Later phases add more sensitive actions. |
+| FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, and every tool call. Later phases add more sensitive actions. |
 | FR-052 | Partial | Customers are limited to their own orders and cases. Documents, memory and workflows do not exist yet. |
 
 ### Decisions on case changes
@@ -426,3 +431,18 @@ Approved on 24 December 2026. The [Phase 3 design](../design/phase-3-approvals.m
 - **D32, no attempts left:** the refund stays `executing` and still blocks a new one. It is flagged as `needs_attention`, listed first for staff, audited once and logged as an error. The provider is then asked every hour whether the refund was made, without paying. Raising the maximum number of attempts lets the worker try again.
 - **D33, short deadlines for tests:** the approval deadlines may be fractions of an hour, at least 0.001. The defaults do not change.
 - **D34, what the worker records:** it acts as the system, without a person. Marking a request overdue, starting an attempt and flagging a refund are audit records only. Case history shows how a request ended, as the design says.
+
+### Decisions on business tools
+
+Approved on 24 December 2026.
+
+- **D35, tools and permissions:** there are eight tools, listed in the [Phase 3 design](../design/phase-3-approvals.md#1-actions), and no others. A tool call uses the current permissions of the signed-in user, which the server supplies, and never adds any. Tools call the same services as the API. None approves, rejects, cancels or runs a refund.
+- **D36, repeated calls:** a call that changes something is identified by its user and a request ID chosen by the server. Migration 0005 adds `tool_calls`, with one row per user and request ID, saved in the same transaction as the change, its history and its audit record.
+  - A repeat returns the first result, even if the case has changed since. The caller's permission is checked again first: without it, the answer is the same as for a hidden case.
+  - The same ID with another tool or other inputs is refused with `request_id_reused`. To compare them, the row holds a keyed hash, never the inputs. The key is derived from `JWT_SECRET_KEY`. If that secret changes, repeats of earlier calls are refused, never applied twice.
+  - The saved result holds no free text. A failed call saves no row, so its ID can be used again. Tools that only read save nothing.
+  - Rows are not deleted yet. How long to keep them is decided in Phase 6.
+- **D37, customer profile:** it is read through a case, by the customer who owns it, by the assigned agent while the case is not closed, and by managers, administrators and auditors. It holds the customer's ID and name, never the email address. Reads by agents, administrators and auditors are audited.
+- **D38, time limit:** one tool call may take 15 seconds. This is a setting, `TOOL_TIMEOUT_SECONDS`.
+- **D39, busy database:** when every database connection is in use, any request or tool call waits at most 5 seconds for one. The API then answers 503 with the code `unavailable` and a `Retry-After` header, and a tool answers `unavailable`. Both may be retried. A retried approval is never paid twice: if the first one was saved, the answer is `already_decided`.
+- **D40, key for repeated calls:** the key for the hashes in `tool_calls` is derived from `JWT_SECRET_KEY`, as D36 describes. Changing that secret means that repeats of older calls are refused.

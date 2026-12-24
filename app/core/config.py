@@ -4,6 +4,8 @@ Every setting comes from environment variables (or a local `.env`) and is
 validated at startup. Validation errors never include the offending value.
 """
 
+import hashlib
+import hmac
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
@@ -94,6 +96,15 @@ class Settings(DatabaseSettings):
     refund_retry_delays_seconds: Annotated[tuple[Seconds, ...], NoDecode] = (60, 300, 900, 3600)
     # How often an idle worker looks for work.
     worker_poll_seconds: int = Field(default=10, ge=1, le=60)
+
+    # The most time one tool call may take.
+    tool_timeout_seconds: int = Field(default=15, ge=1, le=120)
+
+    @property
+    def tool_call_key(self) -> bytes:
+        """The key for the hashes in `tool_calls` (D36), derived so that no other use shares it."""
+        secret = self.jwt_secret_key.get_secret_value().encode()
+        return hmac.new(secret, b"serviqra:tool-call-inputs:v1", hashlib.sha256).digest()
 
     _check_jwt_secret = field_validator("jwt_secret_key")(_reject_placeholder)
 

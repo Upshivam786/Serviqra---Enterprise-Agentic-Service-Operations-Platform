@@ -40,6 +40,8 @@ EXPECTED = {
     "MembershipConflictError": (ConflictError, 409, "membership_conflict"),
     "StaleCaseError": (ConflictError, 409, "stale_version"),
     "ConcurrentUpdateError": (ConflictError, 409, "concurrent_update"),
+    "ServiceBusyError": (DomainError, 503, "unavailable"),
+    "RequestIdReusedError": (ConflictError, 409, "request_id_reused"),
     "AssigneeNotEligibleError": (RuleViolationError, 422, "assignee_not_eligible"),
     "InactiveTeamError": (RuleViolationError, 422, "inactive_team"),
     "MissingContentError": (RuleViolationError, 422, "missing_content"),

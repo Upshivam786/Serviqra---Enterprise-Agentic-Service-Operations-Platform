@@ -334,11 +334,13 @@ def test_openapi_describes_the_case_routes(client):
 
 def documented_codes(client, method, path):
     responses = client.get("/openapi.json").json()["paths"][path][method]["responses"]
-    return {
+    codes = {
         status: set(response["content"]["application/json"]["examples"])
         for status, response in responses.items()
         if "examples" in response.get("content", {}).get("application/json", {})
     }
+    assert codes.pop("503") == {"unavailable"}  # every route documents it (D39)
+    return codes
 
 
 def test_openapi_documents_the_error_codes(client):

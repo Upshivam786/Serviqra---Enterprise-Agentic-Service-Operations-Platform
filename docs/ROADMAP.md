@@ -1,12 +1,12 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phase 2, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phase 3, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
 | Phase | Goal | Needs | You provide |
 |---|---|---|---|
-| 3 (in progress) | Approvals and business tools | Phase 2 | Nothing more: the rules are approved |
+| 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 | Knowledge retrieval | Phase 2 | Google Cloud project, policy documents |
 | 5 | AI agents that investigate and draft | Phases 3 and 4 | Model access and budget, Langfuse keys, labelled examples |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
@@ -27,19 +27,7 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Goal:** managers approve or reject sensitive actions, and an approved action runs exactly once. No AI yet: staff and tests create the requests.
 
-| ID | Requirement in short |
-|---|---|
-| FR-026 | Tell read operations from write operations |
-| FR-029 | Tools return structured results |
-| FR-030 | Business actions are recorded in the audit history |
-
-Also from SRS section 4.2: business operations support idempotency.
-
-**Depends on:** Phase 2. Needs a new migration and something that runs timeouts in the background.
-
-**You provide:** nothing more. The rules are recorded as decisions D19 to D34. No accounts or keys are needed.
-
-**Progress:** slices 1 to 6 of 8 in the [design](design/phase-3-approvals.md#9-build-slices) are built: the database schema, the rules and settings, proposing, listing, viewing and cancelling refund requests, approving and rejecting them, running approved ones with a simulated provider, and the background worker. Next is the tool layer.
+**Status:** built, in the eight slices of the [design](design/phase-3-approvals.md#9-build-slices). The rules are decisions D19 to D40. All its requirements are complete.
 
 **Done when:** a simulated refund request moves its case to waiting for approval; approving it runs the refund once, even if it is approved twice at the same moment or retried after a crash; rejecting or timing out never runs it; and every step is in the audit log.
 
@@ -120,7 +108,7 @@ The last five are already true of everything built so far. They are listed here 
 
 **Depends on:** Phase 3 for approvals, and Phase 5 for working, measured agents.
 
-**You provide:** which tools each agent may use, and how long conversations and memory are kept.
+**You provide:** which tools each agent may use, whose permissions an agent has when it works for a customer, how long conversations and memory are kept, and how long saved tool calls (`tool_calls`) are kept. Until that is decided, no saved call is deleted (D36). Once its row is deleted, a repeated call would be applied again.
 
 **Done when:** the refund workflow in SRS section 6.2 runs from request to outcome with a manager's approval in the middle, including across a restart; a rejected request changes nothing; no test can make an agent exceed its user's permissions or reveal another customer's data; and old memory is removed after the set period.
 
@@ -153,6 +141,12 @@ Also from SRS section 4: errors, latency and token usage are measurable (4.4); A
 **Done when:** a tagged version deploys through GitHub Actions and Terraform, passes a smoke test, can be rolled back, raises an alert when made to fail, and meets the agreed targets under load. All 14 acceptance criteria in SRS section 8 pass.
 
 **To decide:** the SRS names Google Cloud deployment as an objective (section 1.3), but also lists production deployment as a future enhancement (section 9), and gives it no requirement ID. If the MVP should only run in Docker, this phase shrinks to monitoring and benchmarks.
+
+## Before any real payment provider
+
+Refunds are only simulated, and real payments are outside the MVP. Before a real provider is connected, this must exist:
+
+- **Settling a refund that needs attention.** After every attempt is used, a refund with an unknown outcome stays `executing` and blocks its case and order (D32). Authorized staff need a way to settle it as refunded or not refunded, after checking with the provider. Each settlement is audited with who decided, when, and what the provider answered. Who may do this is still to be decided.
 
 ## Not planned
 

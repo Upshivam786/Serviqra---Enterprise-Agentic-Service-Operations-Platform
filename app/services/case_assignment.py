@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
+from sqlalchemy import event
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -30,11 +31,18 @@ from app.services.errors import (
 
 LOCK_TIMEOUT_MS = 5000
 _LOCK_NOT_AVAILABLE, _DEADLOCK_DETECTED = "55P03", "40P01"
+_JOINED = "joined_case_changes"
 
 
 @contextmanager
 def case_change(session: Session) -> Iterator[None]:
-    """Commit everything in the block, or roll all of it back."""
+    """Commit everything in the block, or roll all of it back.
+
+    Inside one_transaction it does neither: the outer block does, for everything.
+    """
+    if session.info.get(_JOINED):
+        yield
+        return
     try:
         team_repository.set_lock_timeout(session, LOCK_TIMEOUT_MS)
         yield
@@ -50,6 +58,26 @@ def case_change(session: Session) -> Iterator[None]:
     except Exception:
         session.rollback()
         raise
+
+
+@contextmanager
+def one_transaction(session: Session) -> Iterator[None]:
+    """Save every case_change in the block together, or none of them."""
+
+    def refuse(_session: Session) -> None:
+        if session.info.get(_JOINED):
+            raise RuntimeError("a service committed inside one_transaction")
+
+    event.listen(session, "before_commit", refuse)
+    try:
+        with case_change(session):
+            session.info[_JOINED] = True
+            try:
+                yield
+            finally:
+                del session.info[_JOINED]
+    finally:
+        event.remove(session, "before_commit", refuse)
 
 
 def lock_eligibility(session: Session, team_id: UUID, user_id: UUID) -> EligibilityFacts:

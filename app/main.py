@@ -9,13 +9,15 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.api import health
 from app.api.v1.router import router as v1_router
 from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging, request_id_var
-from app.db import build_engine, build_session_factory
-from app.services.errors import DomainError
+from app.db import POOL_TIMEOUT_SECONDS, build_engine, build_session_factory
+from app.schemas.error import error_responses
+from app.services.errors import DomainError, ServiceBusyError
 from app.services.payment_provider import SimulatedPaymentProvider
 
 logger = logging.getLogger(__name__)
@@ -55,6 +57,13 @@ async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
     return JSONResponse({"detail": exc.message, "code": exc.code}, status_code=exc.status)
 
 
+async def _no_free_connection(request: Request, _: PoolTimeoutError) -> JSONResponse:
+    logger.error("no database connection was free")
+    response = await _domain_error(request, ServiceBusyError())
+    response.headers["Retry-After"] = str(POOL_TIMEOUT_SECONDS)
+    return response
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -82,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.middleware("http")(_log_request)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(DomainError, _domain_error)
+    app.add_exception_handler(PoolTimeoutError, _no_free_connection)
     app.include_router(health.router)
-    app.include_router(v1_router)
+    app.include_router(v1_router, responses=error_responses(ServiceBusyError))
     return app

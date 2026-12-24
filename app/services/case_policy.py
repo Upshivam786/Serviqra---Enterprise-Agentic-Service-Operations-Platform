@@ -260,6 +260,22 @@ def order_read_requires_audit(caller: CallerContext) -> bool:
     return read_requires_audit(caller) or order_scope(caller).assignee_id is not None
 
 
+def deny_customer_profile(caller: CallerContext, case: CaseFacts) -> DomainError | None:
+    """D37: whoever may read the orders of the case's customer because of this case.
+
+    An agent of the queue sees the case, but not yet who the customer is.
+    """
+    denial, actors = _deny(caller, case, frozenset(Actor) - {Actor.QUEUE_AGENT, Actor.SYSTEM})
+    if denial or actors != {Actor.ASSIGNEE}:
+        return denial
+    return None if grants_order_access(caller, case) else CasePermissionError()
+
+
+def customer_read_requires_audit(caller: CallerContext) -> bool:
+    """Agents, administrators and auditors, as for orders (D37)."""
+    return order_read_requires_audit(caller)
+
+
 # --- The team directory ---------------------------------------------------------
 
 
@@ -359,6 +375,14 @@ def required_content(
     if to_status is S.RESOLVED:
         return CaseContentKind.RESOLUTION_SUMMARY
     return None
+
+
+def deny_operation(
+    caller: CallerContext, case: CaseFacts, operation: Operation
+) -> DomainError | None:
+    """Whether the caller may use this operation on the case in any status at all."""
+    denial, _ = _deny(caller, case, OPERATION_ACTORS[operation] - {Actor.SYSTEM})
+    return denial
 
 
 def deny_transition(

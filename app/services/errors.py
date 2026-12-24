@@ -121,6 +121,13 @@ class ConcurrentUpdateError(ConflictError):
     message = "Another change was in progress, so nothing was saved. Try again."
 
 
+class RequestIdReusedError(ConflictError):
+    """A tool call repeats an earlier request ID with another tool or other inputs."""
+
+    code = "request_id_reused"
+    message = "This request ID was already used for something else."
+
+
 class ApprovalOpenError(ConflictError):
     """The case or its order already has a request that is not finished."""
 
@@ -158,6 +165,20 @@ class ApproverNotEligibleError(ConflictError):
 
     code = "approver_not_eligible"
     message = "The approver may no longer approve this refund."
+
+
+# --- 503: temporary, and not the fault of the request ----------------------------
+
+
+class ServiceBusyError(DomainError):
+    """No database connection became free in time (D39).
+
+    It never says that nothing was saved: approving a refund has several steps.
+    """
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "unavailable"
+    message = "The service is busy. Try again shortly."
 
 
 # --- 422: a business rule about the request's values ----------------------------

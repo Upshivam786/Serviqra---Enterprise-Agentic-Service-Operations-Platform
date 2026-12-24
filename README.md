@@ -1,10 +1,10 @@
 # Serviqra---Enterprise-Agentic-Service-Operations-Platform
 An enterprise-grade multi-agent AI platform using langGraph for intelligent case management, customer support automation, RAG-powered knowledge retrieval, and human-approved business workflows.
 
-Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals, is in progress: refunds are proposed, approved or rejected, and run with a simulated payment provider, and a background worker handles deadlines, retries and recovery. The tool layer comes next.
+Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** Phase 2, case management, is built. Phase 3, approvals and business tools, is built too: refunds are proposed, approved or rejected, and run with a simulated payment provider, a background worker handles deadlines, retries and recovery, and a tool layer is ready for the later AI agents. Phase 4, knowledge retrieval, comes next.
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, and managing support teams through the CLI.
-- **Not built yet:** agents and their tools, RAG and the frontend screens.
+- **Not built yet:** AI agents, RAG and the frontend screens.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -63,6 +63,21 @@ Several workers may run at once, for example with `docker compose up -d --scale 
 
 Limits and deadlines are settings, listed with their defaults in [.env.example](.env.example). The application refuses to start if one is invalid. An expired request can no longer be approved or rejected, even if the worker is not running.
 
+### Business tools
+
+`app/tools` holds the eight tools that AI agents will use later: three that read, and five that change a case or propose a refund. No route exposes them yet. Server code calls them through `ToolRunner`:
+
+```python
+runner = ToolRunner.of(settings, session_factory)
+result = runner.call(ToolContext(user_id, request_id), "add_case_note", arguments)
+```
+
+- A call has the current permissions of `user_id`, which must come from authentication, never from a model.
+- Use a new `request_id` for each call, and the same one to repeat it. A repeat is never applied twice.
+- No tool can approve, reject or run a refund.
+
+The [design](docs/design/phase-3-approvals.md#tool-calls) describes the errors and the time limit.
+
 ## Develop locally
 
 Needs Python 3.12 and Node 22.
@@ -77,7 +92,7 @@ uvicorn app.main:create_app --factory --reload
 
 The frontend runs separately: see [frontend/README.md](frontend/README.md).
 
-Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
+Downgrading below migration 0005 destroys the saved tool calls, so a call repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 
@@ -103,6 +118,7 @@ docker compose -f docker-compose.test.yml down
 |---|---|
 | `app/api` | HTTP routes only |
 | `app/services` | Business rules and transactions |
+| `app/tools` | Business tools for AI agents, over the services |
 | `app/repositories` | Database queries |
 | `app/models`, `app/schemas` | Database tables; API request and response shapes |
 | `app/security` | Password hashing, tokens, authentication and role checks |
