@@ -348,7 +348,7 @@ def test_openapi_documents_the_error_codes(client):
         "403": {"forbidden", "role_conflict"},
         "422": {"invalid_case_text", "order_not_available"},
     }
-    assert documented_codes(client, "get", CASES) == {"403": {"role_conflict"}}
+    assert documented_codes(client, "get", CASES) == {"403": {"forbidden", "role_conflict"}}
     assert documented_codes(client, "get", f"{CASES}/{{case_id}}") == {
         "403": {"role_conflict"},
         "404": {"case_not_found"},

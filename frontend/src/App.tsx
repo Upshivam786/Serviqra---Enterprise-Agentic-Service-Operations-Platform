@@ -1,6 +1,15 @@
 import { QueryClientProvider, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link, Navigate, NavLink, Outlet, Route, Routes, useNavigate } from 'react-router'
+import {
+  Link,
+  Navigate,
+  NavLink,
+  Outlet,
+  Route,
+  Routes,
+  useNavigate,
+  useOutletContext,
+} from 'react-router'
 import type { User } from './api/client.ts'
 import { Heading } from './Heading.tsx'
 import { Cases } from './pages/Cases.tsx'
@@ -15,7 +24,7 @@ export function App({ client }: { client: QueryClient }) {
         <Route path="/sign-in" element={<SignedOut />} />
         <Route element={<SignedIn />}>
           <Route index element={<Navigate to="/cases" replace />} />
-          <Route path="/cases" element={<Cases />} />
+          <Route path="/cases" element={<CasesPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
@@ -52,10 +61,14 @@ function SignedIn() {
       </a>
       <Header user={session.data.user} />
       <main id="content" tabIndex={-1}>
-        <Outlet />
+        <Outlet context={session.data.user} />
       </main>
     </>
   )
+}
+
+function CasesPage() {
+  return <Cases user={useOutletContext<User>()} />
 }
 
 function Header({ user }: { user: User }) {

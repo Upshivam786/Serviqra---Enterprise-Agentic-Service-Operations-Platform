@@ -92,7 +92,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Cases */
+        /**
+         * List Cases
+         * @description The cases the caller may see, newest first. `total` counts only these.
+         */
         get: operations["list_cases_api_v1_cases_get"];
         put?: never;
         /** Create Case */
@@ -1014,6 +1017,11 @@ export interface components {
             /** Full Name */
             full_name: string;
         };
+        /**
+         * AssignedFilter
+         * @enum {string}
+         */
+        AssignedFilter: "me" | "none";
         /**
          * CaseAssignmentRequest
          * @description The complete assignment. Both IDs are required, so none is cleared by omission.
@@ -2333,6 +2341,9 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                /** @description Assigned to the caller, or to nobody. Only for staff. */
+                assigned?: components["schemas"]["AssignedFilter"] | null;
+                status?: components["schemas"]["CaseStatus"] | null;
             };
             header?: never;
             path?: never;
