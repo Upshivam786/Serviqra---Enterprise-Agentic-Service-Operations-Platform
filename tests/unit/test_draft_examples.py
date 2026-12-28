@@ -76,6 +76,10 @@ def test_every_case_is_whole():
     assert len({case["message"] for case in CASES}) == 60
 
 
+def test_a_person_checked_every_label():
+    assert all(case["checked"] is True for case in CASES)
+
+
 def test_no_personal_data():
     for case in CASES:
         texts = [case["subject"], case["message"], case["staff_note"] or ""]
@@ -151,7 +155,7 @@ def test_however_the_spreadsheet_saved_it(options):
     assert problems(result) == []
     assert (result.confirmed, result.corrected, result.unchecked) == (1, 0, 59)
     assert result.cases[0]["checked"] and result.cases[0]["labels"] == CASES[0]["labels"]
-    assert not result.cases[1]["checked"]
+    assert result.cases[1:] == CASES[1:]
 
 
 def test_a_correction():
@@ -253,6 +257,8 @@ def command(tmp_path, monkeypatch, capsys):
     data.mkdir()
     for name in ("draft_cases.json", "draft_documents.json", "policies.json"):
         shutil.copy(DATA_DIR / name, data)
+    # As before the person checked them.
+    examples.save([case | {"checked": False} for case in CASES], data)
     monkeypatch.setattr(cli, "get_settings", lambda: pytest.fail("needs no settings"))
     for name in ("load", "save", "review_file", "read_review", "titles"):
         real = getattr(examples, name)

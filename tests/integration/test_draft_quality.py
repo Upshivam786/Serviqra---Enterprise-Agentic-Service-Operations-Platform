@@ -144,7 +144,14 @@ ARGS = (
 )
 
 
-def test_what_stops_the_command(run_cli, monkeypatch):
+@pytest.fixture
+def unchecked(monkeypatch):
+    """The cases as they were before a person checked them."""
+    cases = [case | {"checked": False} for case in draft_examples.load()]
+    monkeypatch.setattr("app.cli.draft_examples.load", lambda: cases)
+
+
+def test_what_stops_the_command(run_cli, monkeypatch, unchecked):
     monkeypatch.setattr("app.cli.build_engine", lambda _: None)
     with pytest.raises(SystemExit, match="set CHAT_PROVIDER"):
         run_cli(*ARGS)
@@ -175,9 +182,19 @@ def test_what_the_command_prints(run_cli, monkeypatch, tmp_path, half):
     file = tmp_path / "replies.csv"
     out = run_cli(*ARGS, f"--half={half}", f"--replies={file}")
     assert {c["use"] for c in seen} == {half} and len(seen) == 30
-    assert "30 labels are proposals" in out and "The fake shows only" in out
+    assert "labels are proposals" not in out and "The fake shows only" in out
     assert ("not as labelled" in out) == (half == "tune")
     assert '"\'=1+1"' in file.read_text(encoding="utf-8-sig")
+
+
+def test_the_command_names_unchecked_labels(run_cli, monkeypatch, unchecked):
+    monkeypatch.setattr("app.cli.build_engine", lambda _: None)
+    monkeypatch.setattr("app.cli.build_chat_model", lambda *_: Chat())
+    monkeypatch.setattr("app.cli.search_quality.missing_policies", lambda *_, **__: [])
+    monkeypatch.setattr("app.cli._people", lambda *_: None)
+    results = [replace(RESULT, case=draft_examples.load()[0])]
+    monkeypatch.setattr("app.cli.draft_quality.run_cases", lambda *_, **__: results)
+    assert "30 labels are proposals" in run_cli(*ARGS)
 
 
 def test_the_cases_never_name_the_right_category_to_the_model(measure, library):
