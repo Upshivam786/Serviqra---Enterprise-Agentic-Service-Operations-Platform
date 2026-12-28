@@ -139,7 +139,7 @@ def test_the_command(session, admin, make_user, run_cli):
 
 
 def test_not_in_production(run_cli, monkeypatch, settings):
-    production = make_settings(environment="production")
+    production = make_settings(environment="production", web_origin="https://desk.example.com")
     monkeypatch.setattr("app.cli.get_settings", lambda: production)
     with pytest.raises(SystemExit, match="in production"):
         run_cli("import-policies", "--admin-email", "admin@example.com")

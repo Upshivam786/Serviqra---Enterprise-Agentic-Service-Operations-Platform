@@ -104,6 +104,15 @@ class Settings(DatabaseSettings):
     jwt_issuer: str = "serviqra"
     jwt_audience: str = "serviqra-api"
     access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
+    # The session of a browser (D88): it ends after this long without a request, and
+    # after the hours in any case.
+    session_idle_minutes: int = Field(default=30, ge=1, le=1440)
+    session_max_hours: int = Field(default=10, ge=1, le=168)
+    # The address people type to open the web app. A browser may only change something
+    # from there. By default the development server of the frontend.
+    web_origin: str = Field(
+        default="http://localhost:5173", pattern=r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$"
+    )
 
     # Refunds, in INR (D20): the most each role may propose, and a manager approve.
     refund_agent_limit: Amount = Decimal(10_000)
@@ -184,6 +193,12 @@ class Settings(DatabaseSettings):
         secret = self.jwt_secret_key.get_secret_value().encode()
         return hmac.new(secret, b"serviqra:draft-checkpoints:v1", hashlib.sha256).digest()
 
+    @property
+    def sign_in_key(self) -> bytes:
+        """The key for counting sign-ins without saving who tried, derived in the same way."""
+        secret = self.jwt_secret_key.get_secret_value().encode()
+        return hmac.new(secret, b"serviqra:sign-in:v1", hashlib.sha256).digest()
+
     _check_secrets = field_validator("jwt_secret_key", "qdrant_api_key")(_reject_placeholder)
 
     @field_validator("refund_retry_delays_seconds", mode="before")
@@ -241,6 +256,13 @@ class Settings(DatabaseSettings):
             raise ValueError("REFUND_RETRY_DELAYS_SECONDS must increase")
         if len(delays) < self.refund_max_attempts - 1:
             raise ValueError("REFUND_RETRY_DELAYS_SECONDS needs a delay before every retry")
+        return self
+
+    @model_validator(mode="after")
+    def _check_web_origin(self) -> Self:
+        # Browsers send the cookie of a session only over HTTPS, except to this machine.
+        if self.environment is Environment.PRODUCTION and not self.web_origin.startswith("https:"):
+            raise ValueError("WEB_ORIGIN must be set to an https address in production")
         return self
 
 

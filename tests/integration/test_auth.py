@@ -34,7 +34,7 @@ def test_login_returns_a_working_token(client, make_user, settings, session):
         "full_name": "Synthetic User",
         "roles": ["manager"],
     }
-    event = session.scalars(select(AuditEvent)).one()
+    event = session.scalars(select(AuditEvent).where(AuditEvent.entity_type == "user")).one()
     assert (event.action, event.actor_user_id) == ("auth.login_succeeded", user.id)
 
 
@@ -48,7 +48,7 @@ def test_every_login_failure_looks_the_same(client, make_user, session):
     ]
     assert {r.status_code for r in responses} == {401}
     assert {r.text for r in responses} == {'{"detail":"Incorrect email or password"}'}
-    events = session.scalars(select(AuditEvent)).all()
+    events = session.scalars(select(AuditEvent).where(AuditEvent.entity_type == "user")).all()
     assert sorted(e.details["reason"] for e in events) == ["inactive_user", "wrong_password"]
 
 

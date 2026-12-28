@@ -80,6 +80,13 @@ class OwnProposalError(PermissionDeniedError):
     message = "You cannot decide on your own proposal."
 
 
+class ForeignOriginError(PermissionDeniedError):
+    """A browser sent this from another site, or did not say from where."""
+
+    code = "foreign_origin"
+    message = "This request did not come from the web app."
+
+
 class DocumentPermissionError(PermissionDeniedError):
     code = "forbidden"
     message = "Insufficient permissions."
@@ -317,6 +324,13 @@ class LimitReachedError(DomainError):
 class SearchLimitError(LimitReachedError):
     code = "search_limit_reached"
     message = "You have reached the limit for searches. Try again later."
+
+
+class SignInLimitError(LimitReachedError):
+    """The same for every email, whether it has an account or not."""
+
+    code = "sign_in_limit_reached"
+    message = "Too many failed sign-ins. Try again later."
 
 
 class DraftLimitError(LimitReachedError):

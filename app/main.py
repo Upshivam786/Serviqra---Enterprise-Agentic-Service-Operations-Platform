@@ -25,6 +25,7 @@ from app.services.drafts import DraftModel
 from app.services.errors import DomainError, LimitReachedError, ServiceBusyError
 from app.services.knowledge_search import build_search_engine
 from app.services.payment_provider import SimulatedPaymentProvider
+from app.services.sign_in_limit import SignInLimits
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,10 @@ async def _log_request(request: Request, call_next):
         response = await call_next(request)
         status_code = response.status_code
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        # Answers can hold cases and people. No browser or proxy may keep a copy, so the
+        # back button on a shared computer shows nothing.
+        response.headers["Cache-Control"] = "no-store"
         return response
     finally:
         # The query string is left out because it may carry personal data.
@@ -102,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     chat = build_chat_model(settings, {})
     app.state.draft_model = chat and DraftModel(chat.provider, chat.model, PROMPT_VERSION)
     app.state.draft_limits = DraftLimits.of(settings)
+    app.state.sign_in_limits = SignInLimits()
 
     app.middleware("http")(_log_request)
     app.add_exception_handler(RequestValidationError, _validation_error)
