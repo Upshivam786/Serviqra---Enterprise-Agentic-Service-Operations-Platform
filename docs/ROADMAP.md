@@ -9,7 +9,7 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
 | 5 (mostly built) | AI agents that investigate and draft | Phases 3 and 4 | Nothing more for the measurements |
-| 7a | Web app, first version for support agents | Phase 2, and the drafts of Phase 5 | Someone to try the screens |
+| 7a (being built) | Web app, first version for support agents | Phase 2, and the drafts of Phase 5 | Someone to try the screens |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7b | Web app, all roles | Phases 3, 6 and 7a | Branding, languages, feedback on the screens |
 | 8 | Monitoring and deployment | Phases 6 and 7b | Hosting account, domain, performance targets |
@@ -74,7 +74,9 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Goal:** a support agent signs in, finds a case, reads it, asks for an AI draft, checks and edits it, and decides, all in the browser. Managers, administrators and auditors can read.
 
-It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D89.
+It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D91.
+
+**Built:** slices 1 to 3, which are the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, and the case list with filters. Next is slice 4, the case page.
 
 **Depends on:** Phase 2 for cases, and the drafts of Phase 5.
 

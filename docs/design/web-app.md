@@ -61,13 +61,15 @@ These are the rules of the API today. For a case someone may not see, the API an
 ```
 
 - **Who:** everyone.
-- **Endpoints:** `POST /api/v1/auth/login`, then `GET /api/v1/auth/me` for the name and roles.
+- **Endpoints:** `POST /api/v1/auth/session`, which answers with the name and roles. After a reload, `GET /api/v1/auth/me`. `DELETE /api/v1/auth/session` signs out.
+- Without a session, every page shows the sign-in at its own address, so people are back where they were.
 
 | State | What is shown |
 |---|---|
 | Loading | The button reads "Signing in" and cannot be pressed twice |
 | Empty | "Enter your email", next to the field |
 | 401 | One message for both fields. It never says whether the email exists |
+| 429 `sign_in_limit_reached` | "Too many failed sign-ins. Try again in 2 minutes.", from `Retry-After` |
 | No network, 503 | "Serviqra cannot be reached. Try again." The email stays, the password is cleared |
 | Session ended | "Please sign in again." Then back to the same page |
 
@@ -88,7 +90,7 @@ These are the rules of the API today. For a case someone may not see, the API an
 ```
 
 - **Who:** all staff. "All" means all that this person may see. "Mine" and "Unassigned" are for agents.
-- **Endpoints:** `GET /api/v1/cases?limit&offset`, newest first. The filters are **missing** (M1).
+- **Endpoints:** `GET /api/v1/cases?limit&offset`, newest first. The filters `assigned` and `status` are M1. Customers may not use `assigned`, because it would tell them whether somebody has their case (D5).
 
 | State | What is shown |
 |---|---|
@@ -228,22 +230,22 @@ These are the rules of the API today. For a case someone may not see, the API an
 | M1 | Filters of the case list: the API only pages | `GET /cases?assigned=me\|none&status=` within what the person may see | Case list |
 | M2 | Names. Cases and notes hold only IDs. The customer's name can be read by an AI tool, but not through a route | `people` in the answer of `GET /cases/{id}` and `/notes`: ID, name and whether customer or staff, only for people of this case. The customer's name follows D37: agents of the queue do not get it | Case page |
 | M3 | A session for browsers, and signing out | Section 6 | Sign-in |
-| M4 | A limit on failed sign-ins | For each account and address, with a wait that grows, and 429 with `Retry-After` | Sign-in |
+| M4 | A limit on failed sign-ins | For each account and address together, with a wait that grows, and 429 with `Retry-After` (D90) | Sign-in |
 | M5 | Protection against sending a reply twice | A header `Idempotency-Key`, with the rules of D36 | Replies outside a draft. Accepting a draft is already safe |
 | M6 | When a draft expires. The rule of 7 days is only in the code | `expires_at` in the answer of a draft | AI draft |
 
-M1 to M4 come before the first real use. M5 is recommended, because a lost connection is common in browsers. M6 is small: without it, the app shows no expiry.
+M1, M3 and M4 are built. M1 to M4 come before the first real use. M5 is recommended, because a lost connection is common in browsers. M6 is small: without it, the app shows no expiry.
 
 Not missing: the app knows who is assigned from the case and `GET /auth/me`, so it can hide buttons without a new route.
 
 ## 6. Sign-in security
 
-**Today** the API returns a token in the body, valid for 30 minutes, with no way to renew or end it. A script on the page could read a token kept in the browser's storage.
+**For programs** the API returns a token in the body, valid for 30 minutes, with no way to renew or end it. A script on the page could read a token kept in the browser's storage.
 
-**Instead: a cookie that no script can read** (D83).
+**For browsers: a cookie that no script can read** (D83). It is built.
 
-- `POST /auth/session` checks the password as today and sets the same token as a cookie: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`. The body holds no token. `DELETE /auth/session` removes it.
-- **Requests from other sites:** on every changing request with the cookie, the API also checks that `Origin` is its own address. The token in the `Authorization` header stays for other programs, and needs no such check.
+- `POST /auth/session` checks the password as today and sets a token as a cookie, of a kind that does not work in the header: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`. The body holds no token. `DELETE /auth/session` removes it.
+- **Requests from other sites:** on every changing request with the cookie, the API also checks that `Origin` is the address of the app, from the setting `WEB_ORIGIN`. The token in the `Authorization` header stays for other programs, and needs no such check.
 - **Length:** 30 minutes, renewed while the person works, and at most 10 hours. Then they sign in again. Roles and blocked accounts already count at once, because the API reads them on every request.
 - **Signing out** removes the cookie. A copied token would stay valid until it ends, at most 30 minutes. Ending it at once needs a list in the database, which can wait.
 
@@ -286,9 +288,9 @@ Each is one pull request with its own tests.
 
 | # | Slice | Changes the API |
 |---|---|---|
-| 1 | Session cookie, signing out, limit on failed sign-ins (M3, M4) | Yes |
-| 2 | Frame of the app: addresses, types from the API, security headers, tests in CI, sign-in screen | No |
-| 3 | Case list with filters (M1) | Yes |
+| 1 (built) | Session cookie, signing out, limit on failed sign-ins (M3, M4) | Yes |
+| 2 (built) | Frame of the app: addresses, types from the API, security headers, tests in CI, sign-in screen | No |
+| 3 (built) | Case list with filters (M1) | Yes |
 | 4 | Case page, reading, with names (M2) | Yes |
 | 5 | Writing replies and internal notes (M5) | Yes |
 | 6 | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |

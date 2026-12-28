@@ -409,7 +409,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-038 | Complete | An order has one open or successful request, one attempt at a time runs it, and repeated attempts use one key that the simulated provider pays once. Tested with simultaneous workers and a crash at every step. |
 | FR-039 | Complete | Requests get an overdue time and an expiry time when proposed, and overdue ones are listed first. Expired requests cannot be decided, and an approved refund cannot start after its deadline. The background worker records overdue requests once, and expires old ones and releases their cases. |
 | FR-040 | Partial | Replies between the customer and staff are kept with each case. Conversations with agents do not exist yet. |
-| FR-045 | Complete | Password login with expiring access tokens. |
+| FR-045 | Complete | Password login with expiring access tokens for programs, and a session cookie for browsers (D83). Failed sign-ins are limited (D90). |
 | FR-046 | Partial | True of every current endpoint, including orders: support agents read only those on cases assigned to them that are not closed. Later phases add more. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
 | FR-048 | Complete | Refunds are checked against the policy when proposed, when approved and again before they start. |
@@ -530,3 +530,8 @@ D83 to D89 were approved on 28 December 2026. The [web app design](../design/web
 - **D87, libraries of the web app:** React Router, TanStack Query, `openapi-typescript`, Vitest with Testing Library, and Playwright with axe. No other library without a new decision.
 - **D88, length of a session:** it ends after 30 minutes without a request, and after 10 hours in any case. Both are settings.
 - **D89, look:** the name is Serviqra, with neutral colours, until the owner chooses a logo and colours.
+
+Added while building the first slices, on 28 December 2026. **D90 and D91 wait for the owner's confirmation:**
+
+- **D90, limit on failed sign-ins:** 5 failures of one email from one address, then waits of 1, 2, 4 and at most 5 minutes, and 50 failures an hour of one address, then 1 minute between tries. Known and unknown emails get the same answers. Failures of one email from everywhere are not counted together, because strangers could then lock its owner out. So guessing at one account from very many addresses is slowed down only for each address.
+- **D91, known browsers:** after signing in, a browser gets a second cookie for 90 days. Its failures are counted apart, so nobody else at the same address can lock it out. The cookie opens nothing, and scripts cannot read it.
