@@ -106,10 +106,10 @@ All addresses start with `/api/v1/cases/{case_id}/drafts`. For customers they do
 | `POST` | Asks for a draft. Answers 202; read it a moment later |
 | `GET`, `GET /{id}` | The list, and one draft: what the AI wrote, its sources, and separately what a person decided |
 | `POST /{id}/classification/accept` or `/reject` | Sets the category and priority you send, or neither |
-| `POST /{id}/reply/preview` | Shows exactly what the customer would get, with a warning for each changed sentence that lost its source |
+| `POST /{id}/reply/preview` | Shows exactly what the customer would get, and lists each sentence without a source: "new, no source" or "changed, lost its source" |
 | `POST /{id}/reply/accept` or `/reject` | Sends your final text, or nothing |
 
-- To accept a reply with such sentences, send their numbers as `confirmed_sentences`. Otherwise the answer is `source_loss_not_confirmed`.
+- To accept a reply with such sentences, send the `confirmation` from the preview. It is valid for exactly that text: after another edit, preview again. Otherwise the answer is `source_loss_not_confirmed`.
 - Send the `case_version` of the draft when you accept. A draft is outdated after a new message, another assignee, a changed order, a closed case or a changed source.
 - Drafts nobody decides about end after 7 days. Their texts are deleted 90 days later.
 

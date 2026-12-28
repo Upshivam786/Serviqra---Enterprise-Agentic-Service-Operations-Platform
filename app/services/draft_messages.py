@@ -1,11 +1,13 @@
 """Why a draft ended as it did, in words for staff. Customers never get these."""
 
-from collections.abc import Sequence, Sized
+from collections.abc import Sized
 
 from app.models import HandoverReason
 
 MAX_QUESTIONS = 2
 TOO_MANY_QUESTIONS = "too_many_questions"
+NEW_SENTENCE = "new, no source"
+CHANGED_SENTENCE = "changed, lost its source"
 
 _HANDOVER = {
     HandoverReason.NO_POLICY_QUESTION.value: "The customer asks nothing about company policies.",
@@ -48,11 +50,11 @@ def failure_message(code: str) -> str:
     return _FAILURE.get(code, _UNFINISHED)
 
 
-def lost_sources_warning(sentences: Sequence[int]) -> str:
-    """D74. The sentences themselves are shown next to it."""
-    numbers = ", ".join(map(str, sentences))
-    which = f"Sentence {numbers} was" if len(sentences) == 1 else f"Sentences {numbers} were"
+def no_source_warning(new: int, changed: int) -> str:
+    """D74, D76. The sentences themselves are listed next to it."""
+    counts = [(new, NEW_SENTENCE), (changed, CHANGED_SENTENCE)]
+    named = "; ".join(f"{count} {label}" for count, label in counts if count)
     return (
-        f"{which} changed or removed and lost the source. No company document proves what "
-        "you wrote instead. Check it, and confirm before you send the reply."
+        f"Sentences to confirm: {named}. No company document proves what you wrote. "
+        "Check each one, and confirm before you send the reply."
     )

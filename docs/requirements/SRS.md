@@ -392,7 +392,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-019 | Complete | Documents are split into passages and embedded with a real model through OpenRouter (D50). That is off by default and limited to sample data (D55). |
 | FR-020 | Complete | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL from which Qdrant is repaired or rebuilt. |
 | FR-021 | Partial | The workflow asks up to two questions about policies, searches documents that the agent and customers may both read, and drafts only from proven quotations. How well it does this with a real model is not measured. |
-| FR-022 | Complete | Every policy sentence of a draft names a quotation that code checked. An accepted reply ends with the titles and sections of its sources (D75). An edited sentence loses its source, and the agent must confirm that (D74). |
+| FR-022 | Complete | Every policy sentence of a draft names a quotation that code checked. An accepted reply ends with the titles and sections of its sources (D75). An edited sentence loses its source, and the agent must confirm that (D74). New sentences without a source must be confirmed too (D76). |
 | FR-023 | Complete | A case that the documents do not fully answer gets no reply and ends as a handover to a person, with the reason in words. How often a real model recognizes this is measured under FR-058. |
 | FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
 | FR-025 | Partial | The draft workflow reads cases, orders, customers and documents through the tools. Messages, notes and quoted passages come from the same services, with the same permissions. No agent changes anything yet. |
@@ -492,7 +492,7 @@ Approved on 24 December 2026. The [Phase 4 design](../design/phase-4-knowledge.m
 
 ### Decisions on AI drafts
 
-Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-agents.md) describes how they fit together.
+D59 to D75 were approved on 24 December 2026, D76 to D82 on 28 December 2026. The [Phase 5 design](../design/phase-5-drafting-agents.md) describes how they fit together.
 
 - **D59, chat model:** `openai/gpt-6-luna` replaces `openai/gpt-4.1-mini`, which OpenAI shuts down on 14 January 2027. `anthropic/claude-haiku-5.5` is measured on the same cases for comparison. This changes section 5.
 - **D60, sources of a reply:** a reply may use and cite only documents that customers may read.
@@ -511,3 +511,10 @@ Approved on 24 December 2026. The [Phase 5 design](../design/phase-5-drafting-ag
 - **D73, searches per attempt:** the limit of two searches applies to each attempt of a draft. With three attempts there can be six, and each counts towards the person's limit on searches.
 - **D74, editing a sentence with a source:** staff may change any sentence. One that was changed or removed loses its source, so no document is named as proof for words it was not checked against. Before accepting, staff see a warning that names each of these sentences and must confirm exactly those. Without that, the API refuses with `source_loss_not_confirmed`. The audit records the confirmation by the numbers of the sentences, never with the text.
 - **D75, sources for the customer:** the app adds one line under an accepted reply, such as "Sources: Returns policy (Part 2)". It names only documents of sentences that kept their source. Staff see it before they accept, and cannot write it themselves.
+- **D76, sentences without a source:** a sentence of the final reply that no source proves and that was not in the AI's draft must be confirmed like a changed one. The preview lists each as "new, no source" or "changed, lost its source". A confirmation counts for exactly the text that was previewed. If the text changes after that, a new one is needed. This replaces the confirmation by sentence numbers in D74; the audit still holds only numbers.
+- **D77, final category and priority:** they are read from the audit record of the decision. `draft_decisions` gets no columns for them, and there is no migration.
+- **D78, joining lines:** a sentence with a source that is joined with another line counts as changed, and loses its source.
+- **D79, a source that was replaced:** it stops the reply of a draft, but not its category and priority.
+- **D80, rejecting an outdated draft:** this stays possible, because the reason still tells how good the draft was.
+- **D81, file for checking the labels:** it is a CSV file, not an Excel file.
+- **D82, real measurements:** they are refused until every label of that half of the example cases is checked. Of the final half, only totals are shown.

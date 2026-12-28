@@ -5,7 +5,7 @@ What the AI wrote and what a person made of it are always separate fields.
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -55,10 +55,13 @@ class ReplyAcceptRequest(BaseModel):
 
     text: ReplyText
     version: CaseVersion
-    confirmed_sentences: list[Annotated[int, Field(ge=1)]] = Field(
-        default=[],
-        max_length=100,
-        description="Exactly the sentences that the preview names as losing their source.",
+    confirmation: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "From the preview of exactly this text, once the agent confirmed the sentences it "
+            "lists. Null if it lists none."
+        ),
     )
 
 
@@ -68,17 +71,24 @@ class DraftRejectRequest(BaseModel):
     reason: RejectionReason
 
 
-class LostSourceResponse(BaseModel):
-    sentence: int = Field(description="Counted from 1. Send it back to confirm.")
-    text: str = Field(description="The sentence as the AI drafted it.")
-    documents: list[str] = Field(description="The documents that proved it.")
+class SentenceWithoutSourceResponse(BaseModel):
+    label: Literal["new, no source", "changed, lost its source"]
+    position: int | None = Field(description="In the final reply, from 1. Null if left out.")
+    text: str | None = Field(description="As it is in the final reply. Null if left out.")
+    drafted_sentence: int | None = Field(description="Of the draft, from 1. Null if new.")
+    drafted_text: str | None = Field(description="As the AI drafted it. Null if new.")
+    documents: list[str] = Field(description="The documents that proved it. Empty if new.")
 
 
 class ReplyPreviewResponse(BaseModel):
     text: str = Field(description="Exactly what the customer would get.")
     sources: str | None
     warning: str | None = Field(description="Show it before the agent accepts.")
-    sentences_without_source: list[LostSourceResponse]
+    sentences_without_source: list[SentenceWithoutSourceResponse]
+    confirmation: str | None = Field(
+        description="Send it when you accept, after the agent confirmed these sentences. It is "
+        "valid for exactly this text. Null if there is nothing to confirm."
+    )
 
 
 class DraftSummaryResponse(BaseModel):
@@ -111,7 +121,12 @@ class ClassificationDecisionResponse(DraftDecisionResponse):
 class ReplyDecisionResponse(DraftDecisionResponse):
     note_id: UUID | None
     text: str | None = Field(description="What the customer got, unless rejected.")
-    confirmed_sentences_without_source: list[int]
+    confirmed_sentences_without_source: list[int] = Field(
+        description="Sentences of the draft that were changed or left out, from 1."
+    )
+    confirmed_new_sentences: list[int] = Field(
+        description="New sentences, by their place in the final reply, from 1."
+    )
 
 
 class ClassificationDraftResponse(BaseModel):
@@ -172,15 +187,26 @@ def draft_list_response(page: DraftPage) -> DraftListResponse:
 
 
 def preview_response(preview: ReplyPreview) -> ReplyPreviewResponse:
-    numbers = [lost.sentence for lost in preview.lost]
+    listed = preview.without_source
+    new = sum(found.sentence is None for found in listed)
     return ReplyPreviewResponse(
         text=preview.text,
         sources=preview.sources,
-        warning=draft_messages.lost_sources_warning(numbers) if numbers else None,
+        warning=draft_messages.no_source_warning(new, len(listed) - new) if listed else None,
         sentences_without_source=[
-            LostSourceResponse(sentence=lost.sentence, text=lost.text, documents=list(lost.titles))
-            for lost in preview.lost
+            SentenceWithoutSourceResponse(
+                label=draft_messages.NEW_SENTENCE
+                if found.sentence is None
+                else draft_messages.CHANGED_SENTENCE,
+                position=found.position,
+                text=found.text,
+                drafted_sentence=found.sentence,
+                drafted_text=found.drafted,
+                documents=list(found.titles),
+            )
+            for found in listed
         ],
+        confirmation=preview.confirmation,
     )
 
 
@@ -264,5 +290,6 @@ def _reply(view: DraftView) -> ReplyDraftResponse | None:
             note_id=found.decision.note_id,
             text=found.text,
             confirmed_sentences_without_source=found.values.get(confirmed, []),
+            confirmed_new_sentences=found.values.get("confirmed_new_sentences", []),
         ),
     )

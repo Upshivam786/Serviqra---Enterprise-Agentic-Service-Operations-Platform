@@ -165,9 +165,9 @@ def preview_reply(
     caller: CurrentCaller,
     session: SessionDep,
 ) -> ReplyPreviewResponse:
-    """What the customer would get, with a warning for each sentence that lost its source.
+    """What the customer would get, with a warning that lists each sentence without a source.
 
-    Changes nothing. Show the warning, and send its sentences back when accepting.
+    Changes nothing. Show the list, and send `confirmation` back when the agent confirmed it.
     """
     return preview_response(
         draft_decisions.preview_reply(session, caller, case_id, draft_id, text=body.text)
@@ -199,7 +199,7 @@ def accept_reply(
         draft_id,
         version=body.version,
         text=body.text,
-        confirmed_sentences=body.confirmed_sentences,
+        confirmation=body.confirmation,
     )
     return draft_response(view)
 

@@ -67,6 +67,7 @@ HELLO = "Dear Asha Rao, thank you for your message."
 FACT = "You can return it within 30 days."
 DRAFTED = f"{HELLO}\n{FACT}"
 LINE = "Sources: Returns (Part 0)"
+NEW = "You also get a gift."
 SENT = f"{DRAFTED}\n\n{LINE}"
 EDITED = f"{HELLO}\nYou can return it within 45 days."
 CLASSIFICATION, REPLY = DraftPart.CLASSIFICATION, DraftPart.REPLY
@@ -103,12 +104,28 @@ def draft(engine, desk, returns, make, http, auth_with):
     def accept(text=DRAFTED, user=desk.agent, **body):
         return call("/reply/accept", {"text": text, "version": version()} | body, user)
 
+    def preview(text):
+        response = call("/reply/preview", {"text": text})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def confirm(text):
+        """Accept it as an agent who confirmed what the preview of this text lists."""
+        return accept(text, confirmation=preview(text)["confirmation"])
+
     def classify(user=desk.agent, **body):
         values = {"version": version()} | BILLING | body
         return call("/classification/accept", values, user)
 
     return SimpleNamespace(
-        run=run, root=root, call=call, accept=accept, classify=classify, version=version
+        run=run,
+        root=root,
+        call=call,
+        accept=accept,
+        preview=preview,
+        confirm=confirm,
+        classify=classify,
+        version=version,
     )
 
 
@@ -220,6 +237,7 @@ def test_the_exact_fields_for_staff(draft):
         "note_id",
         "text",
         "confirmed_sentences_without_source",
+        "confirmed_new_sentences",
     }
     done = draft.classify().json()
     assert set(done["classification"]["decision"]) == DECISION | {"category", "priority"}
@@ -325,7 +343,7 @@ def test_the_customer_sees_only_the_final_reply(engine, draft, http, desk, auth_
     for word in ("draft", FACT, HELLO, str(draft.run.id)):
         assert word not in before
     text_ = f"{HELLO}\n{FACT}\nGreetings from me"
-    assert draft.accept(text_).status_code == 200
+    assert draft.confirm(text_).status_code == 200
     notes = http.get(f"{case}/notes", headers=headers).json()["items"]
     assert notes[-1]["body"] == f"{text_}\n\n{LINE}"
     assert set(notes[-1]) == {"id", "created_at", "author", "body"}
@@ -373,6 +391,7 @@ def test_accepting_the_reply_as_it_is(engine, draft, desk):
         "changed_share": None,
         "note_id": str(note.id),
         "confirmed_sentences_without_source": [],
+        "confirmed_new_sentences": [],
     }
 
 
@@ -421,8 +440,7 @@ def test_an_outdated_case_version(engine, draft):
 @pytest.mark.parametrize("bad", ["", "  \n ", "a\x00b", "x" * 5000])
 def test_a_text_that_cannot_be_sent(engine, draft, bad):
     before = snapshot(engine)
-    lost = [2]
-    response = draft.accept(bad, confirmed_sentences=lost)
+    response = draft.confirm(bad)
     if bad == "x" * 5000:  # without a source there is no line to add, so it fits
         assert response.status_code == 200
         return
@@ -436,58 +454,138 @@ def test_unknown_fields_are_refused(draft):
     assert draft.call("/reply/reject", {"reason": "because"}).status_code == 422
 
 
-# --- Sentences that lose their source (D74, D75) ---------------------------------------
+# --- Sentences without a source (D74 to D76) --------------------------------------------
+
+
+def new(position, text):
+    return {
+        "label": "new, no source",
+        "position": position,
+        "text": text,
+        "drafted_sentence": None,
+        "drafted_text": None,
+        "documents": [],
+    }
+
+
+def changed(position, text):
+    return {
+        "label": "changed, lost its source",
+        "position": position,
+        "text": text,
+        "drafted_sentence": 2,
+        "drafted_text": FACT,
+        "documents": ["Returns"],
+    }
 
 
 def test_the_preview_names_each_changed_sentence(engine, draft):
     before = snapshot(engine)
-    body = draft.call("/reply/preview", {"text": EDITED}).json()
+    body = draft.preview(EDITED)
+    assert len(body.pop("confirmation")) == 64
     assert body == {
         "text": EDITED,
         "sources": None,
         "warning": (
-            "Sentence 2 was changed or removed and lost the source. No company document proves "
-            "what you wrote instead. Check it, and confirm before you send the reply."
+            "Sentences to confirm: 1 changed, lost its source. No company document proves what "
+            "you wrote. Check each one, and confirm before you send the reply."
         ),
-        "sentences_without_source": [{"sentence": 2, "text": FACT, "documents": ["Returns"]}],
+        "sentences_without_source": [changed(2, EDITED.split("\n")[1])],
     }
-    same = draft.call("/reply/preview", {"text": f"Hi!\n\n  {FACT} \n"}).json()
+    same = draft.preview(f"{HELLO}\n\n  {FACT} \n")
     assert (same["warning"], same["sentences_without_source"]) == (None, [])
+    assert same["confirmation"] is None
     assert same["sources"] == LINE and same["text"].endswith(f"\n\n{LINE}")
     assert snapshot(engine) == before
 
 
+MORE = "You can return it within 45 days."
+WITHOUT_SOURCE = {
+    "new at the start": (f"{NEW}\n{DRAFTED}", [new(1, NEW)], True),
+    "new in the middle": (f"{HELLO}\n{NEW}\n{FACT}", [new(2, NEW)], True),
+    "new at the end": (f"{DRAFTED}\n{NEW}", [new(3, NEW)], True),
+    "a new number, and the source stays": (f"{DRAFTED}\n{MORE}", [new(3, MORE)], True),
+    "another greeting": (f"Hello!\n{FACT}", [new(1, "Hello!")], True),
+    "joined after": (f"{DRAFTED} {NEW}", [changed(2, FACT), new(3, NEW)], False),
+    "joined before": (f"{HELLO}\n{NEW} {FACT}", [new(2, NEW), changed(3, FACT)], False),
+    "a changed number": (f"{HELLO}\n{MORE}", [changed(2, MORE)], False),
+    "changed and new": (f"{NEW}\n{HELLO}\n{MORE}", [new(1, NEW), changed(3, MORE)], False),
+    "left out": (HELLO, [changed(None, None)], False),
+    "joined lines": (f"{HELLO} {FACT}", [changed(2, FACT)], False),
+    "turned around": (
+        f"{HELLO}\nIt is wrong that {FACT}",
+        [changed(2, f"It is wrong that {FACT}")],
+        False,
+    ),
+}
+
+
 @pytest.mark.parametrize(
-    "text_",
-    [EDITED, HELLO, f"{HELLO} {FACT}", f"It is wrong that {FACT}", FACT.lower()],
+    ("text_", "listed", "sourced"), WITHOUT_SOURCE.values(), ids=WITHOUT_SOURCE.keys()
 )
-@pytest.mark.parametrize("confirmed", [None, [], [1], [1, 2], [2, 3], [2, 2]])
-def test_a_lost_source_must_be_confirmed_exactly(engine, draft, text_, confirmed):
+def test_sentences_without_a_source_must_be_confirmed(engine, draft, text_, listed, sourced):
     before = snapshot(engine)
-    more = {} if confirmed is None else {"confirmed_sentences": confirmed}
-    assert problem(draft.accept(text_, **more)) == (422, "source_loss_not_confirmed")
+    shown = draft.preview(text_)
+    assert shown["sentences_without_source"] == listed
+    for label in {sentence["label"] for sentence in listed}:
+        assert label in shown["warning"]
+    assert shown["sources"] == (LINE if sourced else None)
+    of_another = draft.preview(f"{text_}\nBye.")["confirmation"]
+    for wrong in ({}, {"confirmation": None}, {"confirmation": ""}, {"confirmation": of_another}):
+        assert problem(draft.accept(text_, **wrong)) == (422, "source_loss_not_confirmed")
+    assert snapshot(engine) == before
+
+    response = draft.accept(text_, confirmation=shown["confirmation"])
+    assert response.status_code == 200, response.text
+    decision = response.json()["reply"]["decision"]
+    assert decision["text"] == shown["text"]
+    lost = [s["drafted_sentence"] for s in listed if s["drafted_sentence"]]
+    added = [s["position"] for s in listed if not s["drafted_sentence"]]
+    details = decided(engine).details
+    for saved in (decision, details):
+        assert saved["confirmed_sentences_without_source"] == lost
+        assert saved["confirmed_new_sentences"] == added
+    for word in ("gift", "45 days", "Asha"):
+        assert word not in json.dumps(details)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda text: text.replace("45", "60"),  # the same sentence, changed once more
+        lambda text: text.replace("gift", "refund"),
+        lambda text: f"{text}\nBye.",
+        lambda text: text.replace(f"\n{NEW}", ""),
+        lambda text: "\n".join(reversed(text.split("\n"))),
+    ],
+)
+def test_an_edit_after_the_preview_needs_a_new_confirmation(engine, draft, edit):
+    text_ = f"{EDITED}\n{NEW}"
+    before, old = snapshot(engine), draft.preview(text_)["confirmation"]
+    edited = edit(text_)
+    assert edited != text_
+    assert problem(draft.accept(edited, confirmation=old)) == (422, "source_loss_not_confirmed")
+    assert snapshot(engine) == before
+    assert draft.confirm(edited).status_code == 200
+
+
+def test_an_edit_after_a_preview_without_a_warning(engine, draft):
+    assert draft.preview(DRAFTED)["confirmation"] is None
+    before = snapshot(engine)
+    assert problem(draft.accept(f"{DRAFTED}\n{NEW}")) == (422, "source_loss_not_confirmed")
     assert snapshot(engine) == before
 
 
-def test_a_confirmed_change_is_sent_without_the_source(engine, draft):
-    decision = draft.accept(EDITED, confirmed_sentences=[2]).json()["reply"]["decision"]
+def test_a_confirmed_change_is_sent_without_the_source(draft):
+    decision = draft.confirm(EDITED).json()["reply"]["decision"]
     assert decision["text"] == EDITED  # no document is named
     assert decision["outcome"] == "edited" and 0 < float(decision["changed_share"]) < 0.5
-    assert decision["confirmed_sentences_without_source"] == [2]
-    audit = decided(engine)
-    assert audit.details["confirmed_sentences_without_source"] == [2]
-    for word in ("45 days", "return", "Asha"):
-        assert word not in json.dumps(audit.details)
 
 
-def test_confirming_what_was_not_lost(draft):
-    response = draft.accept(confirmed_sentences=[2])
+def test_confirming_what_was_not_listed(draft):
+    old = draft.preview(EDITED)["confirmation"]
+    response = draft.accept(confirmation=old)
     assert problem(response) == (422, "source_loss_not_confirmed")
-
-
-def test_an_edit_that_keeps_the_cited_sentence(draft):
-    decision = draft.accept(f"Hello!\n{FACT}").json()["reply"]["decision"]
-    assert (decision["outcome"], decision["text"]) == ("edited", f"Hello!\n{FACT}\n\n{LINE}")
 
 
 @pytest.mark.parametrize("line", ["Sources: My own", " source : X"])
@@ -524,7 +622,7 @@ def test_a_source_that_is_gone(engine, draft, returns, change, how):
     before = snapshot(engine)
     assert problem(draft.accept()) == (409, "draft_outdated")
     # Not even without the sentence: what else the draft says rests on the same reading.
-    assert problem(draft.accept(HELLO, confirmed_sentences=[2])) == (409, "draft_outdated")
+    assert problem(draft.accept(HELLO, confirmation="0" * 64)) == (409, "draft_outdated")
     assert problem(draft.call("/reply/preview", {"text": DRAFTED})) == (409, "draft_outdated")
     assert snapshot(engine) == before
     body = draft.call().json()
@@ -632,7 +730,8 @@ def test_a_failure_at_each_write_rolls_back_everything(engine, desk, draft, part
         # Both parts, so that the last decision closes the draft as well.
         assert draft.classify().status_code == 200
         version, before = draft.version(), snapshot(engine)
-        values = {"version": version, "text": EDITED, "confirmed_sentences": [2]}
+        confirmation = draft.preview(EDITED)["confirmation"]
+        values = {"version": version, "text": EDITED, "confirmation": confirmation}
         operation = draft_decisions.accept_reply
     else:
         values = {
@@ -801,7 +900,7 @@ def test_no_draft_text_in_logs_or_audit(engine, draft, caplog):
     with caplog.at_level("DEBUG"):
         draft.call("/reply/preview", {"text": EDITED})
         draft.accept(EDITED)
-        draft.accept(EDITED, confirmed_sentences=[2])
+        assert draft.confirm(EDITED).status_code == 200
         draft.classify()
     shown = "".join(base.JsonFormatter().format(record) for record in caplog.records)
     shown += json.dumps([a.details for a in rows(engine, AuditEvent)])

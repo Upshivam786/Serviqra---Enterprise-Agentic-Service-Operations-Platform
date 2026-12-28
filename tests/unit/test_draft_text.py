@@ -1,4 +1,4 @@
-"""Which sentences of an edited reply keep their sources (D74, D75)."""
+"""Which sentences of an edited reply keep their sources (D74 to D76)."""
 
 from decimal import Decimal
 
@@ -25,6 +25,42 @@ REPLY = "Hello.\nYou have 30 days.\nShipping is free.\nBye."
 )
 def test_lost_sentences(text, lost):
     assert t.lost_sentences(REPLY, {1, 2}, text) == lost
+
+
+NEW = "You get a gift."
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        (REPLY, []),
+        ("Bye.\nShipping  is free.\n\nYou have 30 days.", []),
+        (f"{NEW}\n{REPLY}", [(1, NEW, None)]),
+        (REPLY.replace("Shipping", f"{NEW}\nShipping"), [(3, NEW, None)]),
+        (f"{REPLY}\n{NEW}", [(5, NEW, None)]),
+        # Joined to a sentence with a source, before and after it: both are listed.
+        (REPLY.replace("days.", f"days. {NEW}"), [(2, "You have 30 days.", 1), (3, NEW, None)]),
+        (REPLY.replace("You", f"{NEW} You"), [(2, NEW, None), (3, "You have 30 days.", 1)]),
+        (REPLY.replace("days.", "days. if unused"), [(2, "You have 30 days. if unused", 1)]),
+        (REPLY.replace("days.", f"days.{NEW}"), [(2, f"You have 30 days.{NEW}", 1)]),
+        # Joined to one the AI wrote without a source: only the new one.
+        (REPLY.replace("Bye.", f"Bye. {NEW}"), [(5, NEW, None)]),
+        (REPLY.replace("30", "45"), [(2, "You have 45 days.", 1)]),
+        (
+            REPLY.replace("30 days.", f"45 days.\n{NEW}"),
+            [(2, "You have 45 days.", 1), (3, NEW, None)],
+        ),
+        (REPLY.replace("Hello", "Hi"), [(1, "Hi.", None)]),
+        # The sentence with a source stays, so another number is a new claim.
+        (f"{REPLY}\nYou have 45 days.", [(5, "You have 45 days.", None)]),
+        ("Hello.\nShipping is free.", [(None, None, 1)]),
+        (f"{NEW}\nShipping is free.", [(1, NEW, None), (None, None, 1)]),
+        ("", [(None, None, 1), (None, None, 2)]),
+    ],
+)
+def test_unproven_sentences(text, found):
+    listed = t.unproven_sentences(REPLY, {1, 2}, text)
+    assert [(u.position, u.text, u.drafted) for u in listed] == found
 
 
 def test_the_line_with_sources():

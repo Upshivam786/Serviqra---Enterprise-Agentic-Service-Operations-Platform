@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
@@ -102,19 +103,22 @@ class DraftPage:
 
 
 @dataclass(frozen=True)
-class LostSource:
-    """A sentence of the draft that a source proved, and that the text no longer has."""
+class SentenceWithoutSource:
+    """New in the final text, or proved by a source until it was changed or left out."""
 
-    sentence: int  # from 1
-    text: str = field(repr=False)
-    titles: tuple[str, ...]
+    position: int | None  # in the final text, from 1. None if it was left out
+    text: str | None = field(repr=False)
+    sentence: int | None  # of the draft, from 1. None if it is new
+    drafted: str | None = field(repr=False)
+    titles: tuple[str, ...]  # what proved it
 
 
 @dataclass(frozen=True)
 class ReplyPreview:
     text: str = field(repr=False)  # exactly what the customer would get
     sources: str | None
-    lost: tuple[LostSource, ...]
+    without_source: tuple[SentenceWithoutSource, ...]
+    confirmation: str | None  # None if there is nothing to confirm
 
 
 # --- Reading --------------------------------------------------------------------
@@ -334,7 +338,7 @@ def accept_classification(
 def preview_reply(
     session: Session, caller: CallerContext, case_id: UUID, run_id: UUID, *, text: str
 ) -> ReplyPreview:
-    """What the customer would get, and which sentences lose their source. Changes nothing."""
+    """What the customer would get, and which sentences no source proves. Changes nothing."""
     case = case_repository.get_any(session, case_id)
     check_access(session, caller, case)
     run = draft_repository.run_of(session, case_id, run_id)
@@ -363,24 +367,38 @@ def _preview(
     }
     if not passages.keys() >= set(ids):
         raise DraftOutdatedError
-    lost = draft_text.lost_sentences(draft.reply, {c.sentence for c in cited}, text)
+    numbers = {c.sentence for c in cited}
+    unproven = draft_text.unproven_sentences(draft.reply, numbers, text)
 
     def sources(sentences: Collection[int]) -> list[FoundPassage]:
         return [passages[c.chunk_id] for c in cited if c.sentence in sentences]
 
-    kept = sources({c.sentence for c in cited} - set(lost))
+    kept = sources(numbers - {u.drafted for u in unproven})
     line = draft_text.sources_line((p.document.title, p.passage.section) for p in kept)
     drafted = draft.reply.split("\n")
+
+    def described(found: draft_text.Unproven) -> SentenceWithoutSource:
+        n = found.drafted
+        if n is None:
+            return SentenceWithoutSource(found.position, found.text, None, None, ())
+        titles = tuple(dict.fromkeys(p.document.title for p in sources({n})))
+        return SentenceWithoutSource(found.position, found.text, n + 1, drafted[n], titles)
+
+    final = draft_text.with_sources(text, line)
     return ReplyPreview(
-        text=draft_text.with_sources(text, line),
+        text=final,
         sources=line,
-        lost=tuple(
-            LostSource(
-                n + 1, drafted[n], tuple(dict.fromkeys(p.document.title for p in sources({n})))
-            )
-            for n in lost
-        ),
+        without_source=tuple(described(found) for found in unproven),
+        confirmation=_confirmation(draft, final) if unproven else None,
     )
+
+
+def _confirmation(draft: Draft, final: str) -> str:
+    """Stands for this exact text, and so for exactly the sentences listed for it.
+
+    Their numbers would not do: they stay the same if a sentence is changed again.
+    """
+    return sha256(f"{draft.id}\n{final}".encode()).hexdigest()
 
 
 def accept_reply(
@@ -391,12 +409,12 @@ def accept_reply(
     *,
     version: int,
     text: str,
-    confirmed_sentences: Collection[int] = (),
+    confirmation: str | None = None,
 ) -> DraftView:
     """Send the agent's final text to the customer, as the agent's own reply.
 
-    `confirmed_sentences` must name exactly the sentences that lose their source,
-    so that nobody confirms a loss they were not shown.
+    If sentences have no source, `confirmation` must be the one from the preview of
+    this very text, so that nobody confirms a sentence they were not shown.
     """
     check_access(session, caller, case_repository.get_any(session, case_id))
     part = DraftPart.REPLY
@@ -404,8 +422,7 @@ def accept_reply(
         found = _open(session, caller, case_id, run_id, part)
         _check_current(session, found, version, part)
         preview = _preview(session, found.caller, found.draft, found.citations, text)
-        lost = [source.sentence for source in preview.lost]
-        if sorted(confirmed_sentences) != lost:
+        if confirmation != preview.confirmation:
             raise SourceLossNotConfirmedError
         note = add_reply(session, found.caller, case_id, body=preview.text)
         share = draft_text.changed_share(found.draft.reply, text)
@@ -416,7 +433,14 @@ def accept_reply(
             DraftOutcome.ACCEPTED if share is None else DraftOutcome.EDITED,
             changed_share=share,
             note_id=note.id,
-            details={"confirmed_sentences_without_source": lost},  # numbers, never the text
+            details={  # numbers, never the text
+                "confirmed_sentences_without_source": sorted(
+                    s.sentence for s in preview.without_source if s.sentence is not None
+                ),
+                "confirmed_new_sentences": [
+                    s.position for s in preview.without_source if s.sentence is None
+                ],
+            },
         )
     return _view(session, found.caller, found.case, run_id)
 

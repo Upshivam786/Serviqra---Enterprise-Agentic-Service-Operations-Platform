@@ -408,12 +408,12 @@ class SampleCaseOnlyError(RuleViolationError):
 
 
 class SourceLossNotConfirmedError(RuleViolationError):
-    """D74"""
+    """D74, D76"""
 
     code = "source_loss_not_confirmed"
     message = (
-        "Changed sentences lose their source. Preview the reply, and confirm exactly the "
-        "sentences it names."
+        "Some sentences have no source, or the text changed after the preview. Preview this "
+        "text, and confirm the sentences it lists."
     )
 
 

@@ -64,7 +64,7 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Depends on:** Phase 3 for the tools agents read through, and Phase 4 for knowledge.
 
-**You provide:** a budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; and a person who checks the labels of the example cases (D65). Decisions D59 to D75 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
+**You provide:** a budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; and a person who checks the labels of the example cases (D65). Decisions D59 to D82 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
 
 **Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in our own records without customer details.
 
