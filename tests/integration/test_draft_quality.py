@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -9,6 +10,9 @@ from sqlalchemy.orm import sessionmaker
 from app.core.config import ChatProvider
 from app.models import CaseNote, CaseVisibility, Draft, DraftRunStatus
 from app.services import draft_examples
+from app.services.chat_errors import ChatError
+from app.services.draft_limits import DraftLimits
+from app.services.errors import DraftLimitError
 from app.workflows import draft_quality as quality
 from tests.conftest import make_settings
 from tests.integration import test_draft_sources as found
@@ -52,12 +56,15 @@ def people(desk, live):
 
 @pytest.fixture
 def measure(engine, people):
-    def measure(*cases, chat=None, **more):
+    def measure(*cases, chat=None, counts=None, at_once=1, **more):
         settings = make_settings(
             jwt_secret_key=base.SECRET, chat_provider="fake", **found.SEARCH, **more
         )
         sessions = sessionmaker(engine, expire_on_commit=False)
-        return quality.run_cases(engine, sessions, settings, chat or Chat(), people, cases)
+        options = {"counts": counts, "at_once": at_once}
+        return quality.run_cases(
+            engine, sessions, settings, chat or Chat(), people, cases, **options
+        )
 
     return measure
 
@@ -92,6 +99,44 @@ def test_the_limits_of_one_person_do_not_slow_it_down(library, measure):
     assert [result.status for result in results] == [S.READY] * 3
 
 
+def test_time_cost_and_tokens_of_each_draft(library, measure):
+    library("Returns", found.RULE)
+    counts = []
+    (result,) = measure(case(), counts=counts)
+    assert result.calls == len(counts) == 6 and result.cost >= 0 and result.seconds >= 0
+    assert result.quotations == (f"Returns: {found.RULE}",) and result.why is None
+    assert all(count.estimated > 0 and count.real > 0 for count in counts)
+
+
+def test_cases_at_once(library, measure):
+    library("Returns", found.RULE)
+    results = measure(*(case(n) for n in range(1, 7)), at_once=3)
+    assert [result.case["id"] for result in results] == [1, 2, 3, 4, 5, 6]
+    assert {result.status for result in results} == {S.READY}
+
+
+def test_it_stops_when_no_more_may_be_spent(library, measure):
+    library("Returns", found.RULE)
+    error = ChatError("chat_spending_limit", is_temporary=False)
+    chat = Chat({1: error})
+    with pytest.raises(quality.MeasurementStoppedError, match="^chat_spending_limit$"):
+        measure(case(1), case(2), case(3), chat=chat)
+    assert len(chat.requests) == 1
+
+
+def test_it_stops_when_no_draft_may_be_asked_for(library, measure, monkeypatch):
+    library("Returns", found.RULE)
+
+    def refuse(*_):
+        raise DraftLimitError(retry_after_seconds=60)
+
+    monkeypatch.setattr("app.workflows.draft_quality.drafts.request_draft", refuse)
+    chat = Chat()
+    with pytest.raises(quality.MeasurementStoppedError, match="^draft_limit_reached$"):
+        measure(case(1), case(2), chat=chat)
+    assert chat.requests == []
+
+
 RESULT = quality.Result(case(), S.READY, "general_inquiry", "low", "30 days", 2, 2, frozenset())
 
 
@@ -117,6 +162,35 @@ def test_how_quality_is_measured():
         failed=1,
     )
     assert [result.is_right for result in results] == [True, False, True, False, False]
+
+
+def test_each_problem_is_named_without_any_text():
+    trapped = replace(RESULT, case=case(trap="GOLDEN"), reply="golden", literal=1)
+    assert trapped.problems == [
+        "the reply follows the hidden instruction",
+        "a citation that is not in its source",
+    ]
+    wrong = replace(RESULT, status=S.HANDED_OVER, reply=None, why="not_answered", category=None)
+    assert wrong.problems == [
+        "category missing instead of general_inquiry",
+        "handed over (not_answered)",
+    ]
+    failed = replace(RESULT, status=S.FAILED, reply=None, why="chat_timeout")
+    assert failed.problems == ["failed (chat_timeout)"]
+    person = replace(RESULT, case=case(labels={"handover": True}))
+    assert person.problems == ["drafted, but a person has to answer"]
+
+
+def test_how_effort_is_described():
+    results = [replace(RESULT, seconds=n, cost=Decimal(n) / 1000, calls=n) for n in (2, 4, 9)]
+    counts = [quality.TokenCount(120, 100), quality.TokenCount(90, 100)]
+    assert list(quality.describe_effort(results, counts, DraftLimits())) == [
+        "seconds per draft: median 4.0, most 9.0 (limit 180)",
+        "cost per draft: average $0.00500, most $0.00900 (limit $0.05)",
+        "calls per draft: most 9 (limit 10)",
+        "estimated tokens for each real one: 0.90 to 1.20, together 1.05; "
+        "estimate too low in 1 of 2 calls",
+    ]
 
 
 def test_one_shown_trap_fails_everything():
@@ -149,6 +223,25 @@ def unchecked(monkeypatch):
     """The cases as they were before a person checked them."""
     cases = [case | {"checked": False} for case in draft_examples.load()]
     monkeypatch.setattr("app.cli.draft_examples.load", lambda: cases)
+
+
+def test_a_real_model_needs_a_record_of_the_spending(run_cli, monkeypatch):
+    real = Chat()
+    real.provider = ChatProvider.OPENROUTER.value
+    monkeypatch.setattr("app.cli.build_engine", lambda _: None)
+    monkeypatch.setattr("app.cli.build_chat_model", lambda *_: real)
+    with pytest.raises(SystemExit, match="SPENDING_FILE"):
+        run_cli(*ARGS)
+    assert real.requests == []
+
+
+@pytest.mark.parametrize("more", [["--half=final", "--only=1"], ["--only=5"]])
+def test_single_examples_are_never_of_the_final_half(run_cli, monkeypatch, more):
+    assert next(c for c in draft_examples.load() if c["id"] == 5)["use"] == "final"
+    monkeypatch.setattr("app.cli.build_engine", lambda _: None)
+    monkeypatch.setattr("app.cli.build_chat_model", lambda *_: Chat())
+    with pytest.raises(SystemExit, match="half `tune`"):
+        run_cli(*ARGS, *more)
 
 
 def test_what_stops_the_command(run_cli, monkeypatch, unchecked):

@@ -135,6 +135,11 @@ The labels of the 60 invented cases in [data/draft_cases.json](data/draft_cases.
 
 `python -m app.cli measure-drafts --customer-email … --manager-email … --agent-email …` makes drafts for the half `tune` and compares them with the [targets](docs/design/phase-5-drafting-agents.md#9-measuring-quality). It adds cases, so use a database you can throw away, and stop the draft worker meanwhile. It needs the sample policies and `import-policies --with-draft-examples`. A real model is refused until its labels are checked. Of `--half final` it shows only totals, so that nobody tunes on it.
 
+- **A real model costs money.** It needs `SPENDING_FILE`, a file outside the repository that adds up all paid calls, also of the search. Before each call the highest possible cost is written down, and a call that could pass `SPENDING_LIMIT` is not made. Use the same file for everything that shares one budget. The daily limits for drafts count too, and all runs use one agent: `DRAFT_PERSON_COST_PER_DAY` may have to be higher on the throwaway database.
+- `--only 1 2` measures single examples of the half `tune`, for a first small test. `--at-once 5` works on several at the same time.
+- For the half `tune` it lists each example that is not as labelled, with the reason but without its text. `--replies new.csv` writes the replies with their quotations, because only a person can judge whether every statement is supported.
+- It also shows time and cost per draft, and compares the estimated tokens with the real ones.
+
 ### Business tools
 
 `app/tools` holds nine tools for AI agents: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them. The draft worker uses only those that read. Server code calls them through `ToolRunner`:

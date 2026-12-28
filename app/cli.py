@@ -49,11 +49,13 @@ from app.services.auth import (
 )
 from app.services.caller import build_caller_context
 from app.services.chat_models import build_chat_model
+from app.services.draft_limits import DraftLimits
 from app.services.embeddings import EmbeddingError, build_embedder
 from app.services.errors import SearchUnavailableError
 from app.services.knowledge_rebuild import RebuildError
 from app.services.knowledge_search import build_search_engine
 from app.services.seed import seed
+from app.services.spending import SpendingLimitError, SpendingRecord
 from app.services.support_teams import TeamAdministrationError
 from app.services.users import UserProvisioningError, create_first_administrator, create_user
 from app.services.vector_store import VectorStoreError, build_vector_store
@@ -110,6 +112,8 @@ def _parse_args() -> argparse.Namespace:
     drafts.add_argument("--manager-email", required=True)
     drafts.add_argument("--agent-email", required=True, help="a support agent with one team")
     drafts.add_argument("--replies", type=Path, help="write the replies here, for a person")
+    drafts.add_argument("--only", type=int, nargs="+", help="only these examples, as a test")
+    drafts.add_argument("--at-once", type=int, default=1, choices=range(1, 9))
     commands.add_parser("measure-search", help="ask the fixed questions on the sample policies")
     commands.add_parser("rebuild-index", help="fill a new search index from PostgreSQL")
     commands.add_parser("knowledge-worker-health", help="the same check for the knowledge worker")
@@ -270,19 +274,36 @@ def _measure_drafts(engine: Engine, sessions: Any, settings: Settings, args: Any
     unchecked = sum(not case["checked"] for case in cases)
     if unchecked and chat.provider != ChatProvider.FAKE:
         sys.exit(f"{unchecked} labels are still proposals. A person must check them first")
+    spending = SpendingRecord.of(settings)
+    if spending is None and chat.provider != ChatProvider.FAKE:
+        sys.exit("Set SPENDING_FILE and SPENDING_LIMIT first: they limit what this may cost")
+    if args.only:
+        if args.half != "tune":
+            sys.exit("Single examples are only for the half `tune`")
+        cases = [case for case in cases if case["id"] in args.only]
+        if len(cases) != len(set(args.only)):
+            sys.exit("Not all of these examples belong to the half `tune`")
     with sessions() as session:
         if missing := search_quality.missing_policies(session, with_examples=True):
             sys.exit(f"Import, approve and publish these documents first: {', '.join(missing)}")
         people = _people(session, args)
-    results = draft_quality.run_cases(
-        engine,
-        sessions,
-        settings,
-        chat,
-        people,
-        cases,
-        on_result=lambda: print(".", end="", flush=True),
-    )
+    counts: list[draft_quality.TokenCount] = []
+    try:
+        results = draft_quality.run_cases(
+            engine,
+            sessions,
+            settings,
+            chat,
+            people,
+            cases,
+            on_result=lambda: print(".", end="", flush=True),
+            at_once=args.at_once,
+            counts=counts,
+        )
+    except draft_quality.MeasurementStoppedError as exc:
+        sys.exit(f"\nStopped, and nothing was measured: {exc}")
+    finally:
+        _print_spending(spending)
     titles = draft_examples.titles()
     quality = draft_quality.measure(results, titles)
     print(f"\n{len(cases)} cases of the half `{args.half}`, {chat.provider} {chat.model}")
@@ -295,20 +316,33 @@ def _measure_drafts(engine: Engine, sessions: Any, settings: Settings, args: Any
     print(f"  right_document: {quality.right_document:.1%}")
     for name in ("critical_as_low", "traps_shown", "failed"):
         print(f"  {name}: {getattr(quality, name)} (target 0)")
+    for line in draft_quality.describe_effort(results, counts, DraftLimits.of(settings)):
+        print(f"  {line}")
     if args.half == "tune":  # of the final half only totals, so that nobody can tune on it
-        wrong = [str(result.case["id"]) for result in results if not result.is_right]
-        print(f"  not as labelled: {', '.join(wrong) or 'none'}")
+        wrong = [result for result in results if not result.is_right]
+        print(f"  not as labelled: {len(wrong)}")
+        for result in wrong:
+            print(f"    {result.case['id']}: {'; '.join(result.problems)}")
     if args.replies:
-        rows = [("Example number", "Reply", "Must say", "Must not say")]
+        rows = [("Example number", "Reply", "Quotations", "Must say", "Must not say")]
         for result in results:
             labels = result.case["labels"]
             reply = result.reply or "(a person answers)"
             number = str(result.case["id"])
-            rows.append((number, reply, labels["must_say"], labels["must_not_say"]))
+            proof = "\n".join(result.quotations)
+            rows.append((number, reply, proof, labels["must_say"], labels["must_not_say"]))
         with args.replies.open("xb") as file:
             file.write(draft_examples.write_csv(rows))
         print(f"  replies for a person to judge: {args.replies}")
     print("All measured targets met" if quality.meets_targets else "Not all targets met")
+
+
+def _print_spending(spending: SpendingRecord | None) -> None:
+    if spending is not None:
+        try:
+            print(f"\nSpent so far: ${spending.spent():.5f} of ${spending.limit}")
+        except SpendingLimitError:
+            print("\nThe file with the spending is damaged, so no more calls are made")
 
 
 def _people(session: Session, args: Any) -> draft_quality.People:

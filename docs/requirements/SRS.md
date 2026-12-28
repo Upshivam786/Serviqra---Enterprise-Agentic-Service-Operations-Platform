@@ -373,7 +373,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 |---|---|---|
 | FR-001 | Complete | `POST /api/v1/cases`. Only customers create cases, by approved decision. |
 | FR-002 | Complete | UUID primary key and a unique `CASE-` number. |
-| FR-003 | Partial | Drafts suggest one of the six categories, and the assigned agent accepts, changes or rejects it. Intent is never set (D63). How good the suggestions of a real model are is not measured. |
+| FR-003 | Partial | Drafts suggest one of the six categories, and the assigned agent accepts, changes or rejects it. Intent is never set (D63). How good the suggestions of a real model are is measured under FR-058. |
 | FR-004 | Complete | Every case has a priority. Drafts suggest one, and the assigned agent accepts, changes or rejects it (D63). How good the suggestions of a real model are is measured under FR-058. |
 | FR-005 | Complete | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Proposing a refund moves a case to waiting for approval, and every way that request can end returns it to in progress. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
@@ -391,7 +391,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-018 | Complete | Text, Markdown and PDF files, read in a separate process with limits. Scans, encrypted, damaged and too long files are refused with a reason. |
 | FR-019 | Complete | Documents are split into passages and embedded with a real model through OpenRouter (D50). That is off by default and limited to sample data (D55). |
 | FR-020 | Complete | The embeddings of approved versions are stored in Qdrant, with a copy in PostgreSQL from which Qdrant is repaired or rebuilt. |
-| FR-021 | Partial | The workflow asks up to two questions about policies, searches documents that the agent and customers may both read, and drafts only from proven quotations. How well it does this with a real model is not measured. |
+| FR-021 | Partial | The workflow asks up to two questions about policies, searches documents that the agent and customers may both read, and drafts only from proven quotations. How well it does this with a real model is measured under FR-058. |
 | FR-022 | Complete | Every policy sentence of a draft names a quotation that code checked. An accepted reply ends with the titles and sections of its sources (D75). An edited sentence loses its source, and the agent must confirm that (D74). New sentences without a source must be confirmed too (D76). |
 | FR-023 | Complete | A case that the documents do not fully answer gets no reply and ends as a handover to a person, with the reason in words. How often a real model recognizes this is measured under FR-058. |
 | FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
@@ -420,7 +420,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-053 | Complete | Each run has an ID, which is in its log lines, its model calls and its audit records. |
 | FR-056 | Complete | Tokens and cost of every model call are stored. An unknown cost counts as the highest possible one. Tested against stand-ins, not yet with a real provider. |
 | FR-057 | Complete | Failed calls and runs are stored and logged with a fixed code, and the API shows staff the code and what to do. |
-| FR-058 | Partial | `measure-search` measured the retrieval with a real model. `measure-drafts` compares category, priority, handovers and citations with 60 labelled cases, so far only with the fake model. The owner checked all labels on 28 December 2026 and corrected nine. |
+| FR-058 | Partial | `measure-search` measured the retrieval with a real model. `measure-drafts` compares category, priority, handovers and citations with 60 labelled cases, whose labels the owner checked on 28 December 2026. On the 30 cases for tuning, `openai/gpt-6-luna` meets every target that code can check except one: it drafts 77% instead of 80% of the answerable cases ([results](../design/phase-5-drafting-agents.md#first-measurement-28-december-2026)). The other 30 cases are not measured yet, and a person has not judged the statements. |
 | FR-059 | Partial | Logs, audit records and stored errors hold no text of cases, prompts, answers or documents, and sending traces to LangSmith is switched off in code. Traces do not exist yet (D61). |
 
 ### Decisions on case changes

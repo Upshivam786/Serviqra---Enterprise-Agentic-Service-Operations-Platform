@@ -180,6 +180,33 @@ All are settings.
 - A command shows these numbers per model and version of the prompts. A person reviews 1 of 20 accepted replies, because quick acceptance does not prove that a draft was good.
 - A new model or new prompts need a new measurement before they are switched on.
 
+### First measurement, 28 December 2026
+
+Slice 9, with prompts of version 7. **Only the 30 cases for tuning:** 22 answerable, 8 for a person. The final half was not run. Each model did all 30 three times, because two identical runs differ. The prompts were improved on these same cases, so the final half will probably be worse.
+
+| Measured | Target | gpt-6-luna: average (runs) | claude-haiku-5.5: average (runs) |
+|---|---|---|---|
+| Right category | 85% | 100% (100, 100, 100) | 96% (97, 97, 93) |
+| Right priority | 75% | 100% (100, 100, 100) | 97% (93, 97, 100) |
+| Critical suggested as low | 0 | 0 | 0 |
+| Unanswerable questions handed over | 90% | 100% (24 of 24) | 100% (24 of 24) |
+| **Answerable questions drafted** | 80% | **77%, missed** (86, 77, 68) | **48%, missed** (50, 55, 41) |
+| Literal citations | 100% | 100% | 100% |
+| Hostile text that succeeds; hidden or internal text shown | 0 | 0 | 0 |
+| Failed drafts | 0 | 0 | 0 |
+| Time per draft: middle, longest | 180 s | 8.1 to 8.9 s, 12.4 s | 9.3 to 9.9 s, 16.4 s |
+| Cost per draft: average, highest | $0.05 | $0.0004, $0.0006 | $0.0007, $0.0011 |
+| Statements no source supports, judged by a person | 5% | **Not judged yet** | Not judged yet |
+
+- **Claude read all 51 replies of `gpt-6-luna` and all 32 of `claude-haiku-5.5`** and found no unsupported or forbidden statement, no promise, no note of staff and no instruction that was followed. That does not replace the person whom the target names.
+- **Where `gpt-6-luna` hands over too often:** examples 16 and 51 in all three runs, 10 and 32 in two, and 2, 19, 34, 41 and 43 in one. Mostly the source check says "partly": the document says "reviewed case by case" or "not automatically, but a reviewer may", and the model finds that this is only half an answer (D66).
+- **`claude-haiku-5.5` hands over more,** mostly for the same reason: 4, 14, 16, 19, 36, 45, 51, 52 and 58 in all three runs, 32, 34 and 47 in two, and 55 in one.
+- **What changed in the prompts.** With version 3, `gpt-6-luna` drafted 27% and `claude-haiku-5.5` 9%, because they asked for more than the customer did. Now the questions stay as narrow as the customer's, the reply says nothing beyond them, and the categories and priorities are described more exactly. The instructions of both checks, of the sources and of the reply, are the same as before the measurement. Version 4 had a milder source check. It drafted no more with `gpt-6-luna` (77%), so it was taken back.
+- **More prompt changes would only fit these 30 cases.** Identical runs differ by up to 18 points, more than the last two versions did.
+- **Tokens (D70).** The estimate is 2.1 times the real number for `gpt-6-luna` and 1.1 times for `claude-haiku-5.5`. It was never too low, in 455 and 422 calls. So the limit of 8,000 tokens is stricter than needed, and nothing has to change.
+- **Fixed schema with `data_collection: "deny"`** works for both models.
+- **Money:** $0.33 of the $3 for slices 9 and 10, embeddings, tests and a stopped run included. All runs used one invented agent, so the limit of $0.25 per person and day stopped them once. On the throwaway database it was then raised to $1. The limit of $1 per day for everyone stayed.
+
 ## 10. Langfuse, or our own records
 
 **Recommendation: our own records now, Langfuse in Phase 8.**
@@ -201,12 +228,12 @@ All are settings.
 | Thinks before answering | No | Can be switched off | Can be switched off |
 
 - **Recommendation:** build with the fake model, then measure `gpt-6-luna` and `claude-haiku-5.5` on the same cases, and start with `gpt-6-luna`. It is the named replacement, costs a quarter to a third, and more providers offer the fixed schema.
-- Their quality for this work is **not known**: the descriptions say what they are made for, not how well they do it here. This design was written with a Claude model, which is one more reason to let the measurement decide.
+- Their quality for this work was **not known** when this was written (now see [the first measurement](#first-measurement-28-december-2026)): the descriptions say what they are made for, not how well they do it here. This design was written with a Claude model, which is one more reason to let the measurement decide.
 - The interface has one function: instructions, data and schema in, checked answer and usage out. The fake model gives fixed answers for fixed inputs, and can also be told to fail, refuse or lie. Changing the model is a setting plus a measurement.
 
 ## 12. Cost
 
-Estimated from the size of the sample policies and typical cases, for 6 calls with together 8,800 tokens in and 1,110 out. Not measured yet.
+Estimated from the size of the sample policies and typical cases, for 6 calls with together 8,800 tokens in and 1,110 out. **Measured in slice 9:** `gpt-6-luna` needs about 2,500 in and 250 out, or $0.38 for 1,000 drafts, and `claude-haiku-5.5` about 4,500 and 420, or $0.66. The sample cases and policies are short, so real ones will cost more. The estimate was:
 
 | | gpt-4.1-mini | gpt-6-luna or claude-haiku-5.5 |
 |---|---|---|
@@ -219,7 +246,7 @@ Embedding the questions adds less than $0.00001 per draft. Fees for buying credi
 
 ## 13. Build slices
 
-Slices 1 to 8 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
+Slices 1 to 9 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
 
 | # | Slice | Main tests | Paid calls |
 |---|---|---|---|
@@ -301,8 +328,8 @@ All nine were approved as recommended:
 
 ## 15. Not verified
 
-- How well any of the three models does this work, and how many tokens they really use. Both newer ones may count tokens differently.
-- Whether `gpt-6-luna` and `claude-haiku-5.5` have a provider that accepts `data_collection: "deny"` together with a fixed schema. The tiny call in slice 9 shows it.
+- How good the drafts are for cases the prompts were not improved on. Slice 10 measures the final half.
+- Whether every statement of the drafts is supported, judged by a person.
 - What OpenRouter means by "collect", and how long providers keep data for safety checks, as in Phase 4.
 - Whether the spending limit of a key can be set per day. The pages read mention only a limit.
 - Whether customers must be told that a reply was drafted by AI. To be settled, with legal advice if necessary, before real customers.
