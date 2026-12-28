@@ -230,8 +230,9 @@ These are the rules of the API today. For a case someone may not see, the API an
 | M3 | A session for browsers, and signing out | Section 6 | Sign-in |
 | M4 | A limit on failed sign-ins | For each account and address, with a wait that grows, and 429 with `Retry-After` | Sign-in |
 | M5 | Protection against sending a reply twice | A header `Idempotency-Key`, with the rules of D36 | Replies outside a draft. Accepting a draft is already safe |
+| M6 | When a draft expires. The rule of 7 days is only in the code | `expires_at` in the answer of a draft | AI draft |
 
-M1 to M4 come before the first real use. M5 is recommended, because a lost connection is common in browsers.
+M1 to M4 come before the first real use. M5 is recommended, because a lost connection is common in browsers. M6 is small: without it, the app shows no expiry.
 
 Not missing: the app knows who is assigned from the case and `GET /auth/me`, so it can hide buttons without a new route.
 
@@ -290,7 +291,7 @@ Each is one pull request with its own tests.
 | 3 | Case list with filters (M1) | Yes |
 | 4 | Case page, reading, with names (M2) | Yes |
 | 5 | Writing replies and internal notes (M5) | Yes |
-| 6 | Drafts: ask, wait, read, category and priority, reject | No |
+| 6 | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |
 | 7 | Edit, preview, both warnings, confirm and send | No |
 | 8 | All browser tests, accessibility by hand, serving the app from Docker | No |
 
@@ -311,7 +312,7 @@ The roadmap is not changed until this is approved. It also still says that the l
 
 1. **Session as a cookie that scripts cannot read?** Recommended: yes. Without it, everyone signs in again after each reload, or a token lies in the browser's storage.
 2. **Phase 7a before Phase 6?** Recommended: yes (section 10).
-3. **The API additions M1 to M5?** Recommended: all five.
+3. **The API additions M1 to M6?** Recommended: all six.
 4. **May agents take an unassigned case in this version?** Only the assigned agent can ask for a draft, and `POST /cases/{id}/claim` exists. Recommended: yes, one button on the case page, in slice 4.
 5. **The libraries of section 2?** Recommended: yes. The SRS names only React and TypeScript.
 6. **Longest session of 10 hours, and 30 minutes without work?** Recommended: yes, as settings.
