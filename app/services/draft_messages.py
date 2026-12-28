@@ -6,6 +6,8 @@ from app.models import HandoverReason
 
 MAX_QUESTIONS = 2
 TOO_MANY_QUESTIONS = "too_many_questions"
+NEW_SENTENCE = "new, no source"
+CHANGED_SENTENCE = "changed, lost its source"
 
 _HANDOVER = {
     HandoverReason.NO_POLICY_QUESTION.value: "The customer asks nothing about company policies.",
@@ -46,3 +48,13 @@ def handover_message(code: str) -> str:
 
 def failure_message(code: str) -> str:
     return _FAILURE.get(code, _UNFINISHED)
+
+
+def no_source_warning(new: int, changed: int) -> str:
+    """D74, D76. The sentences themselves are listed next to it."""
+    counts = [(new, NEW_SENTENCE), (changed, CHANGED_SENTENCE)]
+    named = "; ".join(f"{count} {label}" for count, label in counts if count)
+    return (
+        f"Sentences to confirm: {named}. No company document proves what you wrote. "
+        "Check each one, and confirm before you send the reply."
+    )

@@ -119,6 +119,11 @@ def may_find(
     )
 
 
+def customers_may_find(document: DocumentFacts, status: VersionStatus) -> bool:
+    is_published = not document.is_removed and status is VersionStatus.PUBLISHED
+    return is_published and _covers(CUSTOMER_SCOPE, document)
+
+
 def _covers(scope: ReaderScope, document: DocumentFacts) -> bool:
     if document.readers is DocumentReaders.ROLES:
         return bool(document.roles & scope.roles)

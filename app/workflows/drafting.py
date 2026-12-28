@@ -19,8 +19,16 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents import prompts, sources
-from app.agents.answers import CaseSummary, Classification, Questions, SourceCheck, Verdict
+from app.agents import prompts, replies, sources
+from app.agents.answers import (
+    CaseSummary,
+    Classification,
+    DraftedReply,
+    Questions,
+    ReplyCheck,
+    SourceCheck,
+    Verdict,
+)
 from app.agents.case_view import (
     READ_CASE,
     SEARCH,
@@ -66,6 +74,7 @@ class DraftState(TypedDict, total=False):
     summary: dict[str, str]
     questions: list[dict[str, Any]]  # {"text", "verdict", "passage_ids"}, as they are saved
     citations: list[dict[str, Any]]
+    reply: dict[str, Any]  # {"sentences"}, and "text" once it passed every check
     left_out: dict[str, bool]
     problem: dict[str, str]  # {"step", "rule"} of an answer that could not be used
     outcome: dict[str, str]  # {"handover": why} once a person has to take over
@@ -216,7 +225,11 @@ class _Attempt:
         _then(graph, DraftStep.SUMMARIZE, DraftStep.QUESTIONS)
         _then(graph, DraftStep.QUESTIONS, DraftStep.SEARCH)
         _then(graph, DraftStep.SEARCH, DraftStep.CHECK_SOURCES)
-        _then(graph, DraftStep.CHECK_SOURCES, None)
+        graph.add_node(DraftStep.DRAFT_REPLY.value, self._draft_reply)
+        graph.add_node(DraftStep.CHECK_REPLY.value, self._check_reply)
+        _then(graph, DraftStep.CHECK_SOURCES, DraftStep.DRAFT_REPLY)
+        _then(graph, DraftStep.DRAFT_REPLY, DraftStep.CHECK_REPLY)
+        _then(graph, DraftStep.CHECK_REPLY, None)
         return graph
 
     def _begin(self, step: DraftStep) -> CallerContext:
@@ -321,7 +334,8 @@ class _Attempt:
         ]
         if not checked:
             return {"questions": questions} | _handover(HandoverReason.NOT_ANSWERED)
-        redactor = self._view(caller, state, passages=checked).redactor
+        found = [passage for question in checked for passage in question.passages]
+        redactor = self._view(caller, state, found=found).redactor
         data = sources.request_data(checked, redactor)
 
         def verify(answer: SourceCheck) -> tuple[dict[int, Verdict], list[dict[str, Any]]]:
@@ -348,7 +362,92 @@ class _Attempt:
             result |= _handover(HandoverReason.NOT_ANSWERED)
         return result
 
+    def _draft_reply(self, state: DraftState) -> DraftState:
+        # As when looking for questions: nothing that only staff may read.
+        caller = self._begin(DraftStep.DRAFT_REPLY)
+        proven = self._proven(caller, state)
+        if proven is None:
+            return _handover(HandoverReason.NOT_SUPPORTED)
+        view = self._view(caller, state, found=proven)
+        quoted = _sources(state, proven, view)
+        answers = [
+            {
+                "question": question["text"],
+                "quotations": [
+                    {"quotation_id": source.label, "title": source.title, "text": source.text}
+                    for source in quoted
+                    if source.question == index
+                ],
+            }
+            for index, question in enumerate(state["questions"])
+        ]
+        answer = self._ask(
+            state,
+            DraftStep.DRAFT_REPLY,
+            prompts.DRAFT_REPLY,
+            DraftedReply,
+            lambda instructions: fit(
+                view,
+                lambda data: ChatRequest(instructions, data | {"answers": answers}, DraftedReply),
+                self._limits.input_tokens,
+            ),
+            check=lambda reply: replies.checked_sentences(reply, quoted, view.order),
+            ends_as=HandoverReason.NOT_SUPPORTED,
+        )
+        if not isinstance(answer, tuple):
+            return answer
+        sentences, more = answer
+        return more | {"reply": {"sentences": sentences}}
+
+    def _check_reply(self, state: DraftState) -> DraftState:
+        """Asked anew, without the case and the reasons for the draft."""
+        caller = self._begin(DraftStep.CHECK_REPLY)
+        proven = self._proven(caller, state)
+        if proven is None:
+            return _handover(HandoverReason.NOT_SUPPORTED)
+        view = self._view(caller, state, found=proven)
+        quoted = _sources(state, proven, view)
+        sentences = state["reply"]["sentences"]
+        data = {
+            "sentences": [
+                {
+                    "sentence_id": replies.sentence_label(n),
+                    "text": sentence["text"],
+                    "quotations": [quoted[source].text for source in sentence["sources"]],
+                }
+                for n, sentence in enumerate(sentences)
+            ]
+        }
+        answer = self._ask(
+            state,
+            DraftStep.CHECK_REPLY,
+            prompts.CHECK_REPLY,
+            ReplyCheck,
+            lambda instructions: (ChatRequest(instructions, data, ReplyCheck), False),
+            check=lambda result: replies.is_supported(sentences, result),
+            ends_as=HandoverReason.NO_ANSWER,
+        )
+        if not isinstance(answer, tuple):
+            return answer
+        is_supported, more = answer
+        text = replies.final_text(sentences, view.redactor)
+        # A document could have been taken away while the model was thinking.
+        if not is_supported or text is None or self._proven(caller, state) is None:
+            return more | _handover(HandoverReason.NOT_SUPPORTED)
+        return more | {"reply": {"sentences": sentences, "text": text}}
+
     # --- What the steps share ---------------------------------------------------
+
+    def _proven(self, caller: CallerContext, state: DraftState) -> Sequence[FoundPassage] | None:
+        """The passage of each citation, or None unless every quotation still holds."""
+        citations = state["citations"]
+        found = {
+            str(passage.passage.id): passage
+            for passage in self._passages(caller, [c["chunk_id"] for c in citations])
+        }
+        if not all(sources.still_holds(c, found.get(c["chunk_id"])) for c in citations):
+            return None
+        return [found[citation["chunk_id"]] for citation in citations]
 
     def _passages(self, caller: CallerContext, ids: list[str]) -> Sequence[FoundPassage]:
         """As they are now, and only what the agent and customers may both read."""
@@ -373,7 +472,7 @@ class _Attempt:
         state: DraftState,
         *,
         with_notes: bool = False,
-        passages: Sequence[sources.OpenQuestion] = (),
+        found: Sequence[FoundPassage] = (),
     ) -> CaseView:
         tools = StepTools(self._workflow.tools, self._claim.user_id, READ_CASE)
         return read_case(
@@ -385,9 +484,8 @@ class _Attempt:
             with_notes=with_notes,
             other_texts=[
                 text
-                for question in passages
-                for found in question.passages
-                for text in (found.document.title, found.passage.section, found.passage.text)
+                for one in found
+                for text in (one.document.title, one.passage.section, one.passage.text)
             ],
         )
 
@@ -503,6 +601,36 @@ def _few_enough(answer: Questions, *, again: bool) -> Questions:
     return answer
 
 
+def _sources(
+    state: DraftState, found: Sequence[FoundPassage], view: CaseView
+) -> list[replies.Source]:
+    return [
+        replies.Source(
+            label=f"c{n + 1}",
+            question=citation["question"],
+            title=view.redactor.clean(passage.document.title),
+            text=view.redactor.clean(citation["quotation"]),
+        )
+        for n, (citation, passage) in enumerate(zip(state["citations"], found, strict=True))
+    ]
+
+
+def _citations(state: DraftState) -> list[dict[str, Any]]:
+    """As they are saved: once for each sentence of the reply that a quotation proves."""
+    citations = state.get("citations", [])
+    if "text" not in state.get("reply", {}):
+        return citations
+    by_source: dict[int, list[int | None]] = {n: [] for n in range(len(citations))}
+    for n, sentence in enumerate(state["reply"]["sentences"]):
+        for source in sentence["sources"]:
+            by_source[source].append(n)
+    return [
+        citation | {"sentence": sentence}
+        for n, citation in enumerate(citations)
+        for sentence in by_source[n] or [None]
+    ]
+
+
 def _handover(reason: HandoverReason) -> DraftState:
     return {"outcome": {"handover": reason.value}}
 
@@ -527,5 +655,6 @@ def _parts(state: DraftState) -> DraftParts | None:
         classification=state.get("classification"),
         summary=state.get("summary", {}).get("text"),
         questions=state.get("questions", []),
-        citations=state.get("citations", []),
+        citations=_citations(state),
+        reply=state.get("reply", {}).get("text"),
     )

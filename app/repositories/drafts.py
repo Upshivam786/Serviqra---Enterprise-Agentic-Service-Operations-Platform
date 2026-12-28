@@ -3,6 +3,7 @@
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Text, cast, delete, exists, func, or_, select
@@ -10,7 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     CHECKPOINT_TABLES,
+    AuditEvent,
     Draft,
+    DraftCitation,
+    DraftDecision,
     DraftRun,
     DraftRunStatus,
     DraftStatus,
@@ -114,6 +118,85 @@ def lock_open_drafts(session: Session, case_id: UUID) -> Sequence[Draft]:
         .join(DraftRun, DraftRun.id == Draft.run_id)
         .where(DraftRun.case_id == case_id, Draft.status == DraftStatus.OPEN)
         .with_for_update(of=Draft)
+    ).all()
+
+
+# --- Drafts and decisions -------------------------------------------------------
+
+
+def runs_of(
+    session: Session, case_id: UUID, limit: int, offset: int
+) -> tuple[Sequence[DraftRun], int]:
+    """Newest first."""
+    of_case = DraftRun.case_id == case_id
+    total = session.scalar(select(func.count()).select_from(DraftRun).where(of_case))
+    query = select(DraftRun).where(of_case).order_by(DraftRun.created_at.desc(), DraftRun.id)
+    return session.scalars(query.limit(limit).offset(offset)).all(), total
+
+
+def run_of(session: Session, case_id: UUID, run_id: UUID) -> DraftRun | None:
+    query = select(DraftRun).where(DraftRun.id == run_id, DraftRun.case_id == case_id)
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
+def draft_of(session: Session, run_id: UUID, *, lock: bool = False) -> Draft | None:
+    query = select(Draft).where(Draft.run_id == run_id)
+    if lock:
+        query = query.with_for_update()
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
+def lock_draft(session: Session, draft_id: UUID) -> Draft | None:
+    query = select(Draft).where(Draft.id == draft_id).with_for_update()
+    return session.scalar(query.execution_options(populate_existing=True))
+
+
+def citations_of(session: Session, draft_id: UUID) -> Sequence[DraftCitation]:
+    return session.scalars(
+        select(DraftCitation)
+        .where(DraftCitation.draft_id == draft_id)
+        .order_by(DraftCitation.sentence.nulls_last(), DraftCitation.question, DraftCitation.id)
+    ).all()
+
+
+def decisions_of(session: Session, draft_id: UUID) -> Sequence[DraftDecision]:
+    query = select(DraftDecision).where(DraftDecision.draft_id == draft_id)
+    return session.scalars(query.order_by(DraftDecision.decided_at)).all()
+
+
+def audited(session: Session, action: str, draft_id: UUID) -> Sequence[dict[str, Any]]:
+    """What the audit records of these decisions say: values and numbers, never a text."""
+    return session.scalars(
+        select(AuditEvent.details).where(
+            AuditEvent.entity_type == "draft",
+            AuditEvent.entity_id == draft_id,
+            AuditEvent.action == action,
+        )
+    ).all()
+
+
+def open_since(
+    session: Session, before: datetime, limit: int, skip: Collection[UUID]
+) -> Sequence[UUID]:
+    return session.scalars(
+        select(Draft.id)
+        .where(Draft.status == DraftStatus.OPEN, Draft.created_at <= before, Draft.id.not_in(skip))
+        .order_by(Draft.created_at)
+        .limit(limit)
+    ).all()
+
+
+def with_old_texts(
+    session: Session, before: datetime, limit: int, skip: Collection[UUID]
+) -> Sequence[UUID]:
+    """Closed before then, and still with a text."""
+    texts = (Draft.summary, Draft.reply, Draft.category_reason, Draft.priority_reason)
+    has_text = or_(*(column.is_not(None) for column in texts), Draft.questions != [])
+    return session.scalars(
+        select(Draft.id)
+        .where(Draft.closed_at <= before, has_text, Draft.id.not_in(skip))
+        .order_by(Draft.closed_at)
+        .limit(limit)
     ).all()
 
 

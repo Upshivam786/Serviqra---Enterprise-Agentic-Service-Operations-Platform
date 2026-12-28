@@ -183,6 +183,15 @@ def read_again(
     return _still_readable(session, caller, chunk_ids, for_customers=for_customers)[1]
 
 
+def published_to_customers(session: Session, chunk_ids: Collection[UUID]) -> set[UUID]:
+    """Those of the passages that every customer may read now, whoever is asking."""
+    return {
+        chunk.id
+        for chunk, version, document in document_repository.passages(session, chunk_ids)
+        if knowledge_policy.customers_may_find(DocumentFacts.of(document), version.status)
+    }
+
+
 def _still_readable(
     session: Session, caller: CallerContext, chunk_ids: Collection[UUID], *, for_customers: bool
 ) -> tuple[CallerContext, Sequence[FoundPassage]]:

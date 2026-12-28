@@ -16,6 +16,7 @@ from app.models.draft import (
 from app.services.draft_messages import MAX_QUESTIONS
 
 MAX_QUOTATIONS = 3
+MAX_SENTENCES = 15
 
 
 def _plain(text: str) -> str:
@@ -72,3 +73,34 @@ class CheckedQuestion(Answer):
 
 class SourceCheck(Answer):
     results: Annotated[list[CheckedQuestion], Field(max_length=MAX_QUESTIONS)]
+
+
+def _one_line(text: str) -> str:
+    if "\n" in text:
+        raise ValueError("more than one line")
+    return text
+
+
+class ReplySentence(Answer):
+    text: Annotated[PlainText, Field(max_length=600), AfterValidator(_one_line)]
+    is_policy: bool
+    quotation_ids: Annotated[list[str], Field(max_length=MAX_QUOTATIONS)]
+
+
+class DraftedReply(Answer):
+    sentences: Annotated[list[ReplySentence], Field(min_length=1, max_length=MAX_SENTENCES)]
+
+
+class Support(StrEnum):
+    SUPPORTED = "supported"
+    NOT_SUPPORTED = "not_supported"
+    NO_RULE = "no_rule"
+
+
+class CheckedSentence(Answer):
+    sentence_id: str
+    verdict: Support
+
+
+class ReplyCheck(Answer):
+    results: Annotated[list[CheckedSentence], Field(max_length=MAX_SENTENCES)]

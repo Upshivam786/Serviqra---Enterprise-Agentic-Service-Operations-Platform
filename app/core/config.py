@@ -11,7 +11,7 @@ from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from itertools import pairwise
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -53,6 +53,10 @@ class ChatProvider(StrEnum):
     OPENROUTER = "openrouter"  # a real model, for sample customers only (D50, D62)
 
 
+# What docker-compose.yml passes for a setting that is not in .env.
+UNSET = "unset"
+
+
 class DatabaseSettings(BaseSettings):
     """Database-only settings, so migrations do not need the JWT secret."""
 
@@ -69,6 +73,12 @@ class DatabaseSettings(BaseSettings):
     postgres_db: str = Field(min_length=1)
     postgres_user: str = Field(min_length=1)
     postgres_password: SecretStr = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _leave_out_unset(cls, values: dict[str, Any]) -> dict[str, Any]:
+        """The default counts, and a required setting is missing."""
+        return {name: value for name, value in values.items() if value != UNSET}
 
     _check_password = field_validator("postgres_password")(_reject_placeholder)
 

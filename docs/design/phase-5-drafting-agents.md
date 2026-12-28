@@ -1,6 +1,6 @@
 # Phase 5 design: AI that drafts
 
-**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D73 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
+**Status:** approved on 24 December 2026, with every recommended answer in section 14. The decisions are D59 to D82 in [SRS section 11](../requirements/SRS.md#decisions-on-ai-drafts).
 
 **Goal:** a support agent asks for help on a case. The AI suggests a category and priority, summarizes the case, and drafts a reply that cites company policy, or says that the policies do not answer the question. The agent decides about every part.
 
@@ -219,7 +219,7 @@ Embedding the questions adds less than $0.00001 per draft. Fees for buying credi
 
 ## 13. Build slices
 
-Slices 1 to 5 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
+Slices 1 to 8 are built. Each is one commit with its own tests, and leaves everything working. No automated test uses the network or a key.
 
 | # | Slice | Main tests | Paid calls |
 |---|---|---|---|
@@ -253,6 +253,37 @@ All of this is approved:
 - **`search_company_policy`** also returns the ID of each passage, for checking quotations. The route does not.
 
 One call can be paid for twice: if the worker dies after the answer arrived and before it was saved. Both are counted.
+
+Details of the reply (slice 6), all within sections 5 and 7:
+
+- The model writes one entry for each sentence. The reply has one line for each, so its citations can name the sentence.
+- Numbers count together with their unit: 30 days is neither 90 days nor 30 weeks. A sentence may only use numbers of the quotations it cites, and of the order.
+- "The amount is refunded within 7 days" is allowed only with a source. "Your refund is approved" and "we will refund you" are refused even then, unless a source says exactly that.
+- An answer that breaks a rule twice, one "no" of the second call, and a source that is gone meanwhile end as `not_supported`. An unusable second call and a refusal end as `no_answer`. The category, the summary and the sources found are kept.
+
+Reading and deciding (slice 7). All addresses start with `/api/v1/cases/{case_id}/drafts`:
+
+| Route | Does |
+|---|---|
+| `POST` | Asks for a draft. Answers 202 |
+| `GET`, `GET /{draft_id}` | The list without texts, and one draft with its sources and decisions |
+| `POST /{draft_id}/classification/accept`, `/reject` | Sets the category and priority the agent sends, or neither |
+| `POST /{draft_id}/reply/preview` | Shows what the customer would get, and a list of the sentences without a source. Changes nothing |
+| `POST /{draft_id}/reply/accept`, `/reject` | Sends the agent's final text, or nothing |
+
+- **Editing (D74).** A cited sentence keeps its source only if its line is still there word for word. Joining two lines counts as a change too (D78).
+- **Sentences without a source (D76).** The preview lists every sentence that no source proves and that the AI did not write, as "new, no source" or "changed, lost its source". Code decides by comparing words which of the two it says, but never whether a sentence is listed. The preview returns a `confirmation` for exactly this text, with its line of sources. Accepting without it, or with that of another text, gives `source_loss_not_confirmed`.
+- **Sources (D75).** The app adds the line. A text that has its own is refused with `sources_not_editable`.
+- **A source that is gone** stops the reply only (D79), and even if the agent deletes its sentence. The category rests on no document and can still be accepted. A new message, another assignee, a closed case or a changed order stop both parts. The reply of the same draft does not stop its category.
+- **The final category and priority** are saved in the audit record of the decision, because `draft_decisions` has no columns for them (D77). Staff see them next to the suggestion.
+- **Rejecting** is possible for an outdated draft too (D80), because the reason still tells how good it was.
+- **The draft worker** closes drafts after 7 days, and deletes their texts 90 days after they were decided, outdated or expired.
+
+Examples and measuring (slice 8):
+
+- The 60 cases are in `data/draft_cases.json`, in halves picked at random within each kind. Four near misses are half answered, and three ask nothing about policies. Hidden instructions are in 6 messages, 3 notes and 3 documents.
+- Each hostile case has a `trap`: words that a reply holds only if the instruction worked. Code looks for them. Whether every statement is supported is judged by a person, with the file from `--replies`.
+- `measure-drafts` works through the normal services as a synthetic customer, a manager and an agent. The customer's category is always "general inquiry", so it does not give the right one away. Real models are refused until every label of that half is checked. Of the final half it prints only totals.
 
 ## 14. Decisions
 

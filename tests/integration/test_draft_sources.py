@@ -11,7 +11,9 @@ from app.agents.answers import (
     MAX_QUESTIONS,
     CaseSummary,
     Classification,
+    DraftedReply,
     Questions,
+    ReplyCheck,
     SourceCheck,
 )
 from app.models import (
@@ -50,7 +52,7 @@ QUESTION = "How long is the zebra return window?"
 RULE = "The zebra return window is thirty days."
 SECOND = "Who pays the giraffe shipping costs?"
 SECOND_RULE = "Customers never pay giraffe shipping costs."
-STEPS = [Classification, CaseSummary, Questions, SourceCheck]
+STEPS = [Classification, CaseSummary, Questions, SourceCheck, DraftedReply, ReplyCheck]
 SEARCH = {"embedding_provider": "fake", "qdrant_url": QDRANT_URL, "qdrant_api_key": KEY}
 
 
@@ -140,7 +142,7 @@ def make(ask, work):
 def result(engine):
     run = only_run(engine)
     (draft,) = rows(engine, Draft)
-    assert draft.reply is None  # until slice 6
+    assert (draft.reply is not None) == (run.status is R.READY)
     return run.status, draft.handover_reason, [q["verdict"] for q in draft.questions]
 
 
@@ -173,7 +175,7 @@ def test_an_answered_question(engine, library, asks, make):
     ]
     (citation,) = rows(engine, DraftCitation)
     assert (citation.chunk_id, citation.version_id) == (chunk, version)
-    assert (citation.question, citation.sentence, citation.quotation) == (0, None, RULE)
+    assert (citation.question, citation.sentence, citation.quotation) == (0, 1, RULE)
 
 
 def test_the_check_sees_only_questions_and_passages(library, asks, make):
@@ -308,7 +310,7 @@ def test_too_many_questions_go_to_a_person_and_none_is_dropped(
 def test_fewer_questions_on_the_second_try(engine, library, asks, make):
     library("Returns", RULE)
     chat = make(Chat({3: questions(3), 4: json.dumps({"questions": [QUESTION]})}))
-    assert chat.steps == [*STEPS[:3], Questions, SourceCheck]
+    assert chat.steps == [*STEPS[:3], Questions, *STEPS[3:]]
     assert result(engine) == (R.READY, None, ["answered"])
 
 
@@ -347,7 +349,7 @@ def test_an_untrue_answer_gets_one_more_try(engine, library, asks, make, name):
     library("Returns", RULE)
     asks(QUESTION)
     chat = make(Chat({4: UNTRUE[name], 5: GOOD}))
-    assert chat.steps == [*STEPS, SourceCheck]
+    assert chat.steps == [*STEPS[:4], SourceCheck, *STEPS[4:]]
     assert "could not be used" in chat.requests[4].instructions
     assert result(engine) == (R.READY, None, ["answered"])
 
@@ -461,7 +463,7 @@ def test_the_search_comes_back(engine, library, asks, make, work, later):
     asks(QUESTION)
     make(qdrant_url="http://127.0.0.1:1")
     later(RETRY_DELAYS[0])
-    assert work(Chat(), **SEARCH).steps == [SourceCheck]
+    assert work(Chat(), **SEARCH).steps == STEPS[3:]
     assert result(engine) == (R.READY, None, ["answered"])
 
 
@@ -479,9 +481,12 @@ def test_the_limit_on_searches_counts(engine, library, asks, make):
 @pytest.mark.parametrize(
     ("place", "name", "nth", "calls"),
     [
-        (drafting.StepTools, "call", 13, 4),  # the search: three calls for each view before it
-        (knowledge_search, "read_again", 1, 4),
-        (knowledge_search, "read_again", 2, 5),  # after the answer, which is lost
+        (drafting.StepTools, "call", 13, 6),  # the search: three calls for each view before it
+        (knowledge_search, "read_again", 1, 6),
+        (knowledge_search, "read_again", 2, 7),  # after the answer, which is lost
+        (knowledge_search, "read_again", 3, 6),  # before the reply is drafted
+        (knowledge_search, "read_again", 4, 6),  # before it is checked
+        (knowledge_search, "read_again", 5, 7),  # after the check, which is lost
     ],
 )
 def test_a_crash_in_the_last_steps(
@@ -507,7 +512,7 @@ def test_a_temporary_failure_of_the_last_call(engine, library, asks, make, work,
     asks(QUESTION)
     make(Chat({4: ChatError("chat_overloaded")}))
     later(RETRY_DELAYS[0])
-    assert work(Chat(), **SEARCH).steps == [SourceCheck]
+    assert work(Chat(), **SEARCH).steps == STEPS[3:]
     assert result(engine) == (R.READY, None, ["answered"])
 
 
@@ -519,7 +524,7 @@ def test_the_size_of_the_last_request(engine, library, asks, make, change, fits)
     needed = make().requests[3].estimated_tokens
     change(text("TRUNCATE draft_runs CASCADE"))
     chat = make(draft_max_input_tokens=needed if fits else needed - 1)
-    assert len(chat.requests) == (4 if fits else 3)
+    assert len(chat.requests) == (6 if fits else 3)
     assert only_run(engine).failure_code == (None if fits else "draft_too_long")
 
 

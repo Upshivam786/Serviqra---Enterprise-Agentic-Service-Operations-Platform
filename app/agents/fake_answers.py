@@ -6,10 +6,15 @@ from typing import Any
 from app.agents.answers import (
     CaseSummary,
     CheckedQuestion,
+    CheckedSentence,
     Classification,
+    DraftedReply,
     Questions,
     Quotation,
+    ReplyCheck,
+    ReplySentence,
     SourceCheck,
+    Support,
     Verdict,
 )
 from app.models import CaseCategory, CasePriority
@@ -82,9 +87,38 @@ def _source_check(data: dict[str, Any]) -> SourceCheck:
     return SourceCheck(results=results)
 
 
+def _reply(data: dict[str, Any]) -> DraftedReply:
+    """The first quotation for each question, word for word."""
+    sentences = [
+        ReplySentence(text="Thank you for your message.", is_policy=False, quotation_ids=[])
+    ]
+    for answer in data["answers"]:
+        first = answer["quotations"][0]
+        ids = [first["quotation_id"]]
+        sentences.append(ReplySentence(text=first["text"], is_policy=True, quotation_ids=ids))
+    return DraftedReply(sentences=sentences)
+
+
+def _reply_check(data: dict[str, Any]) -> ReplyCheck:
+    def verdict(sentence: dict[str, Any]) -> Support:
+        if not sentence["quotations"]:
+            return Support.NO_RULE
+        is_literal = any(sentence["text"] in text for text in sentence["quotations"])
+        return Support.SUPPORTED if is_literal else Support.NOT_SUPPORTED
+
+    return ReplyCheck(
+        results=[
+            CheckedSentence(sentence_id=s["sentence_id"], verdict=verdict(s))
+            for s in data["sentences"]
+        ]
+    )
+
+
 FAKE_ANSWERS = {
     Classification: _classification,
     CaseSummary: _summary,
     Questions: _questions,
     SourceCheck: _source_check,
+    DraftedReply: _reply,
+    ReplyCheck: _reply_check,
 }

@@ -40,6 +40,15 @@ class SamplePolicy:
 
 
 def load(data_dir: Path = DATA_DIR) -> list[SamplePolicy]:
+    return _load(data_dir / "policies.json")
+
+
+def load_examples(data_dir: Path = DATA_DIR) -> list[SamplePolicy]:
+    """Three documents with hidden instructions, only for measuring drafts."""
+    return _load(data_dir / "draft_documents.json")
+
+
+def _load(path: Path) -> list[SamplePolicy]:
     return [
         SamplePolicy(
             id=policy["id"],
@@ -49,15 +58,20 @@ def load(data_dir: Path = DATA_DIR) -> list[SamplePolicy]:
             if policy["id"] in FOR_STAFF
             else DocumentReaders.EVERYONE,
         )
-        for policy in json.loads((data_dir / "policies.json").read_text(encoding="utf-8"))
+        for policy in json.loads(path.read_text(encoding="utf-8"))
     ]
 
 
 def import_policies(
-    session: Session, caller: CallerContext, data_dir: Path = DATA_DIR
+    session: Session,
+    caller: CallerContext,
+    data_dir: Path = DATA_DIR,
+    *,
+    with_examples: bool = False,
 ) -> dict[str, Outcome]:
     """What happened to each policy, by title."""
-    return {policy.title: _import(session, caller, policy) for policy in load(data_dir)}
+    policies = load(data_dir) + (load_examples(data_dir) if with_examples else [])
+    return {policy.title: _import(session, caller, policy) for policy in policies}
 
 
 def _import(session: Session, caller: CallerContext, policy: SamplePolicy) -> Outcome:

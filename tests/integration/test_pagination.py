@@ -31,6 +31,7 @@ def test_every_list_route_has_the_limit(client):
     }
     others = [
         "/api/v1/approvals",
+        "/api/v1/cases/{case_id}/drafts",
         "/api/v1/cases/{case_id}/notes",
         "/api/v1/documents",
         "/api/v1/support-teams",
