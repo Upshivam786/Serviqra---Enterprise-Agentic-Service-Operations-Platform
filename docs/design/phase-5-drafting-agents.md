@@ -205,7 +205,7 @@ Slice 9, with prompts of version 7. **Only the 30 cases for tuning:** 22 answera
 - **More prompt changes would only fit these 30 cases.** Identical runs differ by up to 18 points, more than the last two versions did.
 - **Tokens (D70).** The estimate is 2.1 times the real number for `gpt-6-luna` and 1.1 times for `claude-haiku-5.5`. It was never too low, in 455 and 422 calls. So the limit of 8,000 tokens is stricter than needed, and nothing has to change.
 - **Fixed schema with `data_collection: "deny"`** works for both models.
-- **Money:** $0.33 of the $3 for slices 9 and 10, embeddings, tests and a stopped run included. All runs used one invented agent, so the limit of $0.25 per person and day stopped them once. On the throwaway database it was then raised to $1. The limit of $1 per day for everyone stayed.
+- **Money:** $0.32 of the $3 for slices 9 and 10, embeddings, tests and a stopped run included. All runs used one invented agent, so the limit of $0.25 per person and day stopped them once. On the throwaway database it was then raised to $1. The limit of $1 per day for everyone stayed.
 
 ## 10. Langfuse, or our own records
 
