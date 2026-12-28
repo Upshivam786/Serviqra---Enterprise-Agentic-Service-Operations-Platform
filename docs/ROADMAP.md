@@ -1,6 +1,6 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and most of Phase 5, in the order it should be built. Status as of 24 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and most of Phase 5, in the order it should be built. Status as of 28 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
@@ -8,20 +8,22 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 |---|---|---|---|
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
-| 5 (mostly built) | AI agents that investigate and draft | Phases 3 and 4 | A budget, and checking the labels of the example cases |
+| 5 (mostly built) | AI agents that investigate and draft | Phases 3 and 4 | Nothing more for the measurements |
+| 7a | Web app, first version for support agents | Phase 2, and the drafts of Phase 5 | Someone to try the screens |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
-| 7 | Web app | Phase 3; Phase 6 for the agent screens | Branding, feedback on the screens |
-| 8 | Monitoring and deployment | Phases 6 and 7 | Hosting account, domain, performance targets |
+| 7b | Web app, all roles | Phases 3, 6 and 7a | Branding, languages, feedback on the screens |
+| 8 | Monitoring and deployment | Phases 6 and 7b | Hosting account, domain, performance targets |
 
 ## Why this order
 
-It follows the suggested order: approvals, knowledge, agents, web app, monitoring with deployment. The dependencies justify three changes:
+It follows the suggested order: approvals, knowledge, agents, web app, monitoring with deployment. The dependencies justify four changes:
 
 - **Business tools come with approvals.** An approval needs an action to approve. Building both first, without AI, means agents later get tools whose limits are already tested.
 - **Agents come in two phases.** They first only read, classify and draft. They act only once their quality has been measured.
 - **Tracing and quality evaluation come with the first agents, not at the end.** Without them, agent mistakes cannot be explained or measured. Only overall measurement and deployment stay in the last phase.
+- **The web app comes in two parts (D84).** Support agents get their screens for cases and drafts before agents may act. So people decide about real drafts first, and show whether they help.
 
-Phases 3 and 4 do not depend on each other. The web app's case and approval screens could also be built right after Phase 3, if people should use the system before the agents exist.
+Phases 3 and 4 do not depend on each other.
 
 ## Phase 3: Approvals and business tools
 
@@ -50,7 +52,7 @@ Phases 3 and 4 do not depend on each other. The web app's case and approval scre
 
 **Built:** slices 1 to 8 of the [design](design/phase-5-drafting-agents.md#13-build-slices): the workflow up to a checked reply with sources, the routes to ask, read, edit, accept and reject, and 60 labelled example cases with a measuring command. Only a fake model has been used.
 
-**Next:** a person checks the labels, then the paid measurements (9 and 10).
+**Next:** the paid measurements (9 and 10). The owner checked all 60 labels on 28 December 2026 and corrected nine.
 
 | ID | Requirement in short |
 |---|---|
@@ -64,9 +66,21 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Depends on:** Phase 3 for the tools agents read through, and Phase 4 for knowledge.
 
-**You provide:** a budget for OpenRouter (D50), whose chat model is set with `LLM_MODEL`; and a person who checks the labels of the example cases (D65). Decisions D59 to D82 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
+**You provided:** a budget for OpenRouter (D50, D64), and the check of the labels (D65). Decisions D59 to D82 settled the rest. Traces in Langfuse (FR-054) moved to Phase 8 (D61).
 
 **Done when:** on your labelled examples, classification and retrieval reach the agreed quality; a question the documents cannot answer is reported as such; a run interrupted by a restart finishes; and each run can be followed in our own records without customer details.
+
+## Phase 7a: Web app, first version
+
+**Goal:** a support agent signs in, finds a case, reads it, asks for an AI draft, checks and edits it, and decides, all in the browser. Managers, administrators and auditors can read.
+
+It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D89.
+
+**Depends on:** Phase 2 for cases, and the drafts of Phase 5.
+
+**You provide:** one support agent, or someone in that role, who tries the screens before slice 6.
+
+**Done when:** in browser tests, an agent finds a case, asks for a draft, edits it, sees both warnings, confirms and sends it, and the customer has exactly that text; every role sees only what it may; and the screens pass the accessibility checks.
 
 ## Phase 6: AI agents that act, with memory
 
@@ -98,15 +112,15 @@ The last five are already true of everything built so far. They are listed here 
 
 **Done when:** the refund workflow in SRS section 6.2 runs from request to outcome with a manager's approval in the middle, including across a restart; a rejected request changes nothing; no test can make an agent exceed its user's permissions or reveal another customer's data; and old memory is removed after the set period.
 
-## Phase 7: Web app
+## Phase 7b: Web app, all roles
 
-**Goal:** customers, agents, managers, administrators and auditors do their work in the browser.
+**Goal:** customers, agents, managers, administrators and auditors do all their work in the browser. It builds on Phase 7a.
 
 No requirement in SRS section 3 covers this. It comes from the "basic enterprise dashboard" in section 7, and React with TypeScript in section 5.
 
-**Depends on:** the APIs of the phases whose screens it shows: Phase 2 for cases, Phase 3 for approvals, Phase 6 for agent activity.
+**Depends on:** the APIs of the phases whose screens it shows: Phase 2 for cases, Phase 3 for approvals, Phase 6 for agent activity; and Phase 7a.
 
-**You provide:** name, logo and colours, the languages to support, and someone from each role to try the screens.
+**You provide:** logo and colours (D89), the languages to support, and someone from each role to try the screens.
 
 **Done when:** in browser tests, a customer opens a case and follows it to closure, an agent and a manager handle it, and a manager decides an approval, each seeing only what their role allows.
 

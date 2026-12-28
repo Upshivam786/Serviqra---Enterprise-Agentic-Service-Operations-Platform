@@ -1,6 +1,6 @@
 # Staff web app design: first version
 
-**Status:** proposed on 28 December 2026. Nothing here is built or approved. The open questions are in section 11.
+**Status:** approved on 28 December 2026, with every recommended answer in section 11. The decisions are D83 to D89 in [SRS section 11](../requirements/SRS.md#decisions-on-the-web-app).
 
 **Goal:** a support agent signs in, opens a case, reads it, asks for an AI draft, checks and edits it, and decides. Until now this works only through the API.
 
@@ -20,9 +20,9 @@
 
 The SRS names React with TypeScript. The skeleton in `frontend/` already uses them with Vite, and CI checks it with Oxlint and a build. This design keeps all of it.
 
-The SRS names no library for the following. Proposed, and to be approved (question 5):
+The SRS named no library for the following. Approved with D87:
 
-| Need | Proposed | Why |
+| Need | Library | Why |
 |---|---|---|
 | Addresses such as `/cases/{id}` | React Router | Links, the back button and reloading work |
 | Reading and refreshing data | TanStack Query | Loading and error states, retries, and asking again while a draft is made |
@@ -240,7 +240,7 @@ Not missing: the app knows who is assigned from the case and `GET /auth/me`, so 
 
 **Today** the API returns a token in the body, valid for 30 minutes, with no way to renew or end it. A script on the page could read a token kept in the browser's storage.
 
-**Recommended: a cookie that no script can read** (question 1).
+**Instead: a cookie that no script can read** (D83).
 
 - `POST /auth/session` checks the password as today and sets the same token as a cookie: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`. The body holds no token. `DELETE /auth/session` removes it.
 - **Requests from other sites:** on every changing request with the cookie, the API also checks that `Origin` is its own address. The token in the `Authorization` header stays for other programs, and needs no such check.
@@ -299,16 +299,16 @@ After slice 7 an agent can do the whole work. Slice 8 is needed before anyone us
 
 ## 10. Place in the roadmap
 
-The roadmap has the web app as Phase 7, after Phase 6, because its screens for acting agents need Phase 6. Nothing in this first version does: it needs only Phase 2 and the drafts of Phase 5, whose code is built.
+The roadmap had the whole web app as Phase 7, after Phase 6, because its screens for acting agents need Phase 6. Nothing in this first version does: it needs only Phase 2 and the drafts of Phase 5, whose code is built.
 
-**Recommendation:** split Phase 7. This version becomes **Phase 7a** and comes after the measurements of Phase 5 (slice 10) and before Phase 6. The rest, with approvals, managers, customers, administration and agents that act, stays as **Phase 7b** after Phase 6.
+**Approved (D84):** Phase 7 is split. This version becomes **Phase 7a** and comes after the measurements of Phase 5 (slice 10) and before Phase 6. The rest, with approvals, managers, customers, administration and agents that act, stays as **Phase 7b** after Phase 6.
 
 - **For it:** people can try drafts, and their decisions show whether these help before agents may act. That is what the measuring of accepted, edited and rejected drafts was built for.
 - **Against it:** Phase 6 starts later, and some screens will change when agents act.
 
-The roadmap is not changed until this is approved. It also still says that the labels of the example cases have to be checked, which is done. That can be corrected at the same time.
+## 11. Decisions
 
-## 11. Decisions needed
+All were approved as recommended on 28 December 2026. For question 7, the name Serviqra and neutral colours are used for now.
 
 1. **Session as a cookie that scripts cannot read?** Recommended: yes. Without it, everyone signs in again after each reload, or a token lies in the browser's storage.
 2. **Phase 7a before Phase 6?** Recommended: yes (section 10).
