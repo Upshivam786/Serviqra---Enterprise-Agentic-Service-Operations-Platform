@@ -1,15 +1,149 @@
 :root {
   color-scheme: light dark;
+  --text: light-dark(#1c1f23, #eceef1);
+  --quiet: light-dark(#50565e, #b3bac3);
+  --page: light-dark(#ffffff, #16181b);
+  --raised: light-dark(#f3f4f6, #22262b);
+  --line: light-dark(#767c85, #868e98);
+  --faint-line: light-dark(#d5d8dc, #3a4048);
+  --strong: light-dark(#2b3440, #dfe4ea);
+  --on-strong: light-dark(#ffffff, #16181b);
+  --problem: light-dark(#a11616, #ffb0a8);
+  background: var(--page);
+  color: var(--text);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
 }
 
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* They get the focus only to be read aloud. */
+h1:focus,
+main:focus {
+  outline: none;
+}
+
 main {
-  max-width: 60rem;
+  max-width: 70rem;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select {
+  min-height: 2.5rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--page);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--raised);
+}
+
+button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.primary,
+.primary:hover {
+  border-color: var(--strong);
+  background: var(--strong);
+  color: var(--on-strong);
+}
+
+.problem {
+  margin: 0.25rem 0;
+  color: var(--problem);
+  font-weight: 600;
+}
+
+.problem::before {
+  content: '! ' / ''; /* a sign for the eyes only */
+}
+
+.skip {
+  position: absolute;
+  left: -100rem;
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 0.5rem;
+  z-index: 1;
+  padding: 0.5rem 1rem;
+  background: var(--page);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--faint-line);
+}
+
+header .brand {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+header [aria-current='page'] {
+  font-weight: 600;
+}
+
+header .person {
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+
+.sign-in {
+  max-width: 24rem;
+  padding-top: 4rem;
+}
+
+.sign-in form {
+  display: grid;
+  gap: 1rem;
+}
+
+.sign-in input,
+.sign-in button {
+  width: 100%;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
 }

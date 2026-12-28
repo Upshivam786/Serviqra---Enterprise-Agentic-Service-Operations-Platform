@@ -1,0 +1,94 @@
+import type { components, paths } from './schema.d.ts'
+
+export type User = components['schemas']['UserResponse']
+
+type Get<P extends keyof paths> = paths[P] extends { get: infer G } ? G : never
+export type GetPath = {
+  [P in keyof paths]: Get<P> extends { responses: { 200: unknown } } ? P : never
+}[keyof paths]
+export type Answer<P extends GetPath> =
+  Get<P> extends { responses: { 200: { content: { 'application/json': infer A } } } } ? A : never
+export type Query<P extends GetPath> =
+  Get<P> extends { parameters: { query?: infer Q } } ? NonNullable<Q> : never
+
+// Longer than the API waits for a free database connection.
+const TIMEOUT_MS = 20_000
+
+/** An answer that is not a success. Status 0: there was no answer at all. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string | null
+  readonly retryAfterSeconds: number | null
+
+  constructor(status: number, message = '', code: string | null = null, retryAfter = '') {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.retryAfterSeconds = /^\d+$/.test(retryAfter) ? Number(retryAfter) : null
+  }
+
+  /** Nobody answered, or the service says that it is busy. Trying again can help. */
+  get isUnreachable(): boolean {
+    return this.status === 0 || this.status >= 502
+  }
+}
+
+async function request(
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+): Promise<unknown> {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  try {
+    const response = await fetch(path, {
+      method,
+      // The cookie of the session goes along by itself, and only to our own address.
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+    if (!response.ok) throw await failure(response)
+    return response.status === 204 ? undefined : await response.json()
+  } catch (error) {
+    // Cancelled by the app itself: nothing went wrong.
+    if (error instanceof ApiError || signal?.aborted) throw error
+    throw new ApiError(0)
+  }
+}
+
+async function failure(response: Response): Promise<ApiError> {
+  const body: unknown = await response.json().catch(() => null)
+  const { detail, code } = (body ?? {}) as { detail?: unknown; code?: unknown }
+  return new ApiError(
+    response.status,
+    typeof detail === 'string' ? detail : '',
+    typeof code === 'string' ? code : null,
+    response.headers.get('Retry-After') ?? '',
+  )
+}
+
+export async function get<P extends GetPath>(
+  path: P,
+  { query, signal }: { query?: Query<P>; signal?: AbortSignal } = {},
+): Promise<Answer<P>> {
+  const search = new URLSearchParams()
+  for (const [name, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null) search.set(name, String(value))
+  }
+  const address = search.size ? `${path}?${search}` : path
+  return (await request('GET', address, { signal })) as Answer<P>
+}
+
+const SESSION = '/api/v1/auth/session' satisfies keyof paths
+
+export async function startSession(email: string, password: string): Promise<User> {
+  return (await request('POST', SESSION, { body: { email, password } })) as User
+}
+
+export async function endSession(): Promise<void> {
+  await request('DELETE', SESSION)
+}

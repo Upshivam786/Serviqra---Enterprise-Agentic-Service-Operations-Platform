@@ -1,0 +1,10 @@
+{
+  "name": "serviqra-api-types",
+  "description": "Makes src/api/schema.d.ts. Apart from the app, because openapi-typescript needs TypeScript 5.",
+  "private": true,
+  "version": "0.0.0",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}
