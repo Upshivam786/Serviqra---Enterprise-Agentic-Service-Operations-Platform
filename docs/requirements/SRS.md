@@ -518,3 +518,15 @@ D59 to D75 were approved on 24 December 2026, D76 to D82 on 28 December 2026. Th
 - **D80, rejecting an outdated draft:** this stays possible, because the reason still tells how good the draft was.
 - **D81, file for checking the labels:** it is a CSV file, not an Excel file.
 - **D82, real measurements:** they are refused until every label of that half of the example cases is checked. Of the final half, only totals are shown.
+
+### Decisions on the web app
+
+D83 to D89 were approved on 28 December 2026. The [web app design](../design/web-app.md) describes how they fit together.
+
+- **D83, session in the browser:** the browser gets a cookie that scripts cannot read, never a token in the answer. Requests that change something must come from the app's own address. Other programs keep using the token in the `Authorization` header.
+- **D84, order of the phases:** the first version of the web app is Phase 7a and comes after the measurements of Phase 5 and before Phase 6. The rest is Phase 7b, after Phase 6.
+- **D85, additions to the API:** filters of the case list, names of people on a case, a browser session with signing out, a limit on failed sign-ins, protection against sending a reply twice, and the date when a draft expires (M1 to M6 of the design).
+- **D86, unassigned cases:** support agents may take one with a button on the case page. The rules for taking a case stay as they are.
+- **D87, libraries of the web app:** React Router, TanStack Query, `openapi-typescript`, Vitest with Testing Library, and Playwright with axe. No other library without a new decision.
+- **D88, length of a session:** it ends after 30 minutes without a request, and after 10 hours in any case. Both are settings.
+- **D89, look:** the name is Serviqra, with neutral colours, until the owner chooses a logo and colours.
