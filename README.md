@@ -124,7 +124,7 @@ The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what
 
 #### Checking the example cases
 
-The labels of the 60 invented cases in [data/draft_cases.json](data/draft_cases.json) are proposals until a person confirms them.
+The labels of the 60 invented cases in [data/draft_cases.json](data/draft_cases.json) were checked by the owner on 28 December 2026. To check them again, or after a change:
 
 1. Copy [data/draft_cases_review.csv](data/draft_cases_review.csv) and open the copy in a spreadsheet. No cell can run as a formula.
 2. For each row write `yes` or `no` into "OK?". Leave both columns empty if you have not checked it yet.
