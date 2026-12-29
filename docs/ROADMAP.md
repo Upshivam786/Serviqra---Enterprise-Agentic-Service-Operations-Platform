@@ -102,6 +102,8 @@ It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, 
 
 **Goal:** agents use the business tools within their permissions, wait for approval when needed, and remember earlier conversations.
 
+**Approved:** the [design](design/phase-6-acting-agents.md), with decisions D98 to D112. It has nine build slices. Nothing is built yet.
+
 | ID | Requirement in short |
 |---|---|
 | FR-025 | Agents act only through controlled tools |
