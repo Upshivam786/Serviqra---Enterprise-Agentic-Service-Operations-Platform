@@ -168,6 +168,9 @@ class DraftResponse(DraftSummaryResponse):
     prompt_version: int
     case_version: int = Field(description="The case as it is now. Send it when you accept.")
     state: DraftStatus | None = Field(description="Null until the draft is finished.")
+    expires_at: datetime | None = Field(
+        description="When it ends without a decision. Null until it is finished, and once decided."
+    )
     outdated_reasons: list[Outdated]
     messages_left_out: bool
     summary: str | None = Field(description="Only for staff: it may use internal notes.")
@@ -227,6 +230,7 @@ def draft_response(view: DraftView) -> DraftResponse:
         prompt_version=run.prompt_version,
         case_version=view.case_version,
         state=view.state,
+        expires_at=view.expires_at,
         outdated_reasons=sorted(view.outdated),
         messages_left_out=bool(draft and draft.messages_left_out),
         summary=draft and draft.summary,

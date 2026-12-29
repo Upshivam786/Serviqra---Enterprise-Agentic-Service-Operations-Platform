@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { ApiError, get } from '../api/client.ts'
 import type { CasePage, Note, NoteList, Person } from './words.ts'
 
@@ -13,6 +13,24 @@ export function isHidden(error: Error | null): boolean {
 
 export const caseKey = (id: string) => ['case', id]
 export const notesKey = (id: string) => ['notes', id]
+export const draftKey = (id: string) => ['draft', id]
+
+/**
+ * After a change, or when nobody knows whether there was one. Says whether the case and
+ * its messages could be loaded, so that what the page shows of them is true again.
+ */
+export async function reloadCase(client: QueryClient, id: string): Promise<boolean> {
+  const load = (queryKey: string[]) =>
+    client.refetchQueries({ queryKey, type: 'active' }, { throwOnError: true })
+  // A new message makes a draft old. If it cannot be loaded, the draft says so itself.
+  const draft = load(draftKey(id)).catch(() => undefined)
+  try {
+    await Promise.all([load(notesKey(id)), load(caseKey(id)), draft])
+    return true
+  } catch {
+    return false
+  }
+}
 
 export function useCase(id: string) {
   return useQuery({

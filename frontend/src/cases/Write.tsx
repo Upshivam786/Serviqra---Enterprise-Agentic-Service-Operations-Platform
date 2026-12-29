@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { addNote, ApiError, type User } from '../api/client.ts'
-import { caseKey, notesKey } from './load.ts'
+import { reloadCase } from './load.ts'
 import { unsentOf, useUnsent, type Attempt, type Kind } from './unsent.ts'
 import type { StaffCase } from './words.ts'
 
@@ -64,7 +64,7 @@ export function Write({ shown, user }: { shown: StaffCase; user: User }) {
       setDone(KINDS[attempt.kind].done)
       setIsLeftOver(false)
       setKind('internal')
-      await reload(client, id)
+      await reloadCase(client, id)
     },
     onError: async (error, attempt) => {
       if (error instanceof ApiError && error.status === 401) return
@@ -74,7 +74,7 @@ export function Write({ shown, user }: { shown: StaffCase; user: User }) {
         texts.forgetAttempt(id, attempt)
       }
       // Before anybody can send it a second time.
-      const isReloaded = await reload(client, id)
+      const isReloaded = await reloadCase(client, id)
       setProblem(
         isUnclear
           ? isReloaded
@@ -209,20 +209,6 @@ export function LeftOver({ client, id }: { client: QueryClient; id: string }) {
       />
     </div>
   )
-}
-
-/** Whether both could be loaded, so that what the page shows is true again. */
-async function reload(client: QueryClient, id: string): Promise<boolean> {
-  try {
-    const options = { throwOnError: true }
-    await Promise.all([
-      client.refetchQueries({ queryKey: notesKey(id), type: 'active' }, options),
-      client.refetchQueries({ queryKey: caseKey(id), type: 'active' }, options),
-    ])
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** Then it may be saved or not. Of 503 the API says that it did nothing, or cannot tell. */

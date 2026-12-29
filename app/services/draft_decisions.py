@@ -91,6 +91,7 @@ class DraftView:
     case_version: int
     draft: Draft | None = None
     state: DraftStatus | None = None
+    expires_at: datetime | None = None  # None once it is decided
     outdated: frozenset[Outdated] = frozenset()
     citations: Sequence[CitationView] = ()
     decisions: Sequence[DecisionView] = ()
@@ -189,6 +190,7 @@ def _view(session: Session, caller: CallerContext, case: Case, run_id: UUID) -> 
         case.version,
         draft,
         state,
+        None if state is DraftStatus.DECIDED else draft.created_at + EXPIRY,
         outdated,
         [CitationView(c, passages.get(c.chunk_id)) for c in citations],
         [

@@ -28,6 +28,12 @@ export const refusal = (status: number, code: string, detail = '', headers = {})
 
 export const signedOut = () => json({ detail: 'Invalid or missing credentials' }, 401)
 
+/** A case has no draft, unless the test says so. */
+function withoutDrafts(method: string, url: URL): Handler | undefined {
+  const isList = method === 'GET' && /^\/api\/v1\/cases\/[^/]+\/drafts$/.test(url.pathname)
+  return isList ? () => json({ items: [], total: 0 }) : undefined
+}
+
 /** Answers by `METHOD /path`. A request without an answer fails the test by its message. */
 export function fakeApi(handlers: Record<string, Handler>) {
   const requests: { method: string; url: URL; options: RequestInit }[] = []
@@ -35,7 +41,7 @@ export function fakeApi(handlers: Record<string, Handler>) {
     const url = new URL(path, location.origin)
     const method = options.method ?? 'GET'
     requests.push({ method, url, options })
-    const handler = handlers[`${method} ${url.pathname}`]
+    const handler = handlers[`${method} ${url.pathname}`] ?? withoutDrafts(method, url)
     if (!handler) throw new Error(`no answer for ${method} ${url.pathname}`)
     const reply = await handler(url, options)
     if (reply instanceof Error) throw reply

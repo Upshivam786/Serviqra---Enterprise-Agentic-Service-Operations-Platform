@@ -43,12 +43,12 @@ def test_adds_cases_and_two_accounts(session, run_cli, admin, caplog):
     out = run_cli(*COMMAND, password=ANSWERS)
     assert out == (
         "Created sample-manager@example.com\nCreated sample-agent@example.com\n"
-        "Added 12 invented cases. Already there: 0\n"
+        "Added 13 invented cases. Already there: 0\n"
     )
     assert NEW not in out + caplog.text
     session.rollback()
     cases = session.scalars(select(Case)).all()
-    assert len(cases) == 12
+    assert len(cases) == 13
     states = Counter(case.status for case in cases)
     assert set(states) == set(CaseStatus) - {CaseStatus.WAITING_FOR_APPROVAL}
     unassigned = [case for case in cases if case.assigned_to_user_id is None]
@@ -80,7 +80,7 @@ def test_a_second_run_adds_and_changes_nothing(session, run_cli, admin):
     before = everything(session)
     # It does not even ask for their password again.
     out = run_cli(*COMMAND, password=[PASSWORD])
-    assert out == "Added 0 invented cases. Already there: 12\n"
+    assert out == "Added 0 invented cases. Already there: 13\n"
     assert everything(session) == before
 
 
@@ -98,7 +98,7 @@ def test_only_what_is_missing_is_added(session, run_cli, admin, monkeypatch):
         run_cli(*COMMAND, password=ANSWERS)
     monkeypatch.setattr(sample_cases, "_add", real)
     out = run_cli(*COMMAND, password=[PASSWORD])
-    assert out == "Added 7 invented cases. Already there: 5\n"
+    assert out == "Added 8 invented cases. Already there: 5\n"
 
 
 def test_existing_records_stay_as_they_are(session, run_cli, world):
