@@ -455,3 +455,8 @@ form.write.internal {
   margin: 0.5rem 0 0;
   font-weight: 600;
 }
+
+.by time,
+.history time {
+  color: var(--quiet);
+}

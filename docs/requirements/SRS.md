@@ -367,7 +367,7 @@ The MVP will be considered functionally complete when:
 
 ## 11. Implementation Status
 
-As of 24 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
+As of 29 December 2026. *Complete* means that code and automated tests prove the whole requirement. *Partial* means that some of it exists, and the table says what is missing. Every requirement not listed is not started.
 
 | Requirement | Status | Basis |
 |---|---|---|
@@ -377,7 +377,7 @@ As of 24 December 2026. *Complete* means that code and automated tests prove the
 | FR-004 | Complete | Every case has a priority. Drafts suggest one, and the assigned agent accepts, changes or rejects it (D63). How good the suggestions of a real model are is measured under FR-058. |
 | FR-005 | Complete | Staff move cases through the approved transitions, customers confirm closure of resolved cases, and managers and administrators reopen closed ones. A customer's reply resumes a case that is waiting for them. Every other change is refused. Proposing a refund moves a case to waiting for approval, and every way that request can end returns it to in progress. |
 | FR-006 | Complete | Managers assign, reassign and unassign cases; support agents claim cases from their team's queue. Staff look up active teams and the agents who can be assigned; administrators manage teams through the CLI. |
-| FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. |
+| FR-007 | Complete | History and notes are returned according to permissions. Customers read replies and resolution summaries; only staff read internal notes, the reasons for escalating and reopening, and changes of team, assignee, category and priority. Staff also get the names of the people on the case (D92). |
 | FR-008 | Complete | Managers, and support agents on their own cases, escalate with a required reason. Only managers move an escalated case on. |
 | FR-009 | Complete | Both timestamps are recorded on creation, and the update timestamp moves on every change. |
 | FR-010 | Complete | AI drafts are made by a LangGraph workflow in a worker of its own. |
@@ -497,7 +497,7 @@ D59 to D75 were approved on 24 December 2026, D76 to D82 on 28 December 2026. Th
 - **D59, chat model:** `openai/gpt-6-luna` replaces `openai/gpt-4.1-mini`, which OpenAI shuts down on 14 January 2027. `anthropic/claude-haiku-5.5` is measured on the same cases for comparison. This changes section 5.
 - **D60, sources of a reply:** a reply may use and cite only documents that customers may read.
 - **D61, Langfuse:** it waits for Phase 8. Until then our own records hold the steps, tokens, cost, time and errors of each run. FR-054 and acceptance criterion 12 stay open.
-- **D62, new parts:** migration 0007, a separate `draft-worker`, and the mark `customers.is_sample`, which only the `seed` command sets. Cases of customers without it never go to a model.
+- **D62, new parts:** migration 0007, a separate `draft-worker`, and the mark `customers.is_sample`, which only the commands `seed` and `sample-cases` (D94) set. Cases of customers without it never go to a model.
 - **D63, who classifies:** a category and priority that the AI suggests and a person accepts fulfil the category part of FR-003, and FR-004. Intent stays open until the intents are chosen.
 - **D64, limits:** those of section 8 of the design, all of them settings. Slices 9 and 10 may cost at most $3 together.
 - **D65, targets:** those of section 9 of the design. The owner, or a person they name, checks the labels of the example cases before anything is run.
@@ -535,3 +535,9 @@ Added while building the first slices, and approved on 29 December 2026:
 
 - **D90, limit on failed sign-ins:** 5 failures of one email from one address, then waits of 1, 2, 4 and at most 5 minutes, and 50 failures an hour of one address, then 1 minute between tries. Known and unknown emails get the same answers. Failures of one email from everywhere are not counted together, because strangers could then lock its owner out. So guessing at one account from very many addresses is slowed down only for each address, and a second sign-in step must be [decided before real use](../ROADMAP.md#before-real-customers-or-real-data).
 - **D91, known browsers:** after signing in, a browser gets a second cookie for 90 days. Its failures are counted apart, so nobody else at the same address can lock it out. The cookie opens nothing, and scripts cannot read it.
+
+Added while building slices 4 and 5, on 29 December 2026. **D92 to D94 wait for the owner's confirmation:**
+
+- **D92, names on a case:** the answers for a case and for its notes name the people whose IDs they hold, and nobody else. Customers get no names (D5), and neither do the tools of the AI. Staff who may not know the customer (D37) learn only that this person is the customer. Each answer with the customer's name is recorded as D37 says, so opening a case can add two records: one for the case and one for its notes.
+- **D93, replies and notes sent twice:** a request may carry an `Idempotency-Key`, a UUID that the client chooses. The rules and the table are those of D36, so there is no migration, and a key counts only for its own user. A repeat is not recorded as a tool call. Requests without a key work as before.
+- **D94, sample cases:** the command `sample-cases` adds 12 invented cases, a sample agent and a sample manager. It needs an administrator's password, is refused in production, and changes nothing that exists. It also adds three invented customers with logins that nobody can use, and marks them as synthetic, so their cases may go to a model (D62).

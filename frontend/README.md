@@ -1,6 +1,6 @@
 # Serviqra web app
 
-For staff, in React, TypeScript and Vite. The [design](../docs/design/web-app.md) describes all screens. Built so far: signing in and out, and the case list.
+For staff, in React, TypeScript and Vite. The [design](../docs/design/web-app.md) describes all screens. Built so far: signing in and out, the case list, and the case page with taking a case and writing replies and internal notes.
 
 ```bash
 npm ci
@@ -15,9 +15,10 @@ Set `API_PROXY_TARGET` if the API is not on `http://127.0.0.1:8000`. For another
 ## Rules
 
 - The app is never a security boundary: the API checks every permission.
-- No password, token or text of a case goes into the browser's storage, an address or the console. Data is only in memory, and signing out clears it.
+- No password, token or text of a case goes into the browser's storage, an address or the console. Data is only in memory, and signing out clears it. The title of a tab holds the number of a case and never its subject, because browsers keep titles.
 - Texts from people and the AI are shown as plain text, never as HTML, and links in them cannot be clicked.
 - Every server of the built app must send the headers in `security-headers.ts`, and `Strict-Transport-Security` once there is HTTPS. `npm run dev` cannot send them.
+- Every reply and note is sent with an `Idempotency-Key`. Trying the same text again uses the same key, so it is saved once (D93).
 - No library without a decision (D87), and exact versions only.
 
 ## Types of the API

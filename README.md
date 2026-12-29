@@ -5,7 +5,7 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
-- **Not built yet:** AI agents that act, and most screens of the web app. Staff can sign in and see the list of their cases.
+- **Not built yet:** AI agents that act, and most screens of the web app. Staff can sign in, find and read their cases, take an unassigned one, and write replies and internal notes.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -42,13 +42,21 @@ docker compose exec api python -m app.cli list-teams
 
 ### Web app
 
-For staff. So far it has the sign-in and the case list. It needs the running API, an account of a support agent, manager, administrator or auditor, and Node.js 22.22 or newer:
+For staff. So far it has the sign-in, the case list, and the case page, where agents take a case and write replies and internal notes. It needs the running API, an account of a support agent, manager, administrator or auditor, and Node.js 22.22 or newer:
 
 ```bash
 cd frontend
 npm ci
 npm run dev        # then open http://localhost:5173
 ```
+
+To try it with invented cases, add them once. The command asks for your administrator's password, and then for a new password for the two sample accounts:
+
+```bash
+docker compose exec api python -m app.cli sample-cases --admin-email admin@example.com
+```
+
+It adds 12 cases in a "Sample team". Sign in as `sample-agent@example.com` or `sample-manager@example.com`. Running it again adds only what is missing, and it is refused in production. Its cases count as synthetic, so an AI draft may send them to the model in `CHAT_PROVIDER`.
 
 Open exactly this address, not `127.0.0.1`: the API takes changes from a browser only from the address in `WEB_ORIGIN`. The session is a cookie that scripts cannot read. It ends after `SESSION_IDLE_MINUTES` without a request, and after `SESSION_MAX_HOURS` in any case. Browsers send it only over HTTPS, or to this computer. Safari refuses it even there, so use Chrome, Edge or Firefox to develop.
 
@@ -178,7 +186,7 @@ uvicorn app.main:create_app --factory --reload
 
 The web app runs separately: see [frontend/README.md](frontend/README.md).
 
-Downgrading below migration 0006 destroys every uploaded document with its files, text and embeddings; Qdrant keeps its copies until its volume is deleted. Downgrading below migration 0005 destroys the saved tool calls, so a call repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
+Downgrading below migration 0006 destroys every uploaded document with its files, text and embeddings; Qdrant keeps its copies until its volume is deleted. Downgrading below migration 0005 destroys the saved tool calls and the keys of replies and notes, so one that is repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
 `requirements*.txt` hold the supported ranges and `requirements*.lock` the exact versions. After editing a `.txt` file, regenerate both with [uv](https://docs.astral.sh/uv/):
 
