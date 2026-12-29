@@ -1,3 +1,11 @@
+# The web app. Node.js is only here and not in the image that runs.
+FROM node:22-slim AS web
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY frontend .
+RUN npm run build
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -10,6 +18,8 @@ COPY alembic.ini .
 COPY migrations migrations
 COPY data data
 COPY app app
+COPY --from=web /web/dist web
+ENV WEB_DIR=/srv/web
 
 RUN useradd --system --no-create-home serviqra
 USER serviqra

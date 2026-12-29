@@ -99,7 +99,7 @@ export function draft(changes: Partial<Draft> = {}): Draft {
     prompt_version: 1,
     case_version: 4,
     state: 'open',
-    expires_at: new Date(Date.now() + 6.5 * 86_400_000).toISOString(),
+    expires_at: new Date(Date.now() + 7 * 86_400_000 - 5_000).toISOString(),
     outdated_reasons: [],
     messages_left_out: false,
     summary: 'The kettle leaks.',

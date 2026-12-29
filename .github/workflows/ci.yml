@@ -94,8 +94,23 @@ jobs:
         run: npm test
 
   docker:
-    name: Docker Compose smoke test
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A required check of the main branch, so its name must stay.
+          - name: Docker Compose smoke test
+            browser: chromium
+            address: http://localhost:8000
+          - name: Web app in Firefox
+            browser: firefox
+            address: http://localhost:8000
+          # The engine of Safari. It takes the cookie of the session only over HTTPS.
+          - name: Web app in WebKit, over HTTPS
+            browser: webkit
+            address: https://localhost:8443
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,6 +143,15 @@ jobs:
           # Qdrant must not be reachable from outside the Docker network.
           ports="$(docker compose ps qdrant --format 'running{{range .Publishers}}{{if .PublishedPort}} {{.PublishedPort}}{{end}}{{end}}')"
           test "$ports" = "running"
+      - name: The image holds the web app, and nothing that belongs elsewhere
+        run: |
+          docker compose exec -T api sh -c '
+            set -e
+            test -f web/index.html
+            ! command -v node
+            test -z "$(find / -xdev \( -name ".env*" -o -name "node_modules" \) -not -path "/proc/*" 2>/dev/null)"
+            test -z "$(find /srv \( -name "*.map" -o -name "*.ts" -o -name "*.tsx" -o -name "*.pem" \))"
+          '
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -136,25 +160,42 @@ jobs:
             frontend/package-lock.json
             frontend/api-types/package-lock.json
       - name: The types of the web app match the API
+        if: matrix.browser == 'chromium'
         working-directory: frontend
         run: |
           npm ci --ignore-scripts --prefix api-types
           npm run api-types
           git diff --exit-code -- src/api/schema.d.ts
-      - name: Web app in the browser, with the real API
+      - name: The same app over HTTPS, with a certificate made for this test
+        if: matrix.browser == 'webkit'
+        run: |
+          mkdir "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost \
+            -keyout "$RUNNER_TEMP/tls/key.pem" -out "$RUNNER_TEMP/tls/cert.pem"
+          chmod 644 "$RUNNER_TEMP/tls/key.pem" # the container runs as another user
+          docker compose run --detach --no-deps --publish 127.0.0.1:8443:8443 \
+            --volume "$RUNNER_TEMP/tls:/tls:ro" --env WEB_ORIGIN=https://localhost:8443 api \
+            uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8443 \
+            --ssl-keyfile /tls/key.pem --ssl-certfile /tls/cert.pem
+          curl --insecure --fail --silent --retry 20 --retry-delay 1 --retry-all-errors \
+            https://localhost:8443/health
+      - name: Web app in the browser, as Docker serves it
         working-directory: frontend
+        env:
+          BROWSER: ${{ matrix.browser }}
+          WEB_URL: ${{ matrix.address }}
         run: |
           npm ci
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --with-deps ${{ matrix.browser }}
           E2E_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
           echo "::add-mask::$E2E_PASSWORD"
           export E2E_PASSWORD
           docker compose exec -T -e E2E_PASSWORD api python - < e2e/sample_data.py
-          npm run build
           npm run test:browser
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color
       - name: Stop the stack
         if: always()
-        run: docker compose down --volumes
+        run: docker compose down --volumes --remove-orphans

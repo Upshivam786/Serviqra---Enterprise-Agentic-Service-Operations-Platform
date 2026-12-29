@@ -138,7 +138,7 @@ test('a ready draft: summary, suggestions, numbered sentences, sources, and when
   start(draft())
   const shown = await panel()
   await within(shown).findByRole('heading', { name: 'Summary (only for staff)' })
-  expect(shown.textContent).toContain('Expires in 6 days')
+  expect(shown.textContent).toContain('Expires in 7 days')
   expect(shown.textContent).toContain('AI: High. It leaks.')
   const sentences = within(within(shown).getByRole('region', { name: 'Reply' })).getAllByRole('listitem')
   expect(sentences.map((one) => one.textContent)).toEqual([

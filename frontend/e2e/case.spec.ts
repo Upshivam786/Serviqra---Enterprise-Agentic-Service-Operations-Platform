@@ -17,8 +17,16 @@ test('from the list to a case and back, with the filters', async ({ page }) => {
   await expect(messages.nth(2)).toContainText('Internal note')
   await expect(messages.nth(2)).toContainText('Mara Manager')
   expect(await page.locator('article').locator('img, b, script').count()).toBe(0)
+  // Firefox would copy the list of a closed history as numbers without text.
+  await expect(page.locator('.history li')).toHaveCount(0)
   await page.getByText('History', { exact: true }).click()
   await expect(page.getByText('changed the status from Open to In progress')).toBeVisible()
+  const lines = page.getByRole('group').filter({ hasText: 'History' }).getByRole('listitem')
+  await expect(lines.first()).toMatchAriaSnapshot(`
+    - listitem:
+      - paragraph:
+        - text: /.+ opened the case/
+  `)
   await expectAccessible(page)
 
   // Nothing of the case is where a browser would keep it.
