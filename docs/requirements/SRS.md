@@ -550,3 +550,23 @@ Added while building slice 8. The owner approved both on 29 December 2026:
 
 - **D96, serving the web app:** the API serves it from its own container, at its own address. The image builds the app in a first step, so Node.js is not in the image that runs. The few files are read once at the start, and no request can choose a file on the disk. Pages get `no-store`, and only files with a hash of their content in the name may be kept by a browser. The other way, a web server such as nginx in front, would add a container, a second place for the security headers and one more thing to update. It can still come with HTTPS in Phase 8.
 - **D97, addresses of the app:** in production, changes from a browser are taken only from `WEB_ORIGIN`, as before. Elsewhere `http://localhost:8000` (Docker) and `http://localhost:5173` (`npm run dev`) count too, so both work without a setting. The default of `WEB_ORIGIN` is now `http://localhost:8000`. This opens nothing on a server: the cookie is `SameSite=Strict`, so a page on `localhost` can use only a session at `localhost`.
+
+### Decisions on agents that act
+
+From the [design of Phase 6](../design/phase-6-acting-agents.md). The owner approved all of them on 29 December 2026:
+
+- **D98, asking for a refund:** asking a manager for a refund is the only thing the AI may do by itself. No agent may ever approve, reject, cancel or run a refund (D35).
+- **D99, whose rights:** the AI works with the rights of the support agent who started the run, loaded again before every step. It has no account of its own.
+- **D100, no check before asking:** the AI sends the request to the manager without the support agent checking it first. The manager is the check.
+- **D101, a person sends:** the support agent reads and sends the message with the outcome. Code writes its text, and the note of the manager is never in it.
+- **D102, stopping:** a run can be stopped by the person who started it, by the agent who has the case now, and by every manager.
+- **D103, memory follows the rights:** the AI remembers only cases that its support agent may open. Cases that colleagues solved stay unknown to it.
+- **D104, keeping memory:** 12 months after the case was closed.
+- **D105, keeping tool calls:** saved tool calls and keys of replies are deleted after 90 days, never earlier than 7.
+- **D106, keeping texts:** the 90 days for texts of drafts (D67) stay, and count for these runs too.
+- **D107, one set of limits:** runs share the limits and the daily money with drafts.
+- **D108, migration 0008:** extends the table of drafts and adds one for memory. It changes no existing data.
+- **D109, order of work:** slices 1 to 8 are built with the fake model before Phase 5 is measured. No real model before both measurements are done.
+- **D110, cases, messages and audit records:** how long they are kept is decided with legal advice before real customers. Until then none are deleted.
+- **D111, changes while a request waits:** the manager sees a clear warning before deciding if the customer wrote again or the case changed. Deciding about a request of the AI needs the marker from this warning, otherwise the answer is `case_changed`. The AI never withdraws a request. The support agent sees the same warning next to the drafted outcome.
+- **D112, personal data in memory:** the summary of the solution in a memory entry can hold names or contact details typed by staff. They are removed before a model gets the text, in the same way as in Phase 5. This cannot find everything.

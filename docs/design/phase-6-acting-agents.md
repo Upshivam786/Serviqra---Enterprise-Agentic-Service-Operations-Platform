@@ -1,6 +1,6 @@
 # Phase 6 design: AI agents that act, with memory
 
-**Status:** proposed on 29 December 2026. Nothing here is approved or built. The questions for the owner are in [section 15](#15-decisions-for-the-owner).
+**Status:** approved on 29 December 2026, with every recommended answer in [section 15](#15-decisions-approved) and two additions of the owner: the warning in [section 6](#if-the-case-changes-during-the-pause) and the removal of personal data in [section 9](#9-conversation-history-and-memory). The decisions are D98 to D112 in [SRS section 11](../requirements/SRS.md#decisions-on-agents-that-act).
 
 **Goal:** the AI does one thing by itself: it asks a manager for a refund. It waits for the decision, also across a restart, and then prepares the message with the outcome. It remembers earlier cases of the same customer, for a limited time.
 
@@ -37,6 +37,7 @@ agent starts ─> load ─> understand ─> search policy ─> check ─┬─> 
 | 9 | Outcome | Code | A drafted reply with fixed words for each result | 9, 11 |
 | 10 | Send | **The support agent** | Reads, edits and sends it, as with every draft | 12 |
 
+- **The case must be in progress,** because only such a case may wait for an approval (D25). Otherwise the run is refused at the start, before anything is paid.
 - **Handover** is a normal result: the customer asks for something else, the policy does not answer, a rule says no, or the case changed meanwhile. The agent sees why and goes on alone.
 - **The outcome is not written by a model.** "Your refund of INR 1,499 was made" must be true, so code fills in fixed sentences from the saved result. This also needs no paid call after the pause.
 - **The Supervisor is code,** as in Phase 5. No text can persuade it.
@@ -102,6 +103,17 @@ A fixed table in code. The models get no tools at all: code calls the tool that 
 
 If the case has another agent by then, no draft is made in the name of the first one. The result is in the case history, where the new agent sees it.
 
+### If the case changes during the pause
+
+The customer may write again, or staff may change the case, while the request waits. Then the facts the request rests on may no longer be the whole truth (D111).
+
+- **The manager sees a clear warning before deciding,** with what changed: "The customer wrote again after this was requested. Read the case before you decide." It is in the answers of the API for every request, and on the screen in Phase 7b.
+- **For a request of the AI, reading it is not left to chance.** The warning carries a marker of the changes. Approving or rejecting needs this marker. If it is missing, or if something else changed since, the answer is `case_changed` and nothing is decided. Requests made by people keep the rules they have.
+- **The AI never withdraws the request by itself.** A person can, as today: the support agent or a manager.
+- **After the decision, the support agent sees the same warning** next to the drafted outcome, so that the message still fits what the customer wrote last.
+- What counts: a message of the customer or of staff, another status, assignment, category or priority. Internal notes do not count, because they do not change the case. If the order changes, the existing rules already refuse the refund (`order_changed`).
+- It is worked out from the case history, so nothing more is saved.
+
 ## 7. Stopping a run
 
 - **Who:** the person who started it, the agent who has the case now, and every manager. There is a route for it: `POST /api/v1/cases/{case_id}/refund-runs/{run_id}/stop`.
@@ -137,7 +149,9 @@ As in Phase 5, the money is reserved before each call. After the pause no call i
 
 | In the entry | Not in it |
 |---|---|
-| Customer, case, category, when it was closed, whether a refund was made or rejected, and the summary of the solution that staff wrote for the customer | Messages, internal notes, the manager's note, names, email addresses, drafts |
+| Customer, case, category, when it was closed, whether a refund was made or rejected, and the summary of the solution that staff wrote for the customer | Messages, internal notes, the manager's note, drafts |
+
+**The summary of the solution can hold personal data,** because staff type it: a name, an address or a phone number. It is saved as it was written. Before a model gets it, the same code as in Phase 5 takes out names we know, email addresses, phone and card numbers, and numbers of orders and cases (D112). **This cannot find everything:** the name of a stranger or a street stays in the text. So it is no permission to use real customers' data.
 
 **Who may read an entry (FR-042, FR-043).** All three must be true, checked by the database query and again by code:
 
@@ -181,11 +195,11 @@ Customers, notes, documents and memory are untrusted. No protection is complete,
 
 | Part | Change |
 |---|---|
-| Migration 0008 | `draft_runs` gets the kind (`draft` or `refund`), the approval request, who stopped it, and the statuses `waiting_for_approval` and `stopped`. New table `case_memory`. No data is changed |
+| Migration 0008 | `draft_runs` gets the kind (`draft` or `refund`), the approval request, who stopped it, and the statuses `waiting_for_approval` and `stopped`. New table `case_memory`. No data is changed. A few checks of the database are replaced by ones that allow the new values too |
 | `app/tools` | The table of section 3, and the second check in `ToolRunner` |
 | `app/workflows` | A second workflow next to drafting, with the same steps for reading and checking sources |
 | `draft-worker` | Also continues paused runs. The worker for refunds also deletes old data |
-| API | Start, read and stop a run. Approvals say that the AI asked |
+| API | Start, read and stop a run. Approvals say that the AI asked, and warn if the case changed |
 | Settings | `AGENT_ACTIONS`, the periods of section 10 |
 
 Extending `draft_runs` instead of adding a second table keeps one place for claims, costs and limits. No new package and no new service. **Only cases of synthetic customers are accepted (D62), and it stays off in production.**
@@ -200,6 +214,7 @@ No automated test calls a real model.
 | Restarts | The worker is killed after every step and during the pause. Always one request, one refund, one draft |
 | Rejected, expired, cancelled, failed | The order is unchanged, and nothing was sent |
 | Rights | Every agent with every tool. Every role that starts, reads or stops. Rights lost before each step |
+| The customer writes during the pause | The manager gets the warning and cannot decide without its marker. The request stays. The agent gets the warning with the outcome |
 | Own approval | The starter becomes a manager during the pause, and is still refused |
 | Other customers | Two customers with similar cases. No answer, prompt, memory or error holds anything of the other one |
 | Stopping | At the same moment as the request to the manager, repeated many times: never both |
@@ -227,9 +242,11 @@ Each is one commit with its own tests, and leaves everything working and switche
 | 8 | Routes, hostile examples, documentation, full run in Docker with restarts | No |
 | 9 | Measuring with a real model, on examples you checked | **Yes**, with a budget you approve first |
 
-Slices 1 to 8 can be built before Phase 5 is measured. **Switching on a real model should wait** for slice 10 of Phase 5 and for slice 9 here: the roadmap says agents act only once their quality has been measured.
+Until slice 8, a run can be started only by code, for the tests. Slices 1 to 8 can be built before Phase 5 is measured. Until both measurements are done, the setting accepts only the fake model. **Switching on a real model should wait** for slice 10 of Phase 5 and for slice 9 here: the roadmap says agents act only once their quality has been measured.
 
-## 15. Decisions for the owner
+## 15. Decisions (approved)
+
+The owner approved every recommended answer on 29 December 2026. In the SRS they are D98 to D110, in this order.
 
 1. **Is asking for a refund the only thing the AI may do by itself?** Recommended: yes. It is what the roadmap needs, and it cannot move money.
 2. **Does the AI work with the rights of the support agent who started it?** Recommended: yes, and never with an account of its own.
