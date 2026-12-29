@@ -2,9 +2,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ApiError, claimCase, type User } from '../api/client.ts'
+import { DraftPanel } from '../cases/Draft.tsx'
 import { History } from '../cases/History.tsx'
-import { caseKey, isHidden, notesKey, useCase } from '../cases/load.ts'
+import { caseKey, draftKey, isHidden, notesKey, useCase } from '../cases/load.ts'
 import { Messages, Written } from '../cases/Messages.tsx'
+import { EditedLeftOver } from '../cases/ReplyEditor.tsx'
 import { LeftOver, Write } from '../cases/Write.tsx'
 import { nameOf } from '../cases/names.ts'
 import { CATEGORY, PRIORITY, STATUS, type CasePage as Page } from '../cases/words.ts'
@@ -54,12 +56,17 @@ export function CasePage({ id, user }: { id: string; user: User }) {
       )}
       <Facts page={data} user={user} now={found.dataUpdatedAt} />
       <Claim page={data} user={user} />
-      <section aria-labelledby="description">
-        <h2 id="description">Description</h2>
-        <Written text={shown.description} />
-      </section>
-      <Messages id={id} />
-      <Write shown={shown} user={user} />
+      <div className="columns">
+        <div>
+          <section aria-labelledby="description">
+            <h2 id="description">Description</h2>
+            <Written text={shown.description} />
+          </section>
+          <Messages id={id} />
+          <Write shown={shown} user={user} />
+        </div>
+        <DraftPanel shown={shown} people={people} user={user} />
+      </div>
       <History events={events} people={people} now={found.dataUpdatedAt} />
     </article>
   )
@@ -87,6 +94,7 @@ function Hidden({ id, wasShown }: { id: string; wasShown: boolean }) {
           : 'This case does not exist, or you may not see it.'}
       </p>
       <LeftOver client={client} id={id} />
+      <EditedLeftOver client={client} id={id} />
     </>
   )
 }
@@ -146,6 +154,8 @@ function Claim({ page, user }: { page: Page; user: User }) {
     onSettled: async (_data, error) => {
       if (error instanceof ApiError && error.status === 401) return
       void client.invalidateQueries({ queryKey: ['cases'] })
+      // Who has the case may ask for a draft.
+      void client.invalidateQueries({ queryKey: draftKey(shown.id) })
       // The name of the customer may be shown by now (D37).
       void client.invalidateQueries({ queryKey: notesKey(shown.id) })
       // What is true now, also if the answer was lost. If the case is hidden by now, the

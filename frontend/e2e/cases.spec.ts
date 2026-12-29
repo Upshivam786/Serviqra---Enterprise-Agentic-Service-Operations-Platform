@@ -40,11 +40,11 @@ test('the text of a customer stays text', async ({ page }) => {
 for (const name of ['manager', 'auditor', 'admin']) {
   test(`${name}: every case, without tabs`, async ({ page }) => {
     await open(page, name)
-    await expect(page.getByText('1 to 50 of 69')).toBeVisible()
+    await expect(page.getByText('1 to 50 of 80')).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Which cases' })).toBeHidden()
     await page.getByRole('button', { name: 'Next' }).click()
-    await expect(page.getByText('51 to 69 of 69')).toBeVisible()
-    await expect(rows(page)).toHaveCount(20)
+    await expect(page.getByText('51 to 80 of 80')).toBeVisible()
+    await expect(rows(page)).toHaveCount(31)
   })
 }
 
@@ -94,7 +94,7 @@ test('works with the keyboard alone', async ({ page }) => {
 
 test('loading and errors, with the real page', async ({ page }) => {
   await open(page, 'manager')
-  await expect(page.getByText('1 to 50 of 69')).toBeVisible()
+  await expect(page.getByText('1 to 50 of 80')).toBeVisible()
   let release = () => {}
   const wait = new Promise<void>((resolve) => (release = resolve))
   await page.route('**/api/v1/cases?*', async (route) => {

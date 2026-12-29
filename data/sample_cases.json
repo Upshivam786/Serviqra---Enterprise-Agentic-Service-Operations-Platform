@@ -104,6 +104,14 @@
         ["status", "waiting_for_customer"],
         ["customer", "Please send the missing cup."]
       ]
+    },
+    {
+      "customer": 1, "subject": "Returning an unused jacket", "category": "general_inquiry", "priority": "low", "queue": "agent",
+      "description": "I bought a jacket and never wore it. May I return unused items within 30 days after delivery, in the original packaging?",
+      "steps": [
+        ["status", "in_progress"],
+        ["note", "Good for trying an AI draft: the sample policy \"Return window\" answers this question."]
+      ]
     }
   ]
 }

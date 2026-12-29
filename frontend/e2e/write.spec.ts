@@ -1,42 +1,18 @@
-import type { Browser, Page } from '@playwright/test'
-import { expect, expectAccessible, expectNoSidewaysScrolling, openCase, PASSWORD, test } from './app.ts'
+import type { Page } from '@playwright/test'
+import {
+  asManager,
+  expect,
+  expectAccessible,
+  expectNoSidewaysScrolling,
+  openCase,
+  seenByCustomer,
+  test,
+} from './app.ts'
 
 const TEXT = 'Hello,\nyour <b>kettle</b> is on its way. https://example.com'
 const field = (page: Page) => page.getByLabel(/^Your (reply|note)/)
 const messages = (page: Page) =>
   page.getByRole('region', { name: 'Messages and notes' }).getByRole('listitem')
-const idOf = (page: Page) => new URL(page.url()).pathname.split('/').pop()!
-
-/** What the customer gets, asked as the customer. */
-async function seenByCustomer(page: Page): Promise<string[]> {
-  const data = { email: 'customer@example.com', password: PASSWORD }
-  const login = await page.request.post('/api/v1/auth/login', { data })
-  const { access_token: token } = (await login.json()) as { access_token: string }
-  const response = await page.request.get(`/api/v1/cases/${idOf(page)}/notes`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  const text = await response.text()
-  expect(text).not.toContain('Only for us')
-  return (JSON.parse(text) as { items: { body: string }[] }).items.map(({ body }) => body)
-}
-
-/** A manager changes the case in another browser. */
-async function asManager(browser: Browser, page: Page, subject: string, change: (send: Send) => Promise<void>) {
-  const other = await browser.newPage()
-  await openCase(other, 'manager', subject)
-  const url = `/api/v1/cases/${idOf(page)}`
-  await change(async (method, path, data) => {
-    const { case: now } = (await (await other.request.get(url)).json()) as { case: { version: number } }
-    const response = await other.request.fetch(url + path, {
-      method,
-      data: { version: now.version, ...data },
-      headers: { Origin: new URL(page.url()).origin },
-    })
-    expect(response.status()).toBe(200)
-  })
-  await other.close()
-}
-type Send = (method: string, path: string, data: object) => Promise<void>
 
 test('a note stays inside, a reply reaches the customer exactly once', async ({ page }) => {
   await openCase(page, 'writer', 'Writing: both')

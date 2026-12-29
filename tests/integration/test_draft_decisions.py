@@ -1,7 +1,7 @@
 """Reading and deciding drafts, with real commits (Phase 5, slice 7)."""
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -196,6 +196,7 @@ FIELDS = SUMMARY_FIELDS | {
     "prompt_version",
     "case_version",
     "state",
+    "expires_at",
     "outdated_reasons",
     "messages_left_out",
     "summary",
@@ -241,6 +242,15 @@ def test_the_exact_fields_for_staff(draft):
     }
     done = draft.classify().json()
     assert set(done["classification"]["decision"]) == DECISION | {"category", "priority"}
+
+
+def test_when_it_expires(engine, draft):
+    """Exactly the moment from which it cannot be accepted; nothing once it is decided."""
+    with Session(engine) as session:
+        created = session.scalar(select(Draft.created_at))
+    assert datetime.fromisoformat(draft.call().json()["expires_at"]) == created + EXPIRY
+    assert draft.accept().json()["expires_at"] is not None  # the category is still open
+    assert draft.classify().json()["expires_at"] is None
 
 
 def test_the_list_holds_no_text(draft, http, desk, auth_with):

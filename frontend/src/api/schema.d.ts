@@ -1486,6 +1486,11 @@ export interface components {
             case_version: number;
             /** @description Null until the draft is finished. */
             state: components["schemas"]["DraftStatus"] | null;
+            /**
+             * Expires At
+             * @description When it ends without a decision. Null until it is finished, and once decided.
+             */
+            expires_at: string | null;
             /** Outdated Reasons */
             outdated_reasons: components["schemas"]["Outdated"][];
             /** Messages Left Out */

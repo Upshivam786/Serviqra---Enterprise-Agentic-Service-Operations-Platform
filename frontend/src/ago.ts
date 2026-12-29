@@ -14,3 +14,12 @@ export function ago(date: Date, now: number): string {
   }
   return 'Just now'
 }
+
+/** How long is left. Rounded down, so that nobody counts on time that is not there. */
+export function until(date: Date, now: number): string {
+  const seconds = (date.getTime() - now) / 1000
+  for (const [unit, length] of UNITS) {
+    if (seconds >= length) return relative.format(Math.floor(seconds / length), unit)
+  }
+  return 'in less than a minute'
+}

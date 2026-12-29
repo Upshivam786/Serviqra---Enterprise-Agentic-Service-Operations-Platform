@@ -116,6 +116,7 @@ jobs:
             echo "JWT_SECRET_KEY=$jwt_secret"
             echo "QDRANT_API_KEY=$qdrant_key"
             echo "EMBEDDING_PROVIDER=fake"
+            echo "CHAT_PROVIDER=fake"
           } >> "$GITHUB_ENV"
       - name: Start the stack
         run: docker compose up --build --detach --wait --wait-timeout 180 api worker knowledge-worker draft-worker

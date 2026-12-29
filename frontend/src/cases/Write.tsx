@@ -1,13 +1,9 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { useRef, useState, type SubmitEvent } from 'react'
 import { addNote, ApiError, type User } from '../api/client.ts'
-import { caseKey, notesKey } from './load.ts'
-import { unsentOf, useUnsent, type Attempt, type Kind } from './unsent.ts'
+import { reloadCase } from './load.ts'
+import { problemOf, unsentOf, useAskBeforeLeaving, useUnsent, type Attempt, type Kind } from './unsent.ts'
 import type { StaffCase } from './words.ts'
-
-// Counted as the API does: by characters, not by the units of JavaScript.
-const MAX_LENGTH = 5000
-const count = new Intl.NumberFormat('en-GB')
 
 const KINDS = {
   reply: {
@@ -64,7 +60,7 @@ export function Write({ shown, user }: { shown: StaffCase; user: User }) {
       setDone(KINDS[attempt.kind].done)
       setIsLeftOver(false)
       setKind('internal')
-      await reload(client, id)
+      await reloadCase(client, id)
     },
     onError: async (error, attempt) => {
       if (error instanceof ApiError && error.status === 401) return
@@ -74,7 +70,7 @@ export function Write({ shown, user }: { shown: StaffCase; user: User }) {
         texts.forgetAttempt(id, attempt)
       }
       // Before anybody can send it a second time.
-      const isReloaded = await reload(client, id)
+      const isReloaded = await reloadCase(client, id)
       setProblem(
         isUnclear
           ? isReloaded
@@ -88,25 +84,15 @@ export function Write({ shown, user }: { shown: StaffCase; user: User }) {
     },
   })
 
-  useEffect(() => {
-    if (!text) return
-    // The browser asks before it closes or reloads the page. The text is stored nowhere.
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
-    addEventListener('beforeunload', ask)
-    return () => removeEventListener('beforeunload', ask)
-  }, [text])
+  useAskBeforeLeaving(text !== '')
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (isBusy.current || sending.isPending) return
     setDone('')
-    const length = [...text].length
-    if (!text.trim() || length > MAX_LENGTH) {
-      setProblem(
-        text.trim()
-          ? `The text is too long: ${count.format(length)} of ${count.format(MAX_LENGTH)} characters.`
-          : 'Write something first.',
-      )
+    const wrong = problemOf(text)
+    if (wrong) {
+      setProblem(wrong)
       return field.current?.focus()
     }
     isBusy.current = true
@@ -209,20 +195,6 @@ export function LeftOver({ client, id }: { client: QueryClient; id: string }) {
       />
     </div>
   )
-}
-
-/** Whether both could be loaded, so that what the page shows is true again. */
-async function reload(client: QueryClient, id: string): Promise<boolean> {
-  try {
-    const options = { throwOnError: true }
-    await Promise.all([
-      client.refetchQueries({ queryKey: notesKey(id), type: 'active' }, options),
-      client.refetchQueries({ queryKey: caseKey(id), type: 'active' }, options),
-    ])
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** Then it may be saved or not. Of 503 the API says that it did nothing, or cannot tell. */

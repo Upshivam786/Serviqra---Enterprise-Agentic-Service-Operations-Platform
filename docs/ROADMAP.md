@@ -74,11 +74,11 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Goal:** a support agent signs in, finds a case, reads it, asks for an AI draft, checks and edits it, and decides, all in the browser. Managers, administrators and auditors can read.
 
-It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D94.
+It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D95.
 
-**Built:** slices 1 to 5: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, and writing replies and internal notes. Next are slices 6 and 7, the AI drafts.
+**Built:** slices 1 to 7: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, writing replies and internal notes, and AI drafts: asking, reading, deciding about category and priority, and editing, previewing, confirming and sending the reply. An agent can now do the whole work. Next is slice 8, which is needed before anyone uses the app for real.
 
-**Not tried by a person yet** (29 December 2026). The owner decided to build slices 6 and 7 first. The command `sample-cases` adds invented cases for trying the screens, and what that shows is still to be recorded here.
+**Nobody has tried it yet** (29 December 2026). The owner, asked what they found: "Not tried yet. Record that nobody has tried it, and continue. I will try the app when you finish, and you can fix my feedback in the next PR." What trying the screens shows, with the invented cases of the command `sample-cases`, is still to be recorded here.
 
 **Depends on:** Phase 2 for cases, and the drafts of Phase 5.
 

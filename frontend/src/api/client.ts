@@ -1,6 +1,7 @@
 import type { components, paths } from './schema.d.ts'
 
 export type User = components['schemas']['UserResponse']
+type Draft = components['schemas']['DraftResponse']
 
 type Get<P extends keyof paths> = paths[P] extends { get: infer G } ? G : never
 export type GetPath = {
@@ -116,6 +117,63 @@ export async function addNote(
     body: { body: note.text },
     headers: { 'Idempotency-Key': note.key },
   })
+}
+
+const DRAFTS = '/api/v1/cases/{case_id}/drafts' satisfies keyof paths
+
+/** Asked again while one is being made, the API answers with the same one. */
+export async function askForDraft(caseId: string): Promise<Draft> {
+  return (await request('POST', fill(DRAFTS, { case_id: caseId }))) as Draft
+}
+
+const DECIDE = {
+  classification: {
+    accept: '/api/v1/cases/{case_id}/drafts/{draft_id}/classification/accept',
+    reject: '/api/v1/cases/{case_id}/drafts/{draft_id}/classification/reject',
+  },
+  reply: {
+    accept: '/api/v1/cases/{case_id}/drafts/{draft_id}/reply/accept',
+    reject: '/api/v1/cases/{case_id}/drafts/{draft_id}/reply/reject',
+  },
+} as const satisfies Record<string, Record<string, keyof paths>>
+
+const ids = (draft: Draft) => ({ case_id: draft.case_id, draft_id: draft.id })
+
+export async function acceptClassification(
+  draft: Draft,
+  body: components['schemas']['ClassificationAcceptRequest'],
+): Promise<Draft> {
+  return (await request('POST', fill(DECIDE.classification.accept, ids(draft)), { body })) as Draft
+}
+
+export async function rejectPart(
+  draft: Draft,
+  part: keyof typeof DECIDE,
+  reason: components['schemas']['RejectionReason'],
+): Promise<Draft> {
+  return (await request('POST', fill(DECIDE[part].reject, ids(draft)), {
+    body: { reason },
+  })) as Draft
+}
+
+const PREVIEW = '/api/v1/cases/{case_id}/drafts/{draft_id}/reply/preview' satisfies keyof paths
+
+/** Changes nothing: what the customer would get, and what no source proves. */
+export async function previewReply(
+  draft: Draft,
+  text: string,
+): Promise<components['schemas']['ReplyPreviewResponse']> {
+  return (await request('POST', fill(PREVIEW, ids(draft)), {
+    body: { text },
+  })) as components['schemas']['ReplyPreviewResponse']
+}
+
+/** Sends it to the customer. The API does so at most once for each draft. */
+export async function acceptReply(
+  draft: Draft,
+  body: components['schemas']['ReplyAcceptRequest'],
+): Promise<Draft> {
+  return (await request('POST', fill(DECIDE.reply.accept, ids(draft)), { body })) as Draft
 }
 
 const SESSION = '/api/v1/auth/session' satisfies keyof paths

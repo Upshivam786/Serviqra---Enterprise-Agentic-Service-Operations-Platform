@@ -1,4 +1,12 @@
-import type { CaseEvent, CasePage, Note, NoteList, Person, StaffCase } from '../cases/words.ts'
+import type {
+  CaseEvent,
+  CasePage,
+  Draft,
+  Note,
+  NoteList,
+  Person,
+  StaffCase,
+} from '../cases/words.ts'
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
 
@@ -71,3 +79,70 @@ export function note(n: number, changes: Partial<Note> = {}): Note {
 export function noteList(items: Note[], more: Partial<NoteList> = {}): NoteList {
   return { items, total: items.length, people, ...more }
 }
+
+export const DRAFT = id(3000)
+
+/** A finished draft of case 7: one sentence without a source, and one with. */
+export function draft(changes: Partial<Draft> = {}): Draft {
+  return {
+    id: DRAFT,
+    case_id: id(7),
+    status: 'ready',
+    requested_by_user_id: ME,
+    created_at: '2026-01-05T12:00:00Z',
+    finished_at: '2026-01-05T12:01:00Z',
+    message: null,
+    handover_reason: null,
+    failure_code: null,
+    provider: 'fake',
+    model: 'fake-model',
+    prompt_version: 1,
+    case_version: 4,
+    state: 'open',
+    expires_at: new Date(Date.now() + 6.5 * 86_400_000).toISOString(),
+    outdated_reasons: [],
+    messages_left_out: false,
+    summary: 'The kettle leaks.',
+    questions: [{ text: 'Can I return it?', verdict: 'answered' }],
+    classification: {
+      category: 'refunds_returns',
+      category_reason: 'It is about a return.',
+      priority: 'high',
+      priority_reason: 'It leaks.',
+      decision: null,
+    },
+    reply: { text: 'Thank you.\nYou can return it within 30 days.', decision: null },
+    citations: [
+      {
+        question: 1,
+        sentence: 2,
+        available: true,
+        title: 'Returns policy',
+        version: 3,
+        section: 'Part 1',
+        quotation: 'Items may be returned within 30 days.',
+      },
+    ],
+    ...changes,
+  }
+}
+
+export const working: Partial<Draft> = {
+  status: 'running',
+  finished_at: null,
+  state: null,
+  expires_at: null,
+  summary: null,
+  questions: [],
+  classification: null,
+  reply: null,
+  citations: [],
+}
+
+export const decision = {
+  outcome: 'rejected',
+  reason: 'wrong_tone',
+  changed_share: null,
+  decided_by_user_id: ME,
+  decided_at: '2026-01-05T13:00:00Z',
+} as const

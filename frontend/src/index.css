@@ -292,8 +292,20 @@ h2 {
 }
 
 .case {
-  max-width: 48rem;
   overflow-wrap: anywhere;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 2rem;
+}
+
+@media (min-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+    align-items: start;
+  }
 }
 
 .case .number {
@@ -459,4 +471,193 @@ form.write.internal {
 .by time,
 .history time {
   color: var(--quiet);
+}
+
+/* --- The AI draft --- */
+
+.quiet {
+  color: var(--quiet);
+}
+
+.draft {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+}
+
+.draft h2 {
+  margin-top: 0;
+}
+
+.draft h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.draft p {
+  margin: 0 0 0.5rem;
+}
+
+.draft > section {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--faint-line);
+}
+
+.draft ol,
+.draft ul {
+  margin: 0 0 0.5rem;
+  padding-left: 1.5rem;
+}
+
+.draft select {
+  width: 100%;
+}
+
+.draft form button,
+.draft form + button,
+.draft .ask {
+  margin-top: 0.5rem;
+}
+
+.draft [role='status']:empty {
+  margin: 0;
+}
+
+.draft [role='status']:focus {
+  outline: none;
+}
+
+.draft .suggestion {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.sources li {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.draft .warning {
+  padding: 0.5rem 0.75rem;
+  border-left: 0.375rem solid var(--internal);
+  background: var(--internal-page);
+}
+
+.warning p:last-child,
+.warning ul:last-child {
+  margin-bottom: 0;
+}
+
+/* The editor needs the whole width. */
+.columns:has(.editor) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.to-customer {
+  --kind: var(--to-customer);
+  border-color: var(--kind);
+}
+
+.to-customer.full {
+  background: var(--kind);
+  color: var(--on-strong);
+}
+
+.draft .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.editor {
+  margin-top: 0.75rem;
+  padding: 1rem;
+  border: 2px solid var(--to-customer);
+  border-radius: 0.375rem;
+}
+
+.editor h4 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.editor h4:focus {
+  outline: none;
+}
+
+.sides {
+  display: grid;
+  gap: 1rem 2rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 45rem) {
+  .sides {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.sides button {
+  margin-top: 0.5rem;
+}
+
+.sides .written {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+}
+
+.old .written {
+  border-style: dashed;
+  color: var(--quiet);
+}
+
+.editor .unproven {
+  padding: 0;
+  list-style: none;
+}
+
+.unproven li {
+  margin-bottom: 0.75rem;
+}
+
+.unproven dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+}
+
+.unproven dt {
+  color: var(--quiet);
+}
+
+.unproven dd {
+  margin: 0;
+}
+
+.unproven .tag {
+  color: var(--internal);
+}
+
+input[type='checkbox'] {
+  min-height: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  vertical-align: text-bottom;
+}
+
+.left-over {
+  margin-top: 1rem;
+}
+
+.draft section > button {
+  margin-top: 0.5rem;
+}
+
+.editor > section.warning {
+  margin-bottom: 0.75rem;
+  padding-block: 0.75rem;
 }
