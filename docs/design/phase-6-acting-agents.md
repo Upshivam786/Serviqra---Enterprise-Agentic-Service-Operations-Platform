@@ -1,6 +1,6 @@
 # Phase 6 design: AI agents that act, with memory
 
-**Status:** approved on 29 December 2026, with every recommended answer in [section 15](#15-decisions-approved) and two additions of the owner: the warning in [section 6](#if-the-case-changes-during-the-pause) and the removal of personal data in [section 9](#9-conversation-history-and-memory). The decisions are D98 to D112 in [SRS section 11](../requirements/SRS.md#decisions-on-agents-that-act).
+**Status:** approved on 29 December 2026, with every recommended answer in [section 15](#15-decisions-approved) and two additions of the owner: the warning in [section 6](#if-the-case-changes-during-the-pause) and the removal of personal data in [section 9](#9-conversation-history-and-memory). The decisions are D98 to D112 in [SRS section 11](../requirements/SRS.md#decisions-on-agents-that-act). Slices 1 to 4 are built.
 
 **Goal:** the AI does one thing by itself: it asks a manager for a refund. It waits for the decision, also across a restart, and then prepares the message with the outcome. It remembers earlier cases of the same customer, for a limited time.
 
@@ -39,6 +39,7 @@ agent starts ─> load ─> understand ─> search policy ─> check ─┬─> 
 
 - **The case must be in progress,** because only such a case may wait for an approval (D25). Otherwise the run is refused at the start, before anything is paid.
 - **Handover** is a normal result: the customer asks for something else, the policy does not answer, a rule says no, or the case changed meanwhile. The agent sees why and goes on alone.
+- **The quotation is shown as the whole sentence.** Code finds it in the customer's text and completes it, so that the manager also reads a "not" that a model left out. A quotation of one word proves nothing and is refused.
 - **The outcome is not written by a model.** "Your refund of INR 1,499 was made" must be true, so code fills in fixed sentences from the saved result. This also needs no paid call after the pause.
 - **The Supervisor is code,** as in Phase 5. No text can persuade it.
 
@@ -232,10 +233,10 @@ Each is one commit with its own tests, and leaves everything working and switche
 
 | # | Slice | Paid calls |
 |---|---|---|
-| 1 | Migration 0008, models and settings | No |
-| 2 | The table of agents and tools, the second check, "asked by the AI" in history and audit | No |
-| 3 | The run up to the request to the manager, with the fake model | No |
-| 4 | Pause, resume and the drafted outcome | No |
+| 1 | Migration 0008, models and settings. **Built** | No |
+| 2 | The table of agents and tools, the second check, "asked by the AI" in history and audit. **Built** | No |
+| 3 | The run up to the request to the manager, with the fake model. **Built** | No |
+| 4 | Pause, resume and the drafted outcome, with the warning of section 6. **Built** | No |
 | 5 | Stopping, switching off, and the limits together with drafts | No |
 | 6 | Memory entries and their permissions | No |
 | 7 | Deleting after the periods | No |

@@ -102,7 +102,9 @@ It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, 
 
 **Goal:** agents use the business tools within their permissions, wait for approval when needed, and remember earlier conversations.
 
-**Approved:** the [design](design/phase-6-acting-agents.md), with decisions D98 to D112. It has nine build slices. Nothing is built yet.
+**Approved:** the [design](design/phase-6-acting-agents.md), with decisions D98 to D112. It has nine build slices.
+
+**Built:** slices 1 to 4: the tables and the setting, the table of agents and tools with the second permission check, the run up to the request to the manager, and the pause, the way back and the drafted outcome, with the warning if the case changes meanwhile. It is switched off, works only with the fake model, and has no route to start it. **Open:** stopping a run, memory, deleting after the periods, the routes, and measuring with a real model (slices 5 to 9).
 
 | ID | Requirement in short |
 |---|---|

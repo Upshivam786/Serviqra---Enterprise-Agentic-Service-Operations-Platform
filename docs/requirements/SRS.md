@@ -395,16 +395,18 @@ As of 29 December 2026. *Complete* means that code and automated tests prove the
 | FR-022 | Complete | Every policy sentence of a draft names a quotation that code checked. An accepted reply ends with the titles and sections of its sources (D75). An edited sentence loses its source, and the agent must confirm that (D74). New sentences without a source must be confirmed too (D76). |
 | FR-023 | Complete | A case that the documents do not fully answer gets no reply and ends as a handover to a person, with the reason in words. How often a real model recognizes this is measured under FR-058. |
 | FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
-| FR-025 | Partial | The draft workflow reads cases, orders, customers and documents through the tools. Messages, notes and quoted passages come from the same services, with the same permissions. No agent changes anything yet. |
+| FR-025 | Partial | The workflows read cases, orders, customers and documents through the tools. Messages, notes and quoted passages come from the same services, with the same permissions. The only change an agent can make is asking a manager for a refund (D98), switched off by default. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
-| FR-027 | Partial | Every tool call checks the current permissions of its user, and each step of the draft workflow can use only its own reading tools. Agents that act do not exist yet. |
+| FR-027 | Complete | Every tool call of an agent passes two checks: a fixed table says which agent may use which tool, and the services check the current permissions of the person. Tested for every agent with every tool, and every role. |
 | FR-028 | Complete | Refunds, the only sensitive operation so far, run only after a manager other than the proposer approves. No route, command or tool runs one directly. |
 | FR-029 | Complete | Every tool returns either a result with fixed fields or an error with a code and whether to retry. |
 | FR-030 | Complete | Case creation, assignment, claims, status changes, category and priority changes, notes, and every step of a refund, including those of the background worker, are audited. So is every tool call, including refused ones, with its tool, user, result and request ID. |
-| FR-031 | Partial | The tool that proposes a refund exists. No agent uses it yet. |
+| FR-031 | Partial | The AI asks a manager for a refund, at most once in a run, in the name of the assigned support agent. Tested with a crash at every step. It is switched off, and no route starts it yet. |
 | FR-032 | Complete | `GET /api/v1/approvals` lists every request for managers, overdue ones first, and can show only pending ones. |
 | FR-033 | Complete | Managers approve or reject others' requests within their limit. Permission, limit, expiry, case and order are checked again under locks. |
 | FR-034 | Complete | Every decision records who and when. The database requires both and refuses to change them later. |
+| FR-035 | Partial | A run that asked waits without holding a worker, a connection or a lock, also while everything restarts. As for FR-031, no route starts one yet. |
+| FR-036 | Partial | Once the request has ended, one worker goes on, even if several try, and code drafts the outcome for the support agent. A changed case is shown to the manager before and to the agent after the decision (D111). No route starts a run yet. |
 | FR-037 | Complete | A rejected request is final, and only an approved one can start. |
 | FR-038 | Complete | An order has one open or successful request, one attempt at a time runs it, and repeated attempts use one key that the simulated provider pays once. Tested with simultaneous workers and a crash at every step. |
 | FR-039 | Complete | Requests get an overdue time and an expiry time when proposed, and overdue ones are listed first. Expired requests cannot be decided, and an approved refund cannot start after its deadline. The background worker records overdue requests once, and expires old ones and releases their cases. |
