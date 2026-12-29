@@ -21,19 +21,29 @@ from app.schemas.case import (
     CustomerCaseResponse,
     CustomerNoteListResponse,
     CustomerNoteResponse,
-    StaffCaseDetailResponse,
     StaffCaseListResponse,
+    StaffCasePageResponse,
     StaffCaseResponse,
     StaffNoteListResponse,
     StaffNoteResponse,
     case_detail_response,
     case_list_response,
-    note_list_response,
+    case_page_response,
+    customer_note_list_response,
     note_response,
+    staff_note_list_response,
 )
 from app.schemas.error import error_responses
 from app.security.dependencies import ApprovalRulesDep, CurrentCaller, SessionDep
-from app.services import approvals, case_assignment, case_edits, case_lifecycle, case_notes
+from app.services import (
+    approvals,
+    case_assignment,
+    case_edits,
+    case_lifecycle,
+    case_notes,
+    case_people,
+    case_policy,
+)
 from app.services import cases as case_service
 from app.services.errors import (
     AlreadyAssignedError,
@@ -108,9 +118,13 @@ def list_cases(
 @router.get("/{case_id}", responses=error_responses(RoleConflictError, CaseNotFoundError))
 def get_case(
     case_id: UUID, caller: CurrentCaller, session: SessionDep
-) -> CustomerCaseDetailResponse | StaffCaseDetailResponse:
+) -> CustomerCaseDetailResponse | StaffCasePageResponse:
+    """The case and its history. Staff also get the names of the people in it."""
     detail = case_service.get_case(session, caller, case_id)
-    return case_detail_response(caller, detail.case, detail.events, detail.content)
+    response = case_detail_response(caller, detail.case, detail.events, detail.content)
+    if not case_policy.sees_internal_fields(caller):
+        return response
+    return case_page_response(response, case_people.people_of_case(session, caller, detail))
 
 
 @router.put(
@@ -286,9 +300,12 @@ def list_notes(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: PageOffset = 0,
 ) -> CustomerNoteListResponse | StaffNoteListResponse:
-    """Replies, and for staff also internal notes, oldest first."""
+    """Replies, oldest first. Staff also get internal notes and the names of the authors."""
     page = case_notes.list_notes(session, caller, case_id, limit, offset)
-    return note_list_response(caller, page.notes, page.total)
+    if not case_policy.sees_internal_fields(caller):
+        return customer_note_list_response(caller, page.notes, page.total)
+    people = case_people.people_of_notes(session, caller, page.case, page.notes)
+    return staff_note_list_response(page.notes, page.total, people)
 
 
 @router.post(

@@ -71,16 +71,31 @@ async function failure(response: Response): Promise<ApiError> {
   )
 }
 
+type Params = Record<string, string>
+
+/** Puts IDs into an address such as `/cases/{case_id}`. */
+function fill(path: string, params: Params = {}): string {
+  return path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name]))
+}
+
 export async function get<P extends GetPath>(
   path: P,
-  { query, signal }: { query?: Query<P>; signal?: AbortSignal } = {},
+  options: { params?: Params; query?: Query<P>; signal?: AbortSignal } = {},
 ): Promise<Answer<P>> {
+  const { params, query, signal } = options
   const search = new URLSearchParams()
   for (const [name, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null) search.set(name, String(value))
   }
-  const address = search.size ? `${path}?${search}` : path
+  const filled = fill(path, params)
+  const address = search.size ? `${filled}?${search}` : filled
   return (await request('GET', address, { signal })) as Answer<P>
+}
+
+const CLAIM = '/api/v1/cases/{case_id}/claim' satisfies keyof paths
+
+export async function claimCase(caseId: string): Promise<void> {
+  await request('POST', fill(CLAIM, { case_id: caseId }))
 }
 
 const SESSION = '/api/v1/auth/session' satisfies keyof paths

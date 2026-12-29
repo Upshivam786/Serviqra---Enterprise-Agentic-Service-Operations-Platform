@@ -2,7 +2,7 @@
  * Who is signed in. The session itself is a cookie that this code cannot read: it only
  * asks the API who it belongs to. Everything is kept in memory and nowhere else.
  */
-import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { ApiError, endSession, get, startSession, type User } from './api/client.ts'
 
 export type Session =
@@ -22,6 +22,13 @@ const tabs = new BroadcastChannel('serviqra-session')
 
 export function createQueryClient(retryDelay = 1000): QueryClient {
   const client = new QueryClient({
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          forget(client, { state: 'out', why: 'ended' })
+        }
+      },
+    }),
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (error instanceof ApiError && error.status === 401 && query.queryKey[0] !== KEY[0]) {
@@ -39,6 +46,7 @@ export function createQueryClient(retryDelay = 1000): QueryClient {
         // Without a network, fail and say so, instead of waiting silently.
         networkMode: 'always',
       },
+      mutations: { retry: false, networkMode: 'always' },
     },
   })
   return client

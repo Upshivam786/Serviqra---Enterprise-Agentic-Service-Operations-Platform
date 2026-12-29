@@ -32,18 +32,19 @@ test('an agent sees their own cases and those of their team', async ({ page }) =
 test('the text of a customer stays text', async ({ page }) => {
   await open(page, 'agent', '/cases?status=in_progress')
   await expect(page.getByText('<b>Kettle</b>')).toBeVisible()
-  expect(await page.locator('table').locator('img, b, a').count()).toBe(0)
+  expect(await page.locator('table').locator('img, b').count()).toBe(0)
+  await expect(page.locator('table').locator('a:not([href^="/cases/"])')).toHaveCount(0)
   expect(await page.title()).toBe('Cases · Serviqra')
 })
 
 for (const name of ['manager', 'auditor', 'admin']) {
   test(`${name}: every case, without tabs`, async ({ page }) => {
     await open(page, name)
-    await expect(page.getByText('1 to 50 of 58')).toBeVisible()
+    await expect(page.getByText('1 to 50 of 61')).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Which cases' })).toBeHidden()
     await page.getByRole('button', { name: 'Next' }).click()
-    await expect(page.getByText('51 to 58 of 58')).toBeVisible()
-    await expect(rows(page)).toHaveCount(9)
+    await expect(page.getByText('51 to 61 of 61')).toBeVisible()
+    await expect(rows(page)).toHaveCount(12)
   })
 }
 
@@ -67,13 +68,16 @@ test('works with the keyboard alone', async ({ page }) => {
     tab(page, 'Unassigned in my teams'),
     tab(page, 'All'),
     page.getByLabel('Status'),
-    page.getByRole('button', { name: 'Next' }),
+    page.getByRole('table').getByRole('link').first(),
   ]
   for (const target of order) {
     await page.keyboard.press('Tab')
     await expect(target).toBeFocused()
     expect(await target.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('solid')
   }
+  await page.getByRole('table').getByRole('link').last().focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Next' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByText('51 to 54 of 54')).toBeVisible()
   await expect(page.getByRole('region', { name: 'List of cases, page 2' })).toBeFocused()
@@ -90,7 +94,7 @@ test('works with the keyboard alone', async ({ page }) => {
 
 test('loading and errors, with the real page', async ({ page }) => {
   await open(page, 'manager')
-  await expect(page.getByText('1 to 50 of 58')).toBeVisible()
+  await expect(page.getByText('1 to 50 of 61')).toBeVisible()
   let release = () => {}
   const wait = new Promise<void>((resolve) => (release = resolve))
   await page.route('**/api/v1/cases?*', async (route) => {

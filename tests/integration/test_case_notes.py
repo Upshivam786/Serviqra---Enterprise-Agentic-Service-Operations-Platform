@@ -305,7 +305,10 @@ def test_staff_read_every_note(session, world, read, conversation, name):
     assert items[1]["author_user_id"] == str(world.users["agent"].id)
     assert response.json()["total"] == 5
     page = read(name, conversation, limit=2, offset=1).json()
+    people = page.pop("people")
     assert page == {"items": items[1:3], "total": 5}
+    # Only the authors of this page.
+    assert {one["id"] for one in people} == {item["author_user_id"] for item in items[1:3]}
 
     session.rollback()
     reads = session.scalars(select(AuditEvent).where(AuditEvent.action == "case.notes_viewed"))

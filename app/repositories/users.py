@@ -1,13 +1,19 @@
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy import func, literal, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import Customer, Role, RoleName, User, UserRole
 
 
 def get_by_id(session: Session, user_id: UUID) -> User | None:
     return session.get(User, user_id)
+
+
+def list_by_ids(session: Session, user_ids: Collection[UUID]) -> Sequence[User]:
+    query = select(User).where(User.id.in_(user_ids)).options(selectinload(User.roles))
+    return session.scalars(query.order_by(User.id)).all()
 
 
 def get_by_email(session: Session, email: str) -> User | None:

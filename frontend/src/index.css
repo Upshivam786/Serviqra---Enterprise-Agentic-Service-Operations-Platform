@@ -9,6 +9,9 @@
   --strong: light-dark(#2b3440, #dfe4ea);
   --on-strong: light-dark(#ffffff, #16181b);
   --problem: light-dark(#a11616, #ffb0a8);
+  --to-customer: light-dark(#0b57a4, #9cc7ff);
+  --internal: light-dark(#7a4b00, #f2c36b);
+  --internal-page: light-dark(#fff8e6, #2a2416);
   background: var(--page);
   color: var(--text);
   font-family: system-ui, sans-serif;
@@ -274,4 +277,120 @@ button:disabled {
     padding: 0.125rem 0;
     border: 0;
   }
+}
+
+/* --- One case --- */
+
+h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.back {
+  margin: 0 0 0.75rem;
+}
+
+.case {
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+}
+
+.case .number {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 0 0 1rem;
+}
+
+.facts dt {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.claim p {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+/* What people wrote, with their line breaks. */
+.written {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.messages,
+.history ol {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.messages li {
+  padding: 0.75rem;
+  border: 1px solid var(--faint-line);
+  border-left: 0.375rem solid var(--line);
+  border-radius: 0.375rem;
+}
+
+.messages .reply {
+  border-left-color: var(--to-customer);
+}
+
+.messages .internal {
+  border-style: dashed;
+  border-left: 0.375rem solid var(--internal);
+  background: var(--internal-page);
+}
+
+.by {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+}
+
+.tag {
+  margin-right: 0.25rem;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+}
+
+.reply .tag {
+  color: var(--to-customer);
+}
+
+.internal .tag {
+  color: var(--internal);
+}
+
+.history {
+  margin-top: 1.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--faint-line);
+}
+
+.history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.history p {
+  margin: 0;
+}
+
+.history .written {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--faint-line);
 }

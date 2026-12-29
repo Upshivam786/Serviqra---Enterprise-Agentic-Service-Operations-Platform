@@ -35,3 +35,24 @@ export async function expectAccessible(page: Page) {
     .analyze()
   expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([])
 }
+
+/** The address of a case. The person who is signed in must see it. */
+export async function addressOf(page: Page, subject: string): Promise<string> {
+  const response = await page.request.get('/api/v1/cases?limit=100')
+  const { items } = (await response.json()) as { items: { id: string; subject: string }[] }
+  return `/cases/${items.find((one) => one.subject === subject)!.id}`
+}
+
+/** Signs in on the list, and opens a case by its address. */
+export async function openCase(page: Page, name: string, subject: string) {
+  await page.goto('/cases')
+  await signIn(page, name)
+  await expect(page.getByRole('heading', { name: 'Cases' })).toBeVisible()
+  await page.goto(await addressOf(page, subject))
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(subject)
+}
+
+export async function expectNoSidewaysScrolling(page: Page) {
+  const width = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
+}
