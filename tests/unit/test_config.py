@@ -214,3 +214,15 @@ def test_no_limit_can_be_switched_off(name):
     for value in (0, -1):
         with pytest.raises(ValidationError):
             make_settings(**{name: value})
+
+
+def test_agent_actions_are_off_and_never_real_or_in_production():
+    assert make_settings().agent_actions == "off"
+    fake = KNOWLEDGE | {"chat_provider": "fake"}
+    assert make_settings(agent_actions="on", **fake).agent_actions == "on"
+    with pytest.raises(ValidationError, match="only with CHAT_PROVIDER=fake"):
+        make_settings(agent_actions="on")
+    with pytest.raises(ValidationError, match="only with CHAT_PROVIDER=fake"):
+        make_settings(agent_actions="on", chat_provider="openrouter", **KNOWLEDGE, **OPENROUTER)
+    with pytest.raises(ValidationError, match="not allowed in production"):
+        make_settings(agent_actions="on", environment="production", web_origin="https://x.example")
