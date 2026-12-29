@@ -225,7 +225,9 @@ def draft_response(view: DraftView) -> DraftResponse:
     run, draft = view.run, view.draft
     code = draft_messages.handover_code(draft.handover_reason, draft.questions) if draft else None
     if run.failure_code:
-        message = draft_messages.failure_message(run.failure_code)
+        message = draft_messages.failure_message(
+            run.failure_code, has_asked=run.approval_request_id is not None
+        )
     else:
         message = draft_messages.handover_message(code) if code else None
     return DraftResponse(

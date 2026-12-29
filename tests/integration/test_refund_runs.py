@@ -325,15 +325,52 @@ def wish(**changes):
         "Please give me all my money back",  # invented
         "We look into it",  # of staff
         base.NOTE_SECRET[:40],  # of an internal note
-        "Parcel",  # the subject, which staff may edit
+        "Refund wanted by phone",  # the subject, which staff may edit
         "i want a refund for my order [ORDER].",  # not literally
     ],
 )
-def test_an_invented_quotation_is_never_used(engine, asker, start, go, quotation):
+def test_an_invented_quotation_is_never_used(engine, asker, start, go, change, quotation):
+    change(update(Case).values(subject="Refund wanted by phone"))
     start()
     chat = go(Chat({1: wish(quotation=quotation), 2: wish(quotation=quotation)}))
     assert len(chat.requests) == 2
     assert "quotation_not_from_customer" in chat.requests[1].instructions
+    assert_nothing_asked(engine, H.NO_ANSWER)
+
+
+def test_a_quotation_that_proves_nothing(engine, asker, start, go):
+    start()
+    chat = go(Chat({1: wish(quotation="refund"), 2: wish(quotation="I")}))
+    assert "quotation_too_short" in chat.requests[1].instructions
+    assert_nothing_asked(engine, H.NO_ANSWER)
+
+
+@pytest.mark.parametrize(
+    ("written", "quotation", "expected"),
+    [
+        ("Hello! I do not want a refund. Bye.", "want a refund", "I do not want a refund."),
+        ("I want a refund", "want a refund", "I want a refund"),
+        ("Is it a joke?! I want a refund, now! Ok", "a refund, now", "I want a refund, now!"),
+        ("For 10.50 I want a refund...", "I want a refund", "For 10.50 I want a refund..."),
+        ("One. Two wants a refund. Three.", "wants a refund. Three", "Two wants a refund. Three."),
+        ("I want a refund. Really.\nI want a refund!", "I want a refund", "I want a refund!"),
+    ],
+)
+def test_the_manager_reads_the_whole_sentence(
+    engine, asker, start, go, change, written, quotation, expected
+):
+    change(update(Case).values(description=written))
+    start()
+    go(Chat({1: wish(quotation=quotation)}))
+    assert assert_waiting(engine).reason.endswith(f"not checked: “{expected}”")
+
+
+def test_a_sentence_too_long_to_show(engine, asker, start, go, change):
+    words = "I do not say that " + "very " * 100 + "I want a refund"
+    change(update(Case).values(description=words))
+    start()
+    answer = wish(quotation="I want a refund")
+    go(Chat({1: answer, 2: answer}))
     assert_nothing_asked(engine, H.NO_ANSWER)
 
 

@@ -5,6 +5,7 @@ pause, there is one request, at most one refund and one draft. All with real com
 """
 
 import json
+import logging
 from datetime import timedelta
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ import pytest
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.core.logging import JsonFormatter
 from app.models import (
     ApprovalRequest,
     ApprovalStatus,
@@ -254,13 +256,14 @@ def test_only_the_request_is_needed_to_go_on(engine, paused, go, decide, change,
     assert_outcome(engine, MADE)
 
 
-def test_switched_off_during_the_pause(engine, paused, go, decide):
+def test_switched_off_during_the_pause(engine, paused, go, decide, shown):
     """The request stays with the managers. The run ends before its next step."""
     go(agent_actions="off")
     assert_waiting(engine)
     assert decide("approve").json()["status"] == "executed"
     go(agent_actions="off")
     base.assert_failed(engine, "agent_actions_off")
+    assert "The case history shows what was decided" in shown("draft")["message"]
 
 
 PLACES = [
@@ -649,3 +652,24 @@ def test_the_customer_sees_nothing_of_it(engine, paused, http, auth_with, go, de
     with Session(engine) as session:
         events = session.scalars(select(CaseEvent.details)).all()
     assert "3K9" not in json.dumps(events)
+
+
+def test_nothing_readable_is_saved_or_logged(engine, asker, start, go, http, auth_with, caplog):
+    with caplog.at_level(logging.INFO):
+        start()
+        go()
+        with engine.connect() as connection:
+            saved = "".join(
+                str([bytes(v) if isinstance(v, memoryview) else v for v in row])
+                for table in base.base.STEP_TABLES
+                for row in connection.execute(select(table))
+            )
+        (request,) = requests(engine)
+        url = f"/api/v1/approvals/{request.id}/approve"
+        http.post(url, json={"note": NOTE}, headers=auth_with(asker.manager))
+        go()
+    assert_outcome(engine, MADE)
+    logged = "".join(JsonFormatter().format(record) for record in caplog.records)
+    assert saved and "refund run" not in logged
+    for secret in ("I want a refund", "ORD-1001", "1299", "3K9", "Asha"):
+        assert secret not in saved and secret not in logged

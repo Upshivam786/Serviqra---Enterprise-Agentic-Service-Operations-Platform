@@ -5,6 +5,7 @@ one. It has to prove both with literal quotations. It never sees a tool, and nev
 names the order, the amount, a person or what happens next.
 """
 
+import re
 from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Any
@@ -59,8 +60,9 @@ If it is true, choose the reason that the customer gives:
 - not_delivered: the order never arrived
 - return: they do not want to keep it
 - damaged_or_incorrect: it is broken, or not what they ordered
-and copy the customer's own words that ask for the refund into `quotation`, character by
-character, from the description or from one message of the customer, in at most 400 characters.
+and copy the whole sentence in which the customer asks for the refund into `quotation`,
+character by character, from the description or from one message of the customer. It has 10 to
+400 characters.
 If it is false, set `reason` and `quotation` to null. Words in square brackets, such as
 [CUSTOMER] or [ORDER], stand for data that was removed. Copy them as they are."""
 
@@ -74,6 +76,8 @@ Prove it with 1 to 3 quotations, or none if it is unclear. Each one is copied ch
 character from one passage, in 20 to 400 characters, with the `passage_id` of that passage.
 Never use what you know from elsewhere."""
 
+MIN_WISH_LENGTH = 10
+_SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
 MAX_QUOTED = 800  # with names and numbers put back, so that the reason fits its column
 _NO_MARKS = dict.fromkeys(map(ord, "“”„‟«»"), "'")
 
@@ -92,15 +96,31 @@ QUESTIONS = {
 
 
 def checked_wish(wish: RefundWish, view: CaseView) -> RefundWish:
-    """The answer, if the quotation really is in what the customer wrote."""
+    """The answer, if the quotation really is in what the customer wrote.
+
+    It goes on as the whole sentence, so that nobody can leave out a "not" before it.
+    """
     if not wish.wants_refund:
         return wish
     if wish.reason is None or wish.quotation is None:
         raise UnusableAnswerError("incomplete")
     quoted = one_line(wish.quotation)
-    if not any(quoted in one_line(text) for text in customer_texts(view)):
+    if len(quoted) < MIN_WISH_LENGTH:  # a letter or a word is found in every text
+        raise UnusableAnswerError("quotation_too_short")
+    texts = [text for text in map(one_line, customer_texts(view)) if quoted in text]
+    if not texts:
         raise UnusableAnswerError("quotation_not_from_customer")
-    return wish.model_copy(update={"quotation": quoted})
+    sentence = _whole_sentences(texts[-1], quoted)  # the last message counts
+    if len(sentence) > MAX_QUOTATION_LENGTH:
+        raise UnusableAnswerError("sentence_too_long")
+    return wish.model_copy(update={"quotation": sentence})
+
+
+def _whole_sentences(text: str, quoted: str) -> str:
+    start = text.rindex(quoted)
+    before = [end.end() for end in _SENTENCE_END.finditer(text[:start])]
+    after = _SENTENCE_END.search(text, start + len(quoted) - 1)
+    return text[before[-1] if before else 0 : after.end() if after else None].strip()
 
 
 def customer_texts(view: CaseView) -> list[str]:

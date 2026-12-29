@@ -43,6 +43,10 @@ _FAILURE = {
     "draft_limit_reached": "Your AI drafts are used up for now. Please answer the case yourself.",
     "draft_budget_reached": "AI drafts are used up for today. Please answer the case yourself.",
 }
+_ASKED = (
+    "The AI asked a manager for a refund, but could not draft the result. "
+    "The case history shows what was decided. Please answer the customer yourself."
+)
 _UNFINISHED = "The AI could not finish this draft. You can request it again."
 
 
@@ -60,7 +64,10 @@ def handover_message(code: str) -> str:
     return f"{_HANDOVER[code]} Please answer it yourself."
 
 
-def failure_message(code: str) -> str:
+def failure_message(code: str, *, has_asked: bool = False) -> str:
+    """`has_asked`: the AI asked a manager for a refund, whose decision does not depend on it."""
+    if has_asked:
+        return _ASKED
     return _FAILURE.get(code, _UNFINISHED)
 
 
