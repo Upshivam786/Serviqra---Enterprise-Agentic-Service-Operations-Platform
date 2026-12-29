@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Results of the browser tests
+test-results
+playwright-report
+.vitest-attachments
+__screenshots__

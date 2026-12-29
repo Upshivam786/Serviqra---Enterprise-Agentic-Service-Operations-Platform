@@ -208,6 +208,11 @@ def case_scope(caller: CallerContext) -> CaseScope:
     return CaseScope(customer_id=caller.customer_id)
 
 
+def deny_assignment_filter(caller: CallerContext) -> DomainError | None:
+    """D5: the number of matches would tell a customer whether somebody has their case."""
+    return None if sees_internal_fields(caller) else CasePermissionError()
+
+
 def visible_visibilities(caller: CallerContext, case: CaseFacts) -> frozenset[CaseVisibility]:
     """Which notes and history entries the caller may read on a visible case."""
     actors = actors_for(caller, case)

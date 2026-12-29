@@ -206,6 +206,8 @@ def test_no_api_route_can_create_users_or_grant_roles(client):
     writes = {(m, p) for p, ops in paths.items() for m in ops if m != "get"}
     assert writes == {
         ("post", "/api/v1/auth/login"),
+        ("post", "/api/v1/auth/session"),
+        ("delete", "/api/v1/auth/session"),
         ("post", "/api/v1/cases"),
         ("put", "/api/v1/cases/{case_id}/assignment"),
         ("post", "/api/v1/cases/{case_id}/claim"),

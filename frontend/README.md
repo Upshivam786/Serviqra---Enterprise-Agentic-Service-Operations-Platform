@@ -1,14 +1,48 @@
-# Serviqra frontend
+# Serviqra web app
 
-React, TypeScript and Vite skeleton. Business screens arrive in later phases.
+For staff, in React, TypeScript and Vite. The [design](../docs/design/web-app.md) describes all screens. Built so far: signing in and out, and the case list.
 
 ```bash
 npm ci
-npm run dev      # http://localhost:5173, proxies /api and /health to the API
+npm run dev      # http://localhost:5173, passes /api and /health on to the API
 npm run lint
 npm run build
+npm run preview  # the built app with its security headers, at the same address
 ```
 
-Set `API_PROXY_TARGET` if the API is not on `http://127.0.0.1:8000`.
+Set `API_PROXY_TARGET` if the API is not on `http://127.0.0.1:8000`. For another port than 5173, set `WEB_PORT` here and `WEB_ORIGIN` for the API.
 
-The frontend is never a security boundary: the API checks every permission.
+## Rules
+
+- The app is never a security boundary: the API checks every permission.
+- No password, token or text of a case goes into the browser's storage, an address or the console. Data is only in memory, and signing out clears it.
+- Texts from people and the AI are shown as plain text, never as HTML, and links in them cannot be clicked.
+- Every server of the built app must send the headers in `security-headers.ts`, and `Strict-Transport-Security` once there is HTTPS. `npm run dev` cannot send them.
+- No library without a decision (D87), and exact versions only.
+
+## Types of the API
+
+`src/api/schema.d.ts` is made from the API and never edited. After a change of the API, with the API running:
+
+```bash
+npm ci --ignore-scripts --prefix api-types
+npm run api-types
+```
+
+CI fails if the file does not match. The tool has a folder of its own because it needs an older TypeScript.
+
+## Test
+
+```bash
+npx playwright install chromium
+npm test         # units, in a real browser, with a made-up API
+```
+
+The browser tests need a running API with an empty database that is thrown away afterwards. **They fill it with sample accounts, so never use a database with real data.**
+
+```bash
+export E2E_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+docker compose exec -T -e E2E_PASSWORD api python - < e2e/sample_data.py
+npm run build
+npm run test:browser
+```

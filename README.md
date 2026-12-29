@@ -5,7 +5,7 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
-- **Not built yet:** AI agents that act, and the frontend screens.
+- **Not built yet:** AI agents that act, and most screens of the web app. Staff can sign in and see the list of their cases.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -39,6 +39,20 @@ docker compose exec api python -m app.cli add-team-member --team Deliveries --em
 docker compose exec api python -m app.cli remove-team-member --team Deliveries --email agent@example.com --admin-email admin@example.com
 docker compose exec api python -m app.cli list-teams
 ```
+
+### Web app
+
+For staff. So far it has the sign-in and the case list. It needs the running API, an account of a support agent, manager, administrator or auditor, and Node.js 22.22 or newer:
+
+```bash
+cd frontend
+npm ci
+npm run dev        # then open http://localhost:5173
+```
+
+Open exactly this address, not `127.0.0.1`: the API takes changes from a browser only from the address in `WEB_ORIGIN`. The session is a cookie that scripts cannot read. It ends after `SESSION_IDLE_MINUTES` without a request, and after `SESSION_MAX_HOURS` in any case. Browsers send it only over HTTPS, or to this computer. Safari refuses it even there, so use Chrome, Edge or Firefox to develop.
+
+After 5 failed sign-ins for one email from one address, the next try has to wait 1 minute, then 2, 4 and at most 5. An address with 50 failures in an hour waits 1 minute between tries. Behind a proxy, set `FORWARDED_ALLOW_IPS` for Uvicorn to the proxy's address. Otherwise everybody seems to come from one address and shares its limit.
 
 ### Refund requests
 
@@ -162,7 +176,7 @@ alembic upgrade head
 uvicorn app.main:create_app --factory --reload
 ```
 
-The frontend runs separately: see [frontend/README.md](frontend/README.md).
+The web app runs separately: see [frontend/README.md](frontend/README.md).
 
 Downgrading below migration 0006 destroys every uploaded document with its files, text and embeddings; Qdrant keeps its copies until its volume is deleted. Downgrading below migration 0005 destroys the saved tool calls, so a call repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
@@ -184,6 +198,8 @@ ruff check . && ruff format --check .
 docker compose -f docker-compose.test.yml down
 ```
 
+The tests of the web app are described in [frontend/README.md](frontend/README.md#test).
+
 ## Structure
 
 | Path | Responsibility |
@@ -197,6 +213,6 @@ docker compose -f docker-compose.test.yml down
 | `app/security` | Password hashing, tokens, authentication and role checks |
 | `app/core`, `app/db.py` | Configuration, logging, database sessions |
 | `migrations` | Alembic migrations |
-| `frontend` | React application |
+| `frontend` | Web app for staff, in React |
 
 Primary keys are random UUIDs; readable references such as `ORD-1001` are separate unique columns. Timestamps are stored in UTC.

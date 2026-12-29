@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -24,6 +25,15 @@ def test_unavailable_when_database_is_down_without_leaking_details(capsys):
 
 
 def test_api_schema_is_hidden_in_production():
-    with TestClient(create_app(make_settings(environment="production"))) as client:
+    with TestClient(
+        create_app(make_settings(environment="production", web_origin="https://desk.example.com"))
+    ) as client:
         assert client.get("/openapi.json").status_code == 404
         assert client.get("/docs").status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/health", "/api/v1/auth/me", "/api/v1/nowhere"])
+def test_no_answer_may_be_kept_or_taken_for_something_else(client, path):
+    headers = client.get(path).headers
+    assert headers["Cache-Control"] == "no-store"
+    assert headers["X-Content-Type-Options"] == "nosniff"

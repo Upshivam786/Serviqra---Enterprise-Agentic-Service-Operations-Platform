@@ -20,6 +20,9 @@ x-app-env: &app-env
   ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
   # `unset` means the default in app/core/config.py. Never pass a setting as empty or as
   # a name alone: Docker Desktop hangs on both while it creates the container.
+  SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-unset}
+  SESSION_MAX_HOURS: ${SESSION_MAX_HOURS:-unset}
+  WEB_ORIGIN: ${WEB_ORIGIN:-unset}
   REFUND_AGENT_LIMIT: ${REFUND_AGENT_LIMIT:-unset}
   REFUND_MANAGER_LIMIT: ${REFUND_MANAGER_LIMIT:-unset}
   APPROVAL_OVERDUE_HOURS: ${APPROVAL_OVERDUE_HOURS:-unset}

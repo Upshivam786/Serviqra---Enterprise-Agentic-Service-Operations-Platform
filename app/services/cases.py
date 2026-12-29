@@ -6,6 +6,7 @@ collects the facts, runs the transaction and records history and audit events.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -29,6 +30,11 @@ from app.services.errors import (
     InvalidCaseTextError,
     OrderNotAvailableError,
 )
+
+
+class AssignedFilter(StrEnum):
+    ME = "me"
+    NONE = "none"
 
 
 @dataclass(frozen=True)
@@ -127,15 +133,32 @@ def create_case(
     return case
 
 
-def list_cases(session: Session, caller: CallerContext, limit: int, offset: int) -> CasePage:
+def list_cases(
+    session: Session,
+    caller: CallerContext,
+    limit: int,
+    offset: int,
+    *,
+    assigned: AssignedFilter | None = None,
+    status: CaseStatus | None = None,
+) -> CasePage:
+    """The cases the caller may see. The filters only leave some of these out."""
+    if assigned and (denial := case_policy.deny_assignment_filter(caller)):
+        raise denial
+    only = case_repository.CaseFilter(
+        status=status,
+        assignee_id=caller.user_id if assigned is AssignedFilter.ME else None,
+        unassigned=assigned is AssignedFilter.NONE,
+    )
     scope = case_policy.case_scope(caller)
     if scope.every_case:
-        cases, total = case_repository.list_all(session, limit, offset)
+        cases, total = case_repository.list_all(session, limit, offset, only)
     else:
         cases, total = case_repository.list_matching(
             session,
             limit,
             offset,
+            only,
             customer_id=scope.customer_id,
             assignee_id=scope.assignee_id,
             queue_team_ids=scope.queue_team_ids,
@@ -150,6 +173,8 @@ def list_cases(session: Session, caller: CallerContext, limit: int, offset: int)
             details={
                 "limit": limit,
                 "offset": offset,
+                **({"assigned": assigned.value} if assigned else {}),
+                **({"status": status.value} if status else {}),
                 "case_ids": [str(case.id) for case in cases],
             },
         )

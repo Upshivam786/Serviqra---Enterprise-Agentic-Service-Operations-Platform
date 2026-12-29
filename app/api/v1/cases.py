@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from app.api.v1.pagination import PageOffset
+from app.models import CaseStatus
 from app.schemas.approval import ApprovalCreateRequest, ApprovalResponse, approval_response
 from app.schemas.case import (
     CaseAssignmentRequest,
@@ -87,14 +88,20 @@ def create_case(
     return CustomerCaseResponse.model_validate(case)
 
 
-@router.get("", responses=error_responses(RoleConflictError))
+@router.get("", responses=error_responses(RoleConflictError, CasePermissionError))
 def list_cases(
     caller: CurrentCaller,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: PageOffset = 0,
+    assigned: Annotated[
+        case_service.AssignedFilter | None,
+        Query(description="Assigned to the caller, or to nobody. Only for staff."),
+    ] = None,
+    status: CaseStatus | None = None,
 ) -> CustomerCaseListResponse | StaffCaseListResponse:
-    page = case_service.list_cases(session, caller, limit, offset)
+    """The cases the caller may see, newest first. `total` counts only these."""
+    page = case_service.list_cases(session, caller, limit, offset, assigned=assigned, status=status)
     return case_list_response(caller, page.cases, page.total)
 
 

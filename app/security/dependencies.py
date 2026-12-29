@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,8 @@ from app.core.config import Settings
 from app.db import get_session
 from app.models import RoleName, User
 from app.repositories import users as user_repository
-from app.security.tokens import InvalidTokenError, decode_access_token
+from app.security import browser
+from app.security.tokens import InvalidTokenError, decode_access_token, decode_session_token
 from app.services.approval_policy import ApprovalRules
 from app.services.caller import build_caller_context
 from app.services.case_policy import CallerContext
@@ -65,24 +66,40 @@ DraftLimitsDep = Annotated[DraftLimits, Depends(get_draft_limits)]
 
 
 def get_current_user(
+    request: Request,
+    response: Response,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     session: SessionDep,
     settings: SettingsDep,
 ) -> User:
+    """Who asks: by the token in the header, or else by the cookie of a browser.
+
+    A wrong token in the header is never made good by a cookie.
+    """
     unauthorized = HTTPException(
         status.HTTP_401_UNAUTHORIZED,
         "Invalid or missing credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    if credentials is None:
-        raise unauthorized
+    cookie = request.cookies.get(browser.SESSION_COOKIE)
+    found = None
     try:
-        user_id = decode_access_token(credentials.credentials, settings)
+        if credentials is not None:
+            user_id = decode_access_token(credentials.credentials, settings)
+        elif cookie:
+            found = decode_session_token(cookie, settings)
+            user_id = found.user_id
+        else:
+            raise unauthorized
     except InvalidTokenError:
         raise unauthorized from None
+    if found:
+        browser.check_origin(request, settings)
     user = user_repository.get_by_id(session, user_id)
     if user is None or not user.is_active:
         raise unauthorized
+    if found:
+        browser.renew(response, found, settings)
     return user
 
 

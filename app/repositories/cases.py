@@ -5,13 +5,43 @@ restricted read with no criteria matches nothing rather than everything.
 """
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Case, CaseEvent, CaseEventContent, CaseNote, CaseVisibility
+from app.models import (
+    Case,
+    CaseEvent,
+    CaseEventContent,
+    CaseNote,
+    CaseStatus,
+    CaseVisibility,
+)
+
+
+@dataclass(frozen=True)
+class CaseFilter:
+    """What to leave out of the cases someone may see. It can never add one."""
+
+    status: CaseStatus | None = None
+    assignee_id: UUID | None = None
+    unassigned: bool = False
+
+    def conditions(self) -> list[ColumnElement[bool]]:
+        found: list[ColumnElement[bool]] = []
+        if self.status is not None:
+            found.append(Case.status == self.status)
+        if self.assignee_id is not None:
+            found.append(Case.assigned_to_user_id == self.assignee_id)
+        if self.unassigned:
+            found.append(Case.assigned_to_user_id.is_(None))
+        return found
+
+
+NO_FILTER = CaseFilter()
 
 
 def _page(
@@ -30,14 +60,17 @@ def _page(
     return session.scalars(query).all(), total or 0
 
 
-def list_all(session: Session, limit: int, offset: int) -> tuple[Sequence[Case], int]:
-    return _page(session, limit, offset)
+def list_all(
+    session: Session, limit: int, offset: int, only: CaseFilter = NO_FILTER
+) -> tuple[Sequence[Case], int]:
+    return _page(session, limit, offset, *only.conditions())
 
 
 def list_matching(
     session: Session,
     limit: int,
     offset: int,
+    only: CaseFilter = NO_FILTER,
     *,
     customer_id: UUID | None,
     assignee_id: UUID | None,
@@ -51,7 +84,7 @@ def list_matching(
         matches.append(Case.assigned_to_user_id == assignee_id)
     if queue_team_ids:
         matches.append(and_(Case.assigned_to_user_id.is_(None), Case.team_id.in_(queue_team_ids)))
-    return _page(session, limit, offset, or_(false(), *matches))
+    return _page(session, limit, offset, or_(false(), *matches), *only.conditions())
 
 
 def get_any(session: Session, case_id: UUID) -> Case | None:
