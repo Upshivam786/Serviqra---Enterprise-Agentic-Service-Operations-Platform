@@ -7,6 +7,7 @@ worker does is checked against that first, and so is the person it works for.
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -24,6 +25,7 @@ from app.models import (
     DraftStatus,
     DraftStep,
     HandoverReason,
+    RunKind,
 )
 from app.repositories import cases as case_repository
 from app.repositories import drafts as draft_repository
@@ -40,11 +42,13 @@ from app.services.errors import (
     DraftsOffError,
     NotFoundError,
     PermissionDeniedError,
+    RunUnfinishedError,
 )
 
 logger = logging.getLogger(__name__)
 
 ACCESS_LOST = "access_lost"
+_NAMES = {RunKind.DRAFT: "draft", RunKind.REFUND: "refund_run"}  # in the audit records
 
 
 class ClaimLostError(Exception):
@@ -103,6 +107,20 @@ def request_draft(
     limits: DraftLimits,
 ) -> DraftRun:
     """The case's unfinished run, or a new one. `model` is None while drafts are off."""
+    return request_run(session, caller, case_id, model, limits, RunKind.DRAFT)
+
+
+def request_run(
+    session: Session,
+    caller: CallerContext,
+    case_id: UUID,
+    model: DraftModel | None,
+    limits: DraftLimits,
+    kind: RunKind,
+    *,
+    check: Callable[[CallerContext, Case], None] = lambda _caller, _case: None,
+) -> DraftRun:
+    """`check` may refuse a new run. It is asked while the case is locked."""
     # Checked before locking too, so nobody can hold up a case that is not theirs.
     check_access(session, caller, case_repository.get_any(session, case_id))
     if model is None:
@@ -116,9 +134,12 @@ def request_draft(
         run = draft_repository.lock_unfinished(session, case_id)
         if run is not None:
             if run.requested_by_user_id == current.user_id:
+                if run.kind is not kind:
+                    raise RunUnfinishedError
                 return run
             # Of someone who had the case before. It could only end like this anyway.
             _end(session, run, DraftRunStatus.FAILED, ACCESS_LOST)
+        check(current, case)
         draft_limits.check_request(session, current.user_id, limits)
         now = case_repository.clock(session)
         for draft in draft_repository.lock_open_drafts(session, case_id):
@@ -126,6 +147,7 @@ def request_draft(
         run = DraftRun(
             case_id=case_id,
             requested_by_user_id=current.user_id,
+            kind=kind,
             provider=model.provider,
             model=model.model,
             prompt_version=model.prompt_version,
@@ -134,7 +156,7 @@ def request_draft(
         session.flush()
         audit.record(
             session,
-            action="draft.requested",
+            action=f"{_NAMES[kind]}.requested",
             entity_type="draft_run",
             entity_id=run.id,
             actor_user_id=current.user_id,
@@ -179,6 +201,7 @@ class Claim:
     run_id: UUID
     case_id: UUID
     user_id: UUID
+    kind: RunKind
     until: datetime
     worked_ms: int
     attempts: int
@@ -229,6 +252,7 @@ def claim(session: Session, run_id: UUID, limits: DraftLimits) -> Claim | None:
             run_id=run.id,
             case_id=run.case_id,
             user_id=run.requested_by_user_id,
+            kind=run.kind,
             until=run.next_attempt_at,
             worked_ms=run.worked_ms,
             attempts=run.attempts,
@@ -292,7 +316,7 @@ def _end(
     draft_repository.delete_checkpoints(session, run.id)
     audit.record(
         session,
-        action="draft.finished",
+        action=f"{_NAMES[run.kind]}.finished",
         entity_type="draft_run",
         entity_id=run.id,
         details={

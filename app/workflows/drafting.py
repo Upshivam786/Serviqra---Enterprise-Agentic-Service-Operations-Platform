@@ -36,7 +36,7 @@ from app.agents.case_view import (
     fit,
     read_case,
 )
-from app.models import Case, CaseVisibility, DraftStep, HandoverReason, Order
+from app.models import Case, CaseVisibility, DraftStep, HandoverReason, Order, RunKind
 from app.models.draft import MAX_DRAFT_REASON_LENGTH, MAX_SUMMARY_LENGTH
 from app.repositories import cases as case_repository
 from app.services import draft_limits, drafts, knowledge_search
@@ -100,9 +100,12 @@ class DraftWorkflow:
         *,
         checkpoint_key: bytes,
         on_progress: Callable[[], None] = lambda: None,
+        refunds: "Callable[[DraftWorkflow, Claim, BaseCheckpointSaver], Attempt] | None" = None,
     ) -> None:
         self.sessions, self.tools, self.chat, self.limits = sessions, tools, chat, limits
         self.on_progress = on_progress
+        # How a run of the other kind is worked on. It lives in `refunding`.
+        self._refunds = refunds
         self._engine, self._checkpoint_key = engine, checkpoint_key
 
     def run(self, run_id: UUID) -> None:
@@ -112,14 +115,17 @@ class DraftWorkflow:
             with self.sessions() as session:
                 claim = drafts.claim(session, run_id, self.limits)
             if claim is not None:
-                _Attempt(self, claim, saver).go()
+                attempt = Attempt if claim.kind is RunKind.DRAFT else self._refunds
+                attempt(self, claim, saver).go()
 
 
 def draft_model(chat: ChatModel | None) -> DraftModel | None:
     return chat and DraftModel(chat.provider, chat.model, prompts.PROMPT_VERSION)
 
 
-class _Attempt:
+class Attempt:
+    """One attempt of one worker at a run that makes a draft."""
+
     def __init__(self, workflow: DraftWorkflow, claim: Claim, saver: BaseCheckpointSaver) -> None:
         self._workflow, self._claim = workflow, claim
         self._sessions, self._limits = workflow.sessions, workflow.limits
@@ -132,6 +138,8 @@ class _Attempt:
         code = handover = None
         try:
             state = self._work()
+            if state is None:
+                return  # it waits for a person, and nobody works on it
             handover = state.get("outcome", {}).get("handover")
         except ClaimLostError:
             logger.info("draft run lost", extra={"run_id": str(self._claim.run_id)})
@@ -155,10 +163,13 @@ class _Attempt:
             state = self._saved()
         self._finish(state, code, HandoverReason(handover) if handover else None)
 
-    def _work(self) -> DraftState:
+    def _model(self) -> DraftModel | None:
+        return draft_model(self._workflow.chat)
+
+    def _work(self) -> DraftState | None:
         with self._sessions() as session:
             run = self._claim.lock(session)
-            model = draft_model(self._workflow.chat)
+            model = self._model()
         if model is None:
             raise RunFailedError("drafts_off")
         if not model.made(run):
@@ -217,18 +228,18 @@ class _Attempt:
         graph.add_node(DraftStep.SUMMARIZE.value, self._summarize)
         graph.add_edge(START, DraftStep.LOAD.value)
         graph.add_edge(DraftStep.LOAD.value, DraftStep.CLASSIFY.value)
-        _then(graph, DraftStep.CLASSIFY, DraftStep.SUMMARIZE)
+        then(graph, DraftStep.CLASSIFY, DraftStep.SUMMARIZE)
         graph.add_node(DraftStep.QUESTIONS.value, self._find_questions)
         graph.add_node(DraftStep.SEARCH.value, self._search)
         graph.add_node(DraftStep.CHECK_SOURCES.value, self._check_sources)
-        _then(graph, DraftStep.SUMMARIZE, DraftStep.QUESTIONS)
-        _then(graph, DraftStep.QUESTIONS, DraftStep.SEARCH)
-        _then(graph, DraftStep.SEARCH, DraftStep.CHECK_SOURCES)
+        then(graph, DraftStep.SUMMARIZE, DraftStep.QUESTIONS)
+        then(graph, DraftStep.QUESTIONS, DraftStep.SEARCH)
+        then(graph, DraftStep.SEARCH, DraftStep.CHECK_SOURCES)
         graph.add_node(DraftStep.DRAFT_REPLY.value, self._draft_reply)
         graph.add_node(DraftStep.CHECK_REPLY.value, self._check_reply)
-        _then(graph, DraftStep.CHECK_SOURCES, DraftStep.DRAFT_REPLY)
-        _then(graph, DraftStep.DRAFT_REPLY, DraftStep.CHECK_REPLY)
-        _then(graph, DraftStep.CHECK_REPLY, None)
+        then(graph, DraftStep.CHECK_SOURCES, DraftStep.DRAFT_REPLY)
+        then(graph, DraftStep.DRAFT_REPLY, DraftStep.CHECK_REPLY)
+        then(graph, DraftStep.CHECK_REPLY, None)
         return graph
 
     def _begin(self, step: DraftStep) -> CallerContext:
@@ -270,7 +281,7 @@ class _Attempt:
         found, more = answer
         values = found.model_dump(mode="json")
         for name in ("category_reason", "priority_reason"):
-            values[name] = _restored(view, values[name], MAX_DRAFT_REASON_LENGTH)
+            values[name] = restored(view, values[name], MAX_DRAFT_REASON_LENGTH)
         return more | {"classification": values}
 
     def _summarize(self, state: DraftState) -> DraftState:
@@ -286,7 +297,7 @@ class _Attempt:
         if not isinstance(answer, tuple):
             return answer
         found, more = answer
-        return more | {"summary": {"text": _restored(view, found.summary, MAX_SUMMARY_LENGTH)}}
+        return more | {"summary": {"text": restored(view, found.summary, MAX_SUMMARY_LENGTH)}}
 
     def _find_questions(self, state: DraftState) -> DraftState:
         # Without the internal notes, the summary and the suggestions: from here on,
@@ -305,11 +316,11 @@ class _Attempt:
             return answer
         found, more = answer
         if not found.questions:
-            return more | _handover(HandoverReason.NO_POLICY_QUESTION)
+            return more | handed_over(HandoverReason.NO_POLICY_QUESTION)
         questions = [{"text": t, "verdict": None, "passage_ids": []} for t in found.questions]
         if len(questions) > MAX_QUESTIONS:
             # None is dropped: a person sees them all, and why the run ended (D71).
-            return more | {"questions": questions} | _handover(HandoverReason.NO_ANSWER)
+            return more | {"questions": questions} | handed_over(HandoverReason.NO_ANSWER)
         return more | {"questions": questions}
 
     def _search(self, state: DraftState) -> DraftState:
@@ -332,7 +343,7 @@ class _Attempt:
             if (passages := self._passages(caller, question["passage_ids"]))
         ]
         if not checked:
-            return {"questions": questions} | _handover(HandoverReason.NOT_ANSWERED)
+            return {"questions": questions} | handed_over(HandoverReason.NOT_ANSWERED)
         found = [passage for question in checked for passage in question.passages]
         redactor = self._view(caller, state, found=found).redactor
         data = sources.request_data(checked, redactor)
@@ -358,7 +369,7 @@ class _Attempt:
         result = more | {"questions": questions, "citations": citations}
         # Half an answer goes to a person too (D66).
         if any(question["verdict"] != Verdict.ANSWERED for question in questions):
-            result |= _handover(HandoverReason.NOT_ANSWERED)
+            result |= handed_over(HandoverReason.NOT_ANSWERED)
         return result
 
     def _draft_reply(self, state: DraftState) -> DraftState:
@@ -366,7 +377,7 @@ class _Attempt:
         caller = self._begin(DraftStep.DRAFT_REPLY)
         proven = self._proven(caller, state)
         if proven is None:
-            return _handover(HandoverReason.NOT_SUPPORTED)
+            return handed_over(HandoverReason.NOT_SUPPORTED)
         view = self._view(caller, state, found=proven)
         quoted = _sources(state, proven, view)
         answers = [
@@ -403,7 +414,7 @@ class _Attempt:
         caller = self._begin(DraftStep.CHECK_REPLY)
         proven = self._proven(caller, state)
         if proven is None:
-            return _handover(HandoverReason.NOT_SUPPORTED)
+            return handed_over(HandoverReason.NOT_SUPPORTED)
         view = self._view(caller, state, found=proven)
         quoted = _sources(state, proven, view)
         sentences = state["reply"]["sentences"]
@@ -432,7 +443,7 @@ class _Attempt:
         text = replies.final_text(sentences, view.redactor)
         # A document could have been taken away while the model was thinking.
         if not is_supported or text is None or self._proven(caller, state) is None:
-            return more | _handover(HandoverReason.NOT_SUPPORTED)
+            return more | handed_over(HandoverReason.NOT_SUPPORTED)
         return more | {"reply": {"sentences": sentences, "text": text}}
 
     # --- What the steps share ---------------------------------------------------
@@ -516,10 +527,10 @@ class _Attempt:
         try:
             answer = check(self._call(step, request))
         except ChatRefusedError:
-            return {"problem": {}} | _handover(HandoverReason.NO_ANSWER)
+            return {"problem": {}} | handed_over(HandoverReason.NO_ANSWER)
         except UnusableAnswerError as exc:
             if broken and ends_as:
-                return {"problem": {}} | _handover(ends_as)
+                return {"problem": {}} | handed_over(ends_as)
             if broken:
                 raise RunFailedError(exc.code) from None
             return {"problem": {"step": step.value, "rule": exc.rule}}
@@ -585,7 +596,7 @@ class _Attempt:
         )
 
 
-def _then(graph: StateGraph, step: DraftStep, following: DraftStep | None) -> None:
+def then(graph: StateGraph, step: DraftStep, following: DraftStep | None) -> None:
     """Go on, ask once more after an answer that could not be used, or stop."""
     after = following.value if following else END
 
@@ -633,7 +644,7 @@ def _citations(state: DraftState) -> list[dict[str, Any]]:
     ]
 
 
-def _handover(reason: HandoverReason) -> DraftState:
+def handed_over(reason: HandoverReason) -> DraftState:
     return {"outcome": {"handover": reason.value}}
 
 
@@ -642,10 +653,10 @@ def _broken_rule(state: DraftState, step: DraftStep) -> str | None:
     return problem["rule"] if problem.get("step") == step.value else None
 
 
-def _restored(view: CaseView, text: str, limit: int) -> str:
+def restored(view: CaseView, text: str, limit: int) -> str:
     """With the names and numbers staff know, unless it no longer fits then."""
-    restored = view.redactor.restore(text)
-    return restored if len(restored) <= limit else text
+    full = view.redactor.restore(text)
+    return full if len(full) <= limit else text
 
 
 def _parts(state: DraftState) -> DraftParts | None:

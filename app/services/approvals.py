@@ -75,22 +75,30 @@ class ApprovalPage:
     now: datetime
 
 
-def propose_refund(
+def check_refund(
     session: Session,
     caller: CallerContext,
     rules: ApprovalRules,
     case_id: UUID,
     *,
     version: int,
-    reason_code: RefundReason,
-    reason: str,
-    run_id: UUID | None = None,
-) -> ApprovalView:
-    """Ask for a refund of the case's order. The amount and currency are the order's (D19).
+    reason_code: RefundReason | None = None,
+) -> None:
+    """Raise what `propose_refund` would raise now. Changes nothing.
 
-    `run_id` is the run of the AI that asks for the caller. The run and its request are
-    linked here, in one transaction, so that a run that was ended can never still ask.
+    Without a reason, everything is checked that does not depend on it.
     """
+    _check_proposal(session, caller, rules, case_id, version, reason_code)
+
+
+def _check_proposal(
+    session: Session,
+    caller: CallerContext,
+    rules: ApprovalRules,
+    case_id: UUID,
+    version: int,
+    reason_code: RefundReason | None,
+) -> tuple[Case, CaseFacts, OrderFacts]:
     denial = approval_policy.deny_access(caller)
     if denial:
         raise denial
@@ -114,9 +122,34 @@ def propose_refund(
         raise denial
     order = order_repository.get_any(session, case.order_id) if case.order_id else None
     order_facts = OrderFacts.of(order) if order else None
+    if reason_code is None:  # any that fits
+        is_delivered = order_facts is not None and order_facts.delivered_at is not None
+        reason_code = RefundReason.RETURN if is_delivered else RefundReason.NOT_DELIVERED
     denial = approval_policy.deny_refund(caller, order_facts, reason_code, rules)
     if denial:
         raise denial
+    return case, facts, order_facts
+
+
+def propose_refund(
+    session: Session,
+    caller: CallerContext,
+    rules: ApprovalRules,
+    case_id: UUID,
+    *,
+    version: int,
+    reason_code: RefundReason,
+    reason: str,
+    run_id: UUID | None = None,
+) -> ApprovalView:
+    """Ask for a refund of the case's order. The amount and currency are the order's (D19).
+
+    `run_id` is the run of the AI that asks for the caller. The run and its request are
+    linked here, in one transaction, so that a run that was ended can never still ask.
+    """
+    case, facts, order_facts = _check_proposal(
+        session, caller, rules, case_id, version, reason_code
+    )
     if not reason.strip():
         raise MissingContentError
     if not is_valid_text(reason, MAX_REASON_LENGTH):
@@ -142,7 +175,7 @@ def propose_refund(
             action_type=ApprovalAction.CREATE_REFUND_REQUEST,
             action_payload={"reason_code": reason_code.value},
             case_id=case.id,
-            order_id=order.id,
+            order_id=case.order_id,
             amount=order_facts.amount,
             currency=order_facts.currency,
             reason=reason,

@@ -243,6 +243,18 @@ class DraftsOffError(ConflictError):
     message = "AI drafts are switched off."
 
 
+class AgentActionsOffError(ConflictError):
+    code = "agent_actions_off"
+    message = "The AI may not ask for refunds: this is switched off."
+
+
+class RunUnfinishedError(ConflictError):
+    """The case has a run of the other kind that is not finished."""
+
+    code = "run_unfinished"
+    message = "The AI still works on this case, or waits for the decision of a manager."
+
+
 class NothingToDecideError(ConflictError):
     code = "nothing_to_decide"
     message = "This part of the draft is not finished, or there is none."

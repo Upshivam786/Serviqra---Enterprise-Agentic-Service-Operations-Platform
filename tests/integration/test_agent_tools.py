@@ -66,7 +66,9 @@ def test_every_agent_with_every_tool(session, case, run, use, caplog, agent, too
         answer = use(agent, tool, arguments, run_id=run.id)
     if name_of(tool) in MAY_USE.get(agent, set()):
         # Searching is switched off here, which only a permitted call gets to know.
-        assert (answer.error and answer.error.code) == ("knowledge_search_off" if is_search else None)
+        assert (answer.error and answer.error.code) == (
+            "knowledge_search_off" if is_search else None
+        )
     else:
         assert (answer.error.code, answer.error.retry) == ("tool_not_allowed", "no")
         assert counts(session) == before

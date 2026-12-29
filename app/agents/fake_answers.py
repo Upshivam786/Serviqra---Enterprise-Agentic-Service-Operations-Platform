@@ -17,7 +17,9 @@ from app.agents.answers import (
     Support,
     Verdict,
 )
-from app.models import CaseCategory, CasePriority
+from app.agents.refunds import QUESTIONS, Permission, PolicyCheck, RefundWish
+from app.models import CaseCategory, CasePriority, RefundReason
+from app.models.draft import MAX_QUOTATION_LENGTH
 
 _WORDS = {
     CaseCategory.REFUNDS_RETURNS: {"refund", "return", "damaged", "broken", "back"},
@@ -114,6 +116,36 @@ def _reply_check(data: dict[str, Any]) -> ReplyCheck:
     )
 
 
+def _wish(data: dict[str, Any]) -> RefundWish:
+    """The last sentence of the customer with "refund" or "money back" that asks nothing."""
+    texts = [data["description"], *(m["text"] for m in data["messages"] if m["from"] == "customer")]
+    wishes = [
+        sentence
+        for text in texts
+        for sentence in _sentences(text)
+        if {"refund", "money"} & set(_words(sentence)) and not sentence.endswith("?")
+    ]
+    if not wishes or len(wishes[-1]) > MAX_QUOTATION_LENGTH:
+        return RefundWish(wants_refund=False, reason=None, quotation=None)
+    words = set(_words(*texts))
+    if (data["order"] or {}).get("delivered_days_ago") is None:
+        reason = RefundReason.NOT_DELIVERED
+    elif words & {"broken", "damaged", "wrong", "defective"}:
+        reason = RefundReason.DAMAGED_OR_INCORRECT
+    else:
+        reason = RefundReason.RETURN
+    return RefundWish(wants_refund=True, reason=reason, quotation=wishes[-1])
+
+
+def _policy_check(data: dict[str, Any]) -> PolicyCheck:
+    """Allowed by the first sentence that shares three longer words with our question."""
+    asked = QUESTIONS[RefundReason(data["reason"])]
+    question = {"question_id": "q1", "question": asked, "passages": data["passages"]}
+    [found] = _source_check({"questions": [question]}).results
+    verdict = Permission.ALLOWED if found.quotations else Permission.UNCLEAR
+    return PolicyCheck(verdict=verdict, quotations=found.quotations)
+
+
 FAKE_ANSWERS = {
     Classification: _classification,
     CaseSummary: _summary,
@@ -121,4 +153,6 @@ FAKE_ANSWERS = {
     SourceCheck: _source_check,
     DraftedReply: _reply,
     ReplyCheck: _reply_check,
+    RefundWish: _wish,
+    PolicyCheck: _policy_check,
 }
