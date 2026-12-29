@@ -23,6 +23,7 @@ from app.core.config import OPENROUTER_URL
 from app.services.chat_errors import ChatError, ChatRefusedError, UnusableAnswerError, Usage
 from app.services.chat_request import ChatReply, ChatRequest
 from app.services.embedding_errors import EmbeddingError
+from app.services.spending import SpendingLimitError, SpendingRecord
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +55,14 @@ class _OpenRouter:
     leaves_our_systems = True
 
     def __init__(
-        self, key: SecretStr, *, model: str, transport: httpx.BaseTransport | None = None
+        self,
+        key: SecretStr,
+        *,
+        model: str,
+        spending: SpendingRecord | None = None,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self.model = model
+        self.model, self._spending = model, spending
         self._threads = ThreadPoolExecutor(MAX_CALLS, thread_name_prefix="openrouter")
         self._client = httpx.Client(
             headers={"Authorization": f"Bearer {key.get_secret_value()}"},
@@ -68,8 +74,25 @@ class _OpenRouter:
     def _error(self, kind: str, *, is_temporary: bool = True) -> Exception:
         raise NotImplementedError
 
-    def _post(self, path: str, body: dict[str, Any], seconds: float) -> Any:
-        """The answer's JSON. Everything that goes wrong is an error of ours.
+    def _post(self, path: str, body: dict[str, Any], seconds: float, highest: Decimal) -> Any:
+        """The answer's JSON, if the call may still be paid for. `highest` is the most it costs.
+
+        Without a known cost, `highest` stays in the record.
+        """
+        if self._spending is None:
+            return self._in_time(path, body, seconds)
+        try:
+            entry = self._spending.reserve(self.model, highest)
+        except SpendingLimitError:
+            raise self._error("spending_limit", is_temporary=False) from None
+        answer = self._in_time(path, body, seconds)
+        cost = _usage(answer).cost
+        if cost is not None:
+            self._spending.settle(entry, cost)
+        return answer
+
+    def _in_time(self, path: str, body: dict[str, Any], seconds: float) -> Any:
+        """Everything that goes wrong is an error of ours.
 
         The timeouts of `httpx` are for each step, such as connecting, and add up.
         So the call runs in a thread of its own, and is given up after `seconds`.
@@ -129,9 +152,12 @@ class OpenRouterEmbedder(_OpenRouter):
         model: str,
         dimensions: int,
         min_score: float,
+        price: Decimal = Decimal(0),
+        spending: SpendingRecord | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        super().__init__(key, model=model, transport=transport)
+        super().__init__(key, model=model, spending=spending, transport=transport)
+        self._price = price
         self.dimensions = dimensions
         self.min_score = min_score
 
@@ -153,7 +179,11 @@ class OpenRouterEmbedder(_OpenRouter):
             "encoding_format": "float",
             "provider": {"data_collection": "deny"},
         }
-        answer = self._post("/embeddings", body, seconds)
+        # A token has at least one byte.
+        highest = (
+            sum(len(text.encode(errors="replace")) for text in texts) * self._price / 1_000_000
+        )
+        answer = self._post("/embeddings", body, seconds, highest)
         vectors = self._vectors(answer, len(texts))
         _log_usage(answer, len(texts))
         return vectors
@@ -200,9 +230,11 @@ class OpenRouterChat(_OpenRouter):
         model: str,
         input_price: Decimal,
         output_price: Decimal,
+        spending: SpendingRecord | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        super().__init__(key, model=model, transport=transport)
+        super().__init__(key, model=model, spending=spending, transport=transport)
+        self._prices = (input_price, output_price)
         self._max_price = {"prompt": float(input_price), "completion": float(output_price)}
 
     def _error(self, kind: str, *, is_temporary: bool = True) -> ChatError:
@@ -222,7 +254,9 @@ class OpenRouterChat(_OpenRouter):
                 "max_price": self._max_price,
             },
         }
-        answer = self._post("/chat/completions", body, seconds)
+        input_price, output_price = self._prices
+        highest = (request.size_bytes * input_price + max_tokens * output_price) / 1_000_000
+        answer = self._post("/chat/completions", body, seconds, highest)
         usage = _usage(answer)
         try:
             choice = answer["choices"][0]

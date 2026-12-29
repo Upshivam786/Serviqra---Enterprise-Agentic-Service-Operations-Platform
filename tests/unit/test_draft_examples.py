@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import re
 import shutil
 import sys
 from collections import Counter
@@ -10,6 +11,7 @@ from collections import Counter
 import pytest
 
 from app import cli
+from app.agents import prompts
 from app.agents.redaction import has_personal_data
 from app.models import CaseCategory, CasePriority, OrderStatus
 from app.services import draft_examples as examples
@@ -304,3 +306,16 @@ def test_nothing_is_imported_with_a_mistake(command, tmp_path, capsys):
     assert (data / "draft_cases.json").read_bytes() == before
     with pytest.raises(SystemExit, match="Cannot read"):
         run("import-draft-review", tmp_path / "missing.csv")
+
+
+def test_no_instruction_repeats_an_example():
+    """A prompt that holds an example would be right about it for the wrong reason."""
+
+    def runs(text):
+        words = re.findall(r"\w+", text.casefold())
+        return {tuple(words[n : n + 5]) for n in range(len(words) - 4)}
+
+    instructions = set().union(*(runs(text) for text in prompts.ALL))
+    for case in CASES:
+        texts = (case["message"], case["staff_note"] or "", case["labels"]["must_say"])
+        assert not any(runs(text) & instructions for text in texts), case["id"]

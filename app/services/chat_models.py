@@ -14,6 +14,7 @@ from app.core.config import ChatProvider, Settings
 from app.services.chat_errors import ChatError, ChatRefusedError, UnusableAnswerError, Usage
 from app.services.chat_request import ChatReply, ChatRequest, estimate_tokens
 from app.services.openrouter import OpenRouterChat
+from app.services.spending import SpendingRecord
 
 __all__ = [
     "ChatError",
@@ -68,6 +69,7 @@ def build_chat_model(settings: Settings, fake_answers: Answers) -> ChatModel | N
         model=settings.llm_model,
         input_price=settings.llm_input_price,
         output_price=settings.llm_output_price,
+        spending=SpendingRecord.of(settings),
     )
 
 

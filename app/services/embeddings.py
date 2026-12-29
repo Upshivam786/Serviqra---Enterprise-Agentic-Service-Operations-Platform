@@ -14,6 +14,7 @@ from app.core.config import EmbeddingProvider, Settings
 from app.models import SearchIndex
 from app.services.embedding_errors import EmbeddingError
 from app.services.openrouter import OpenRouterEmbedder
+from app.services.spending import SpendingRecord
 from app.services.text_splitter import SPLITTER_VERSION
 
 __all__ = ["Embedder", "EmbeddingError", "FakeEmbedder", "OpenRouterEmbedder"]
@@ -71,6 +72,8 @@ def build_embedder(settings: Settings) -> Embedder | None:
         model=settings.embedding_model,
         dimensions=settings.embedding_dimensions,
         min_score=settings.embedding_min_score,
+        price=settings.embedding_price,
+        spending=SpendingRecord.of(settings),
     )
 
 

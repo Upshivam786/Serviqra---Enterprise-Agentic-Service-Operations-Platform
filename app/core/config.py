@@ -151,6 +151,12 @@ class Settings(DatabaseSettings):
     # the model is never chosen, so these two change together with the model.
     llm_input_price: Dollars = Decimal("0.10")
     llm_output_price: Dollars = Decimal("0.50")
+    # What embeddings cost per million tokens. Only for the record below.
+    embedding_price: Dollars = Decimal("0.15")
+    # A file that adds up what all paid calls cost, and the most they may cost
+    # together. Measuring with a real model needs it.
+    spending_file: str = ""
+    spending_limit: Dollars = Decimal(3)
     embedding_model: str = Field(
         default="google/gemini-embedding-001", pattern=r"^[\w.-]+/[\w.:-]+$", max_length=64
     )
