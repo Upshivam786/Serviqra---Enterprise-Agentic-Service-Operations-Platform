@@ -5,7 +5,8 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
-- **Not built yet:** AI agents that act, and most screens of the web app. Staff can sign in, find and read their cases, take an unassigned one, and write replies and internal notes.
+- **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, and work with AI drafts. No person has tested it yet.
+- **Not built yet:** AI agents that act, and the screens for customers, approvals and administration.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -15,11 +16,10 @@ Needs Docker with Compose.
 
 ```bash
 cp .env.example .env        # then replace every "replace-me" value
-docker compose up --build -d --wait api worker knowledge-worker draft-worker
-curl http://localhost:8000/health
+docker compose up --build -d --wait
 ```
 
-This starts PostgreSQL and Qdrant, applies migrations, then starts the API and the three workers. An `.env` from before Phase 4 needs a `QDRANT_API_KEY`: without one, no Compose command runs. Outside production, API docs are at <http://localhost:8000/docs>.
+Then open <http://localhost:8000>. This starts PostgreSQL and Qdrant, applies migrations, then starts the API with the web app, and the three workers. An `.env` from before Phase 4 needs a `QDRANT_API_KEY`: without one, no Compose command runs. Outside production, API docs are at <http://localhost:8000/docs>.
 
 No accounts exist by default. Load the synthetic data, then create the first administrator with `--bootstrap`, which works only while no administrator exists. Every later account needs an administrator's password:
 
@@ -42,13 +42,7 @@ docker compose exec api python -m app.cli list-teams
 
 ### Web app
 
-For staff. It has the sign-in, the case list, and the case page, where agents take a case, write replies and internal notes, and work with AI drafts. It needs the running API, an account of a support agent, manager, administrator or auditor, and Node.js 22.22 or newer:
-
-```bash
-cd frontend
-npm ci
-npm run dev        # then open http://localhost:5173
-```
+For staff, at <http://localhost:8000>. The API serves it from the same container and address, so nothing else has to run. It has the sign-in, the case list, and the case page, where agents take a case, write replies and internal notes, and work with AI drafts. It needs an account of a support agent, manager, administrator or auditor.
 
 To try it with invented cases, add them once. The command asks for your administrator's password, and then for a new password for the two sample accounts:
 
@@ -68,7 +62,9 @@ docker compose exec api python -m app.cli import-policies --admin-email admin@ex
 
 The fake model needs one published policy to answer from. Open <http://localhost:8000/docs>, get a token from `POST /api/v1/auth/login` as the administrator, and enter it under "Authorize". `GET /api/v1/documents` shows the `id` of "Return window". Read it with `GET /api/v1/documents/{document_id}/versions/1`, and publish it with `POST .../versions/1/approve`. A few seconds later, open the case "Returning an unused jacket" as the sample agent and ask for a draft. It ends with "Made by fake" and the name of the model. For the other cases the fake model finds no answer and hands over.
 
-Open exactly this address, not `127.0.0.1`: the API takes changes from a browser only from the address in `WEB_ORIGIN`. The session is a cookie that scripts cannot read. It ends after `SESSION_IDLE_MINUTES` without a request, and after `SESSION_MAX_HOURS` in any case. Browsers send it only over HTTPS, or to this computer. Safari refuses it even there, so use Chrome, Edge or Firefox to develop.
+Open exactly `http://localhost:8000`, not `127.0.0.1`: the API takes changes from a browser only from the address in `WEB_ORIGIN`. Outside production it also takes them from `http://localhost:8000` and `http://localhost:5173`, so an `.env` from before needs no change. With another `API_PORT`, set `WEB_ORIGIN` to that address, if your `.env` has the line. The session is a cookie that scripts cannot read. It ends after `SESSION_IDLE_MINUTES` without a request, and after `SESSION_MAX_HOURS` in any case. Browsers send it only over HTTPS, or to this computer. Safari refuses it even there, so use Chrome, Edge or Firefox on this computer. With HTTPS it works in Safari's engine too.
+
+The [checklist](docs/testing/web-app-by-hand.md) for a keyboard and a screen reader takes 15 minutes. Nobody has done it yet.
 
 After 5 failed sign-ins for one email from one address, the next try has to wait 1 minute, then 2, 4 and at most 5. An address with 50 failures in an hour waits 1 minute between tries. Behind a proxy, set `FORWARDED_ALLOW_IPS` for Uvicorn to the proxy's address. Otherwise everybody seems to come from one address and shares its limit.
 
@@ -194,7 +190,7 @@ alembic upgrade head
 uvicorn app.main:create_app --factory --reload
 ```
 
-The web app runs separately: see [frontend/README.md](frontend/README.md).
+To change the web app, run it with `npm run dev`: see [frontend/README.md](frontend/README.md). `uvicorn` serves only the API, unless `WEB_DIR` names the folder of a built app.
 
 Downgrading below migration 0006 destroys every uploaded document with its files, text and embeddings; Qdrant keeps its copies until its volume is deleted. Downgrading below migration 0005 destroys the saved tool calls and the keys of replies and notes, so one that is repeated afterwards would be applied a second time. Downgrading below migration 0004 destroys all approval requests, their entries in case history and the simulated refunds, including the record of any refund still `executing`, which could then be paid a second time (let the worker finish those first), and returns cases waiting for approval to in progress. Audit records stay. Downgrading below migration 0003 loses case history: revision 0002 keeps only each case's current resolution summary, so escalation and reopening reasons and earlier summaries are destroyed. Each downgrade reports how much would be lost and refuses unless you accept it, for example with `alembic -x allow_history_loss=true downgrade 0003`. Upgrading to 0004 refuses if `approval_requests` holds rows, which no earlier version writes.
 
@@ -230,6 +226,7 @@ The tests of the web app are described in [frontend/README.md](frontend/README.m
 | `app/models`, `app/schemas` | Database tables; API request and response shapes |
 | `app/security` | Password hashing, tokens, authentication and role checks |
 | `app/core`, `app/db.py` | Configuration, logging, database sessions |
+| `app/web.py` | Serves the built web app, with its security headers |
 | `migrations` | Alembic migrations |
 | `frontend` | Web app for staff, in React |
 

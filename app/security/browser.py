@@ -30,7 +30,8 @@ def check_origin(request: Request, settings: Settings) -> None:
     """Refuse a change that another site asks for. Browsers always name the origin of one."""
     if request.method in _HARMLESS:
         return
-    if request.headers.getlist("origin") != [settings.web_origin]:
+    origins = request.headers.getlist("origin")
+    if len(origins) != 1 or origins[0] not in settings.web_origins:
         raise ForeignOriginError
 
 

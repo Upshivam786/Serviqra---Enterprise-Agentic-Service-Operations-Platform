@@ -71,6 +71,7 @@ test('what people wrote stays text, and out of the title and the address', async
       json(page({ ...mine, subject: text, description: text }, { events: [event({ reason: text })] })),
     [NOTES]: () => json(noteList([note(1, { body: text })])),
   })
+  await userEvent.click(await screen.findByText('History'))
   await waitFor(() => expect(document.querySelectorAll('.written')).toHaveLength(3))
   for (const element of document.querySelectorAll('.written')) expect(element.textContent).toBe(text)
   expect(document.querySelectorAll('article script, article img')).toHaveLength(0)
@@ -107,8 +108,9 @@ test('the history in words, closed at first', async () => {
   ]
   start({ [CASE]: () => json(page(mine, { events })) })
   const summary = await screen.findByText('History')
-  expect(screen.getByText(/opened the case/)).not.toBeVisible()
+  expect(document.querySelectorAll('.history li')).toHaveLength(0)
   await userEvent.click(summary)
+  await expect.poll(() => document.querySelectorAll('.history li').length).toBe(events.length)
   const lines = [...document.querySelectorAll('.history li > p:first-child')].map(
     (line) => line.firstChild!.textContent + line.childNodes[1].textContent! + line.childNodes[2].textContent,
   )
@@ -122,6 +124,8 @@ test('the history in words, closed at first', async () => {
     'Synthetic Agent changed the request for a refund to: approved',
   ])
   expect(screen.getByText('Too difficult')).toBeVisible()
+  await userEvent.click(summary)
+  await expect.poll(() => document.querySelectorAll('.history li').length).toBe(0)
 })
 
 test('empty, loading and hidden', async () => {

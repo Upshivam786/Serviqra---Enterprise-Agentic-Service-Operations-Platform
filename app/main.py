@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
+from app import web
 from app.agents.prompts import PROMPT_VERSION
 from app.api import health
 from app.api.v1.router import router as v1_router
@@ -42,7 +43,8 @@ async def _log_request(request: Request, call_next):
         response.headers["X-Content-Type-Options"] = "nosniff"
         # Answers can hold cases and people. No browser or proxy may keep a copy, so the
         # back button on a shared computer shows nothing.
-        response.headers["Cache-Control"] = "no-store"
+        # Only the files of the web app, which hold no data, say something else.
+        response.headers.setdefault("Cache-Control", "no-store")
         return response
     finally:
         # The query string is left out because it may carry personal data.
@@ -115,4 +117,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(PoolTimeoutError, _no_free_connection)
     app.include_router(health.router)
     app.include_router(v1_router, responses=error_responses(ServiceBusyError))
+    if settings.web_dir:
+        web.serve(app, settings.web_dir, https=settings.web_origin.startswith("https:"))
     return app

@@ -11,6 +11,7 @@ from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from itertools import pairwise
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -109,10 +110,12 @@ class Settings(DatabaseSettings):
     session_idle_minutes: int = Field(default=30, ge=1, le=1440)
     session_max_hours: int = Field(default=10, ge=1, le=168)
     # The address people type to open the web app. A browser may only change something
-    # from there. By default the development server of the frontend.
+    # from there, or from the usual addresses on this computer (see `web_origins`).
     web_origin: str = Field(
-        default="http://localhost:5173", pattern=r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$"
+        default="http://localhost:8000", pattern=r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$"
     )
+    # The folder of the built web app. The image has one. Without it, only the API answers.
+    web_dir: Path | None = None
 
     # Refunds, in INR (D20): the most each role may propose, and a manager approve.
     refund_agent_limit: Amount = Decimal(10_000)
@@ -264,6 +267,18 @@ class Settings(DatabaseSettings):
         if self.environment is Environment.PRODUCTION and not self.web_origin.startswith("https:"):
             raise ValueError("WEB_ORIGIN must be set to an https address in production")
         return self
+
+    @property
+    def web_origins(self) -> frozenset[str]:
+        """Where a browser may change something from.
+
+        On a developer's computer the app comes from Docker or from `npm run dev`. That
+        weakens nothing elsewhere: the cookie is `SameSite=Strict`, so a page on
+        `localhost` can only ever use a session at `localhost`.
+        """
+        if self.environment is Environment.PRODUCTION:
+            return frozenset({self.web_origin})
+        return frozenset({self.web_origin, "http://localhost:8000", "http://localhost:5173"})
 
 
 @lru_cache

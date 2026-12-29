@@ -255,7 +255,7 @@ Not missing: the app knows who is assigned from the case and `GET /auth/me`, so 
 
 Also:
 
-- App and API have the same address, so no other site gets access and CORS stays off.
+- App and API have the same address, because the API serves the app (D96). So no other site gets access and CORS stays off.
 - A strict `Content-Security-Policy`: only own scripts, no inline scripts, no frames. Also `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, and HTTPS only.
 - Texts of cases are kept in memory only: not in the browser's storage, not in addresses, not in error reports. After signing out the memory is cleared.
 - Answers of the API get `Cache-Control: no-store`, so the back button on a shared computer shows nothing.
@@ -282,7 +282,9 @@ Target: WCAG 2.2 AA.
 | Browser, against the real API with the fake model in Docker | Sign in, open a case, ask for a draft, edit it, see both warnings, confirm, send, and find exactly that text as the customer |
 | Roles, in the browser | Agent, manager, auditor and customer see only what section 3 says |
 | Security | The cookie cannot be read by scripts; a request from another site is refused; signing out clears everything |
-| Accessibility | axe on every screen and state, and once by hand with a keyboard and a screen reader |
+| Accessibility | axe on every screen and state, also at 200% zoom and 320 pixels, and once by hand with a keyboard and a screen reader |
+
+The browser tests run in Chromium, Firefox and WebKit, the engine of Safari. WebKit takes the cookie only over HTTPS, so its tests use HTTPS with a certificate made for them. This is not Safari itself.
 
 No test calls a real model.
 
@@ -299,9 +301,9 @@ Each is one pull request with its own tests.
 | 5 (built) | Writing replies and internal notes (M5) | Yes |
 | 6 (built) | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |
 | 7 (built) | Edit, preview, both warnings, confirm and send | No |
-| 8 | All browser tests, accessibility by hand, serving the app from Docker | No |
+| 8 (built, except the test by hand) | All browser tests, accessibility by hand, serving the app from Docker (D96) | No |
 
-After slice 7 an agent can do the whole work. Slice 8 is needed before anyone uses it.
+The [test by hand](../testing/web-app-by-hand.md) with a keyboard and a screen reader is written, and waits for a person.
 
 ## 10. Place in the roadmap
 

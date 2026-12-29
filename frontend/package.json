@@ -7,7 +7,6 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint --deny-warnings",
-    "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "playwright test",
     "api-types": "api-types/node_modules/.bin/openapi-typescript \"${OPENAPI:-http://127.0.0.1:8000/openapi.json}\" --output src/api/schema.d.ts"

@@ -1,12 +1,12 @@
 import react from '@vitejs/plugin-react'
 import { playwright } from '@vitest/browser-playwright'
 import { defineConfig } from 'vitest/config'
-import { securityHeaders } from './security-headers.ts'
 
 const apiTarget = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:8000'
 
-// The API accepts changes only from the address in its setting WEB_ORIGIN, so another
-// port would not work. Better to stop than to take one silently.
+// Only for development. The API serves the built app itself (app/web.py). It accepts
+// changes from this port, or from the address in its setting WEB_ORIGIN, so another port
+// would not work. Better to stop than to take one silently.
 const address = {
   port: Number(process.env.WEB_PORT ?? 5173),
   strictPort: true,
@@ -18,9 +18,8 @@ const address = {
 export default defineConfig({
   plugins: [react()],
   server: address,
-  preview: { ...address, headers: securityHeaders },
-  // The security policy allows no pictures inside the code.
-  build: { assetsInlineLimit: 0 },
+  // The security policy allows no pictures inside the code. No source maps in the image.
+  build: { assetsInlineLimit: 0, sourcemap: false },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     // In a real browser, the one that Playwright brings.
