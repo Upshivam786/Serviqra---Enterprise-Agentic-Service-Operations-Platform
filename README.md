@@ -42,7 +42,7 @@ docker compose exec api python -m app.cli list-teams
 
 ### Web app
 
-For staff. So far it has the sign-in, the case list, and the case page, where agents take a case and write replies and internal notes. It needs the running API, an account of a support agent, manager, administrator or auditor, and Node.js 22.22 or newer:
+For staff. It has the sign-in, the case list, and the case page, where agents take a case, write replies and internal notes, and work with AI drafts. It needs the running API, an account of a support agent, manager, administrator or auditor, and Node.js 22.22 or newer:
 
 ```bash
 cd frontend
@@ -56,7 +56,17 @@ To try it with invented cases, add them once. The command asks for your administ
 docker compose exec api python -m app.cli sample-cases --admin-email admin@example.com
 ```
 
-It adds 12 cases in a "Sample team". Sign in as `sample-agent@example.com` or `sample-manager@example.com`. Running it again adds only what is missing, and it is refused in production. Its cases count as synthetic, so an AI draft may send them to the model in `CHAT_PROVIDER`.
+It adds 13 cases in a "Sample team". Sign in as `sample-agent@example.com` or `sample-manager@example.com`. Running it again adds only what is missing, and it is refused in production. Its cases count as synthetic, so an AI draft may send them to the model in `CHAT_PROVIDER`.
+
+To try AI drafts **without any paid model**, start everything with the fake one. What stands before the command counts more than `.env`:
+
+```bash
+EMBEDDING_PROVIDER=fake CHAT_PROVIDER=fake docker compose up --build -d --wait
+docker compose exec draft-worker printenv EMBEDDING_PROVIDER CHAT_PROVIDER   # must print fake twice
+docker compose exec api python -m app.cli import-policies --admin-email admin@example.com
+```
+
+The fake model needs one published policy to answer from. Open <http://localhost:8000/docs>, get a token from `POST /api/v1/auth/login` as the administrator, and enter it under "Authorize". `GET /api/v1/documents` shows the `id` of "Return window". Read it with `GET /api/v1/documents/{document_id}/versions/1`, and publish it with `POST .../versions/1/approve`. A few seconds later, open the case "Returning an unused jacket" as the sample agent and ask for a draft. It ends with "Made by fake" and the name of the model. For the other cases the fake model finds no answer and hands over.
 
 Open exactly this address, not `127.0.0.1`: the API takes changes from a browser only from the address in `WEB_ORIGIN`. The session is a cookie that scripts cannot read. It ends after `SESSION_IDLE_MINUTES` without a request, and after `SESSION_MAX_HOURS` in any case. Browsers send it only over HTTPS, or to this computer. Safari refuses it even there, so use Chrome, Edge or Firefox to develop.
 

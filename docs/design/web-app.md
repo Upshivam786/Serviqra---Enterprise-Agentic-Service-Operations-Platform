@@ -222,6 +222,8 @@ These are the rules of the API today. For a case someone may not see, the API an
 | 422 `sources_not_editable` | "Remove the line with the sources. The app adds it." |
 | 409 `stale_version` | The case is loaded again. The text stays, and a new preview is needed |
 | 409 `draft_already_decided` | What was decided, and by whom |
+| Sending, and the answer is lost | The case and the draft are loaded again. If exactly this text was sent, the app says so. If not: "We do not know whether it was sent." The text stays, and another try needs a new preview. The API sends the reply of a draft at most once |
+| The draft cannot be used any more, while somebody is editing | Why. The changed text stays, to be copied |
 | 409 `drafts_off`, 422 `sample_data_only` | The button is replaced by the reason |
 | 429 `draft_limit_reached`, 503 `draft_budget_reached` | The message of the API, and when to try again, from `Retry-After` |
 
@@ -236,7 +238,7 @@ These are the rules of the API today. For a case someone may not see, the API an
 | M5 | Protection against sending a reply twice | A header `Idempotency-Key`, with the rules of D36 | Replies outside a draft. Accepting a draft is already safe |
 | M6 | When a draft expires. The rule of 7 days is only in the code | `expires_at` in the answer of a draft | AI draft |
 
-M1 to M5 are built. M1 to M4 come before the first real use. M6 is small: without it, the app shows no expiry.
+All six are built.
 
 Not missing: the app knows who is assigned from the case and `GET /auth/me`, so it can hide buttons without a new route.
 
@@ -295,8 +297,8 @@ Each is one pull request with its own tests.
 | 3 (built) | Case list with filters (M1) | Yes |
 | 4 (built) | Case page, reading, with names (M2) | Yes |
 | 5 (built) | Writing replies and internal notes (M5) | Yes |
-| 6 | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |
-| 7 | Edit, preview, both warnings, confirm and send | No |
+| 6 (built) | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |
+| 7 (built) | Edit, preview, both warnings, confirm and send | No |
 | 8 | All browser tests, accessibility by hand, serving the app from Docker | No |
 
 After slice 7 an agent can do the whole work. Slice 8 is needed before anyone uses it.
@@ -324,6 +326,6 @@ All were approved as recommended on 28 December 2026. For question 7, the name S
 
 ## 12. Not verified
 
-- No agent has tried these sketches. One person should do so before slice 6.
+- No agent has tried these sketches. This was planned before slice 6 and is still open.
 - Whether `Retry-After` and all messages of the API are clear enough for staff without changes.
 - How long real drafts take. The waiting text assumes the limit of 3 minutes.

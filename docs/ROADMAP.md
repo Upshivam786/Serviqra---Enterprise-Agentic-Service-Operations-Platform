@@ -76,7 +76,7 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D94.
 
-**Built:** slices 1 to 5: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, and writing replies and internal notes. Next are slices 6 and 7, the AI drafts.
+**Built:** slices 1 to 7: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, writing replies and internal notes, and AI drafts: asking, reading, deciding about category and priority, and editing, previewing, confirming and sending the reply. An agent can now do the whole work. Next is slice 8, which is needed before anyone uses the app for real.
 
 **Not tried by a person yet** (29 December 2026). The owner decided to build slices 6 and 7 first. The command `sample-cases` adds invented cases for trying the screens, and what that shows is still to be recorded here.
 
