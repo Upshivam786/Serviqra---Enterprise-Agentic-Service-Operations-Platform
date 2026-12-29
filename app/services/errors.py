@@ -231,6 +231,13 @@ class KnowledgeSearchOffError(ConflictError):
     message = "The knowledge search is switched off."
 
 
+class RunEndedError(ConflictError):
+    """The run that wanted to ask for an approval was ended, or has asked already."""
+
+    code = "run_ended"
+    message = "This run cannot ask for an approval any more."
+
+
 class DraftsOffError(ConflictError):
     code = "drafts_off"
     message = "AI drafts are switched off."

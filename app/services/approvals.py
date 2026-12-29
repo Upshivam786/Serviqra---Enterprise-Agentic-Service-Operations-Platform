@@ -26,12 +26,15 @@ from app.models import (
     CaseEventType,
     CaseStatus,
     CaseVisibility,
+    DraftRunStatus,
     Order,
     RefundReason,
+    RunKind,
 )
 from app.models.case import MAX_REASON_LENGTH
 from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
+from app.repositories import drafts as draft_repository
 from app.repositories import orders as order_repository
 from app.services import approval_policy, audit, case_policy
 from app.services.approval_policy import OPEN_STATUSES, ApprovalRules, OrderFacts, RequestFacts
@@ -47,6 +50,7 @@ from app.services.errors import (
     MissingContentError,
     NotFoundError,
     PermissionDeniedError,
+    RunEndedError,
     StaleCaseError,
 )
 
@@ -55,6 +59,13 @@ from app.services.errors import (
 class ApprovalView:
     request: ApprovalRequest
     now: datetime  # the database's time, by which the request may be overdue
+
+
+@dataclass(frozen=True)
+class RequestContext:
+    """What is not in the request itself, but belongs next to it for whoever decides."""
+
+    run_id: UUID | None  # of the AI, if it asked for the person
 
 
 @dataclass(frozen=True)
@@ -73,8 +84,13 @@ def propose_refund(
     version: int,
     reason_code: RefundReason,
     reason: str,
+    run_id: UUID | None = None,
 ) -> ApprovalView:
-    """Ask for a refund of the case's order. The amount and currency are the order's (D19)."""
+    """Ask for a refund of the case's order. The amount and currency are the order's (D19).
+
+    `run_id` is the run of the AI that asks for the caller. The run and its request are
+    linked here, in one transaction, so that a run that was ended can never still ask.
+    """
     denial = approval_policy.deny_access(caller)
     if denial:
         raise denial
@@ -146,11 +162,27 @@ def propose_refund(
                 # Someone proposed a refund of the same order on another case meanwhile.
                 raise ApprovalOpenError from None
             raise
-        _record(
-            session, request, CaseEventType.APPROVAL_REQUESTED, "approval.proposed", caller, now
-        )
+        if run_id is not None:
+            _link_run(session, run_id, request)
+        asked = CaseEventType.APPROVAL_REQUESTED
+        _record(session, request, asked, "approval.proposed", caller, now, run_id=run_id)
         _record_case_move(session, case, facts.status, request, now)
     return ApprovalView(request=request, now=now)
+
+
+def _link_run(session: Session, run_id: UUID, request: ApprovalRequest) -> None:
+    run = draft_repository.lock_run(session, run_id)
+    if (
+        run is None
+        or run.kind is not RunKind.REFUND
+        or run.status is not DraftRunStatus.RUNNING
+        or run.approval_request_id is not None
+        or (run.case_id, run.requested_by_user_id)
+        != (request.case_id, request.requested_by_user_id)
+    ):
+        raise RunEndedError
+    run.approval_request_id = request.id
+    session.flush()
 
 
 def cancel_request(session: Session, caller: CallerContext, request_id: UUID) -> ApprovalView:
@@ -345,9 +377,15 @@ def _record(
     action: str,
     caller: CallerContext | None,
     now: datetime,
+    *,
+    run_id: UUID | None = None,
 ) -> None:
-    """Staff history and the audit record. No caller means that the system acted."""
+    """Staff history and the audit record. No caller means that the system acted.
+
+    With `run_id` the AI acted for the caller, and both records say so.
+    """
     actor_user_id = caller.user_id if caller else None
+    by_ai = {"run_id": str(run_id)} if run_id else {}
     session.add(
         CaseEvent(
             case_id=request.case_id,
@@ -359,20 +397,28 @@ def _record(
                 "approval_id": str(request.id),
                 "action": request.action_type,
                 "status": request.status.value,
-            },
+            }
+            | by_ai,
         )
     )
     session.flush()  # before the status change it causes
-    record_audit(session, request, action, actor_user_id)
+    record_audit(session, request, action, actor_user_id, run_id=run_id)
 
 
 def record_audit(
-    session: Session, request: ApprovalRequest, action: str, actor_user_id: UUID | None
+    session: Session,
+    request: ApprovalRequest,
+    action: str,
+    actor_user_id: UUID | None,
+    *,
+    run_id: UUID | None = None,
 ) -> None:
     """Identifiers, amounts, states and codes only: never the reason or the note."""
     run = {"attempt": request.attempts} if request.attempts else {}
     if request.failure_code:
         run["failure_code"] = request.failure_code
+    if run_id:
+        run |= {"asked_by": "ai", "run_id": str(run_id)}
     audit.record(
         session,
         action=action,
@@ -474,6 +520,12 @@ def get_request(session: Session, caller: CallerContext, request_id: UUID) -> Ap
     if denial:
         raise denial
     return ApprovalView(request=request, now=case_repository.clock(session))
+
+
+def context_of(session: Session, requests: Sequence[ApprovalRequest]) -> dict[UUID, RequestContext]:
+    """By the ID of the request. Only for requests that the caller may read."""
+    runs = draft_repository.runs_that_asked(session, [request.id for request in requests])
+    return {request.id: RequestContext(run_id=runs.get(request.id)) for request in requests}
 
 
 def _record_read(

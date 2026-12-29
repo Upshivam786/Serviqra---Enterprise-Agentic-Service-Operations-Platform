@@ -53,6 +53,7 @@ def apply_once[T](
     deny_access: Callable[[CallerContext, CaseFacts], DomainError | None],
     change: Callable[[CallerContext], T],
     result_of: Callable[[Case, T], dict[str, Any]],
+    by: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """The result of `change`, or the saved one if this call was applied before.
 
@@ -89,7 +90,7 @@ def apply_once[T](
             result = saved.result
         outcome = REPEATED if saved else SUCCEEDED
         if tool is not None:
-            record_call(session, tool, current.user_id, request_id, outcome)
+            record_call(session, tool, current.user_id, request_id, outcome, by=by)
     return result, outcome
 
 
@@ -106,8 +107,19 @@ def _check_access(
         raise CaseNotFoundError
 
 
-def record_call(session: Session, tool: str, user_id: UUID, request_id: UUID, outcome: str) -> None:
-    """Add the audit record of one call: `outcome` is a fixed word or an error code."""
+def record_call(
+    session: Session,
+    tool: str,
+    user_id: UUID,
+    request_id: UUID,
+    outcome: str,
+    *,
+    by: dict[str, str] | None = None,
+) -> None:
+    """Add the audit record of one call: `outcome` is a fixed word or an error code.
+
+    `by` names the agent and the run, if it was not code that acts for the person directly.
+    """
     known = session.get(User, user_id) is not None
     audit.record(
         session,
@@ -115,5 +127,5 @@ def record_call(session: Session, tool: str, user_id: UUID, request_id: UUID, ou
         entity_type="tool_call",
         entity_id=request_id,
         actor_user_id=user_id if known else None,
-        details={"tool": tool, "outcome": outcome},
+        details={"tool": tool, "outcome": outcome} | (by or {}),
     )

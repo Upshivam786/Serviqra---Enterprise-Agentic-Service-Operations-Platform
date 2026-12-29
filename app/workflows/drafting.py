@@ -30,8 +30,6 @@ from app.agents.answers import (
     Verdict,
 )
 from app.agents.case_view import (
-    READ_CASE,
-    SEARCH,
     CaseView,
     StepTools,
     ToolFailedError,
@@ -57,6 +55,7 @@ from app.services.drafts import (
 )
 from app.services.errors import NotFoundError, PermissionDeniedError
 from app.services.knowledge_search import FoundPassage
+from app.tools.agents import Agent
 from app.tools.runner import ToolRunner
 from app.workflows.checkpoints import CheckpointError, open_saver
 
@@ -315,7 +314,7 @@ class _Attempt:
 
     def _search(self, state: DraftState) -> DraftState:
         self._begin(DraftStep.SEARCH)
-        tools = StepTools(self._workflow.tools, self._claim.user_id, SEARCH)
+        tools = self._tools(Agent.KNOWLEDGE)
         questions = []
         for question in state["questions"]:
             found = tools.call("search_company_policy", question=question["text"])["results"]
@@ -458,6 +457,9 @@ class _Attempt:
             session.expunge_all()
             return found
 
+    def _tools(self, agent: Agent) -> StepTools:
+        return StepTools(self._workflow.tools, self._claim.user_id, agent, self._claim.run_id)
+
     def _fitting(
         self, view: CaseView, schema: type[BaseModel]
     ) -> Callable[[str], tuple[ChatRequest, bool]]:
@@ -474,7 +476,7 @@ class _Attempt:
         with_notes: bool = False,
         found: Sequence[FoundPassage] = (),
     ) -> CaseView:
-        tools = StepTools(self._workflow.tools, self._claim.user_id, READ_CASE)
+        tools = self._tools(Agent.INVESTIGATION)
         return read_case(
             tools,
             self._sessions,

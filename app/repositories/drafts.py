@@ -121,6 +121,14 @@ def lock_open_drafts(session: Session, case_id: UUID) -> Sequence[Draft]:
     ).all()
 
 
+def runs_that_asked(session: Session, request_ids: Collection[UUID]) -> dict[UUID, UUID]:
+    """The run of the AI behind each of these approval requests, if there is one."""
+    if not request_ids:
+        return {}
+    query = select(DraftRun.approval_request_id, DraftRun.id)
+    return dict(session.execute(query.where(DraftRun.approval_request_id.in_(request_ids))).all())
+
+
 # --- Drafts and decisions -------------------------------------------------------
 
 

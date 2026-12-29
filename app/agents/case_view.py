@@ -20,6 +20,7 @@ from app.services.case_policy import CallerContext
 from app.services.chat_request import ChatRequest
 from app.services.draft_limits import RunLimitError
 from app.services.drafts import ACCESS_LOST, AccessLostError
+from app.tools.agents import Agent
 from app.tools.registry import REGISTRY, Kind
 from app.tools.runner import ToolContext, ToolRunner
 from app.tools.schemas import Retry
@@ -28,8 +29,6 @@ MAX_MESSAGES = 20
 MAX_NOTES = 10
 MAX_CHARACTERS = 12_000
 
-READ_CASE = frozenset({"get_case_details", "get_order_status", "get_customer_profile"})
-SEARCH = frozenset({"search_company_policy"})
 _NO_ACCESS = {"case_not_found", "order_not_found", "forbidden"}
 
 
@@ -44,20 +43,21 @@ class ToolFailedError(Exception):
 
 @dataclass(frozen=True)
 class StepTools:
-    """The tools of one step, used by code as the person who asked. No model gets any."""
+    """The tools of one agent, used by code as the person who asked. No model gets any."""
 
     runner: ToolRunner
     user_id: UUID
-    allowed: frozenset[str]
+    agent: Agent
+    run_id: UUID | None = None
 
-    def __post_init__(self) -> None:
-        if any(REGISTRY[name].kind is not Kind.READ for name in self.allowed):
-            raise ValueError("the workflow may only read")
-
-    def call(self, name: str, **arguments: Any) -> dict[str, Any]:
-        if name not in self.allowed:
-            raise ValueError("this step may not use this tool")
-        answer = self.runner.call(ToolContext(self.user_id, uuid4()), name, arguments)
+    def call(
+        self, name: str, *, request_id: UUID | None = None, **arguments: Any
+    ) -> dict[str, Any]:
+        """`request_id` is needed for a tool that changes something, so that it does so once."""
+        context = ToolContext(self.user_id, request_id or uuid4(), self.agent, self.run_id)
+        if request_id is None and REGISTRY[name].kind is not Kind.READ:
+            raise ValueError("a change needs a request ID that stays the same")
+        answer = self.runner.call(context, name, arguments)
         if answer.error is None:
             return answer.result
         if answer.error.code in _NO_ACCESS:
