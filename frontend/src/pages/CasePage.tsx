@@ -5,6 +5,7 @@ import { ApiError, claimCase, type User } from '../api/client.ts'
 import { History } from '../cases/History.tsx'
 import { caseKey, isHidden, notesKey, useCase } from '../cases/load.ts'
 import { Messages, Written } from '../cases/Messages.tsx'
+import { LeftOver, Write } from '../cases/Write.tsx'
 import { nameOf } from '../cases/names.ts'
 import { CATEGORY, PRIORITY, STATUS, type CasePage as Page } from '../cases/words.ts'
 import { Heading } from '../Heading.tsx'
@@ -18,7 +19,7 @@ export function CasePage({ id, user }: { id: string; user: User }) {
   const found = useCase(id)
   const { data } = found
 
-  if (isHidden(found.error)) return <Hidden wasShown={data !== undefined} />
+  if (isHidden(found.error)) return <Hidden id={id} wasShown={data !== undefined} />
   if (!data) {
     return (
       <>
@@ -58,6 +59,7 @@ export function CasePage({ id, user }: { id: string; user: User }) {
         <Written text={shown.description} />
       </section>
       <Messages id={id} />
+      <Write shown={shown} user={user} />
       <History events={events} people={people} now={found.dataUpdatedAt} />
     </article>
   )
@@ -73,7 +75,8 @@ function BackToCases() {
   )
 }
 
-function Hidden({ wasShown }: { wasShown: boolean }) {
+function Hidden({ id, wasShown }: { id: string; wasShown: boolean }) {
+  const client = useQueryClient()
   return (
     <>
       <BackToCases />
@@ -83,6 +86,7 @@ function Hidden({ wasShown }: { wasShown: boolean }) {
           ? 'It changed meanwhile. A colleague may have it now.'
           : 'This case does not exist, or you may not see it.'}
       </p>
+      <LeftOver client={client} id={id} />
     </>
   )
 }

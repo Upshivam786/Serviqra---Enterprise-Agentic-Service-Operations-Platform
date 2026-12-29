@@ -3,10 +3,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Header, Query, status
 
 from app.api.v1.pagination import PageOffset
-from app.models import CaseStatus
+from app.models import CaseNote, CaseStatus, CaseVisibility
 from app.schemas.approval import ApprovalCreateRequest, ApprovalResponse, approval_response
 from app.schemas.case import (
     CaseAssignmentRequest,
@@ -34,7 +34,7 @@ from app.schemas.case import (
     staff_note_list_response,
 )
 from app.schemas.error import error_responses
-from app.security.dependencies import ApprovalRulesDep, CurrentCaller, SessionDep
+from app.security.dependencies import ApprovalRulesDep, CurrentCaller, SessionDep, SettingsDep
 from app.services import (
     approvals,
     case_assignment,
@@ -43,6 +43,7 @@ from app.services import (
     case_notes,
     case_people,
     case_policy,
+    note_requests,
 )
 from app.services import cases as case_service
 from app.services.errors import (
@@ -66,6 +67,7 @@ from app.services.errors import (
     NotClaimableError,
     NotRefundableError,
     OrderNotAvailableError,
+    RequestIdReusedError,
     RoleConflictError,
     StaleCaseError,
     TeamNotFoundError,
@@ -288,8 +290,39 @@ _NOTE_ERRORS = (
     CaseNotFoundError,
     CaseClosedError,
     ConcurrentUpdateError,
+    RequestIdReusedError,
     InvalidNoteTextError,
 )
+
+IdempotencyKey = Annotated[
+    UUID | None,
+    Header(
+        description="A new UUID for each text. If you send the same request again with the "
+        "same key, it is saved only once, and you get the first answer."
+    ),
+]
+
+
+def _add_note(
+    session: SessionDep,
+    caller: CurrentCaller,
+    settings: SettingsDep,
+    case_id: UUID,
+    body: str,
+    visibility: CaseVisibility,
+    key: UUID | None,
+) -> CaseNote:
+    if key is None:
+        return case_notes.add_note(session, caller, case_id, body=body, visibility=visibility)
+    return note_requests.add_note_once(
+        session,
+        caller,
+        case_id,
+        body=body,
+        visibility=visibility,
+        request_id=key,
+        hash_key=settings.tool_call_key,
+    )
 
 
 @router.get("/{case_id}/notes", responses=error_responses(RoleConflictError, CaseNotFoundError))
@@ -314,10 +347,17 @@ def list_notes(
     responses=error_responses(*_NOTE_ERRORS),
 )
 def add_reply(
-    case_id: UUID, body: CaseNoteRequest, caller: CurrentCaller, session: SessionDep
+    case_id: UUID,
+    body: CaseNoteRequest,
+    caller: CurrentCaller,
+    session: SessionDep,
+    settings: SettingsDep,
+    idempotency_key: IdempotencyKey = None,
 ) -> CustomerNoteResponse | StaffNoteResponse:
     """Write to the customer, or as the customer. Everyone who can see the case can read it."""
-    return note_response(caller, case_notes.add_reply(session, caller, case_id, body=body.body))
+    visibility = CaseVisibility.CUSTOMER
+    note = _add_note(session, caller, settings, case_id, body.body, visibility, idempotency_key)
+    return note_response(caller, note)
 
 
 @router.post(
@@ -326,10 +366,16 @@ def add_reply(
     responses=error_responses(*_NOTE_ERRORS),
 )
 def add_internal_note(
-    case_id: UUID, body: CaseNoteRequest, caller: CurrentCaller, session: SessionDep
+    case_id: UUID,
+    body: CaseNoteRequest,
+    caller: CurrentCaller,
+    session: SessionDep,
+    settings: SettingsDep,
+    idempotency_key: IdempotencyKey = None,
 ) -> StaffNoteResponse:
     """Write to colleagues. Only staff may, and only staff can read it."""
-    note = case_notes.add_internal_note(session, caller, case_id, body=body.body)
+    visibility = CaseVisibility.INTERNAL
+    note = _add_note(session, caller, settings, case_id, body.body, visibility, idempotency_key)
     return StaffNoteResponse.model_validate(note)
 
 

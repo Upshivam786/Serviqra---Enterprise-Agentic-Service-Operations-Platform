@@ -112,7 +112,9 @@ def main() -> None:
         case_notes.add_reply(session, callers["customer"], talk.id, body=f"See {MARKUP}\nThanks")
         case_notes.add_reply(session, callers["writer"], talk.id, body="We are looking into it.")
         case_notes.add_internal_note(session, callers["manager"], talk.id, body="Known fault.")
-    print("Sample accounts and 61 cases are ready.")
+        for name in ("both", "lost", "closed", "moved", "keyboard", "light", "dark", "marked"):
+            case(f"Writing: {name}", "Repairs", "writer", CaseStatus.IN_PROGRESS)
+    print("Sample accounts and 69 cases are ready.")
 
 
 main()

@@ -36,20 +36,21 @@ class NotePage:
 
 def add_reply(session: Session, caller: CallerContext, case_id: UUID, *, body: str) -> CaseNote:
     """A note the customer can read, written by them or by staff."""
-    return _add_note(session, caller, case_id, body, CaseVisibility.CUSTOMER)
+    return add_note(session, caller, case_id, body=body, visibility=CaseVisibility.CUSTOMER)
 
 
 def add_internal_note(
     session: Session, caller: CallerContext, case_id: UUID, *, body: str
 ) -> CaseNote:
     """A note only staff can read. It changes nothing a customer can see."""
-    return _add_note(session, caller, case_id, body, CaseVisibility.INTERNAL)
+    return add_note(session, caller, case_id, body=body, visibility=CaseVisibility.INTERNAL)
 
 
-def _add_note(
+def add_note(
     session: Session,
     caller: CallerContext,
     case_id: UUID,
+    *,
     body: str,
     visibility: CaseVisibility,
 ) -> CaseNote:

@@ -3087,7 +3087,10 @@ export interface operations {
     add_reply_api_v1_cases__case_id__replies_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A new UUID for each text. If you send the same request again with the same key, it is saved only once, and you get the first answer. */
+                "idempotency-key"?: string | null;
+            };
             path: {
                 case_id: string;
             };
@@ -3158,7 +3161,10 @@ export interface operations {
     add_internal_note_api_v1_cases__case_id__internal_notes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A new UUID for each text. If you send the same request again with the same key, it is saved only once, and you get the first answer. */
+                "idempotency-key"?: string | null;
+            };
             path: {
                 case_id: string;
             };

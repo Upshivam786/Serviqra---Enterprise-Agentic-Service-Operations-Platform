@@ -4,6 +4,7 @@
  */
 import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { ApiError, endSession, get, startSession, type User } from './api/client.ts'
+import { unsentOf } from './cases/unsent.ts'
 
 export type Session =
   | { state: 'in'; user: User }
@@ -65,7 +66,11 @@ export function followOtherTabs(client: QueryClient): () => void {
 export function useSession() {
   return useQuery({
     queryKey: KEY,
-    queryFn: ({ signal }) => read(signal),
+    queryFn: async ({ client, signal }) => {
+      const session = await read(signal)
+      keepUnsent(client, session)
+      return session
+    },
     staleTime: Infinity,
     gcTime: Infinity,
   })
@@ -104,7 +109,14 @@ export async function signOut(client: QueryClient) {
 
 function forget(client: QueryClient, session: Session) {
   dropData(client)
+  keepUnsent(client, session)
   client.setQueryData<Session>(KEY, session)
+}
+
+/** Unsent texts wait for the same person only, after a session that ended by itself. */
+function keepUnsent(client: QueryClient, session: Session) {
+  if (session.state === 'out' && session.why === 'ended') return
+  unsentOf(client).keepOnlyFor(session.state === 'in' ? session.user.id : null)
 }
 
 /** Everything but the session. Also called once no page is left that could ask again. */
