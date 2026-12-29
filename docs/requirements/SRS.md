@@ -542,6 +542,6 @@ Added while building slices 4 and 5, and approved on 29 December 2026:
 - **D93, replies and notes sent twice:** a request may carry an `Idempotency-Key`, a UUID that the client chooses. The rules and the table are those of D36, so there is no migration, and a key counts only for its own user. A repeat is not recorded as a tool call. Requests without a key work as before. After a 503 the API cannot promise that nothing was saved, so the app says that it does not know, and that sending the same text again is safe.
 - **D94, sample cases:** the command `sample-cases` adds 12 invented cases, a sample agent and a sample manager. It needs an administrator's password, is refused in production, and changes nothing that exists. It also adds three invented customers with logins that nobody can use, and marks them as synthetic, so their cases may go to a model (D62).
 
-Added while building slices 6 and 7, on 29 December 2026. **D95 waits for the owner's confirmation:**
+Added while building slices 6 and 7. The owner approved it on 29 December 2026:
 
 - **D95, reading drafts in the app:** the case page loads the newest draft by itself, for everyone who may read it. For administrators and auditors this adds two more records whenever they open a case, one for the list and one for the draft. Earlier drafts are not shown. Only the page of the assigned agent asks again while a draft is made.
