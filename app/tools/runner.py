@@ -5,8 +5,6 @@ Nothing in the arguments, or in any text a tool reads, can change who is
 calling, which tool runs or what is allowed.
 """
 
-import hashlib
-import hmac
 import json
 import logging
 import time
@@ -164,7 +162,9 @@ class ToolRunner:
                     caller,
                     tool=tool.name,
                     request_id=context.request_id,
-                    input_hash=self._hash(tool, inputs),
+                    input_hash=tool_calls.input_hash(
+                        self._hash_key, tool.name, inputs.model_dump(mode="json")
+                    ),
                     case_id=inputs.case_id,
                     deny_access=lambda who, case: tool.deny_access(who, case, inputs),
                     change=lambda who: tool.change(session, who, self._rules, inputs),
@@ -173,11 +173,6 @@ class ToolRunner:
             except Exception:
                 session.rollback()
                 raise
-
-    def _hash(self, tool: WriteTool, inputs: ToolInput) -> str:
-        """Tells whether a repeat asks for the same thing, without storing what was asked."""
-        content = json.dumps([tool.name, inputs.model_dump(mode="json")], sort_keys=True)
-        return hmac.new(self._hash_key, content.encode(), hashlib.sha256).hexdigest()
 
     def _record_failure(self, context: ToolContext, tool: str, code: str) -> None:
         """In a transaction of its own, because the call's was rolled back."""

@@ -2,34 +2,11 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import type { User } from '../api/client.ts'
-import type { StaffCase } from '../cases/words.ts'
+import { sample } from '../test/samples.ts'
 import { agent, fakeApi, json, open, refusal, signedOut, type Reply } from '../test/setup.tsx'
 
 const ME = 'GET /api/v1/auth/me'
 const CASES = 'GET /api/v1/cases'
-
-function sample(n: number, changes: Partial<StaffCase> = {}): StaffCase {
-  return {
-    id: `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`,
-    case_number: `CASE-${String(n).padStart(6, '0')}`,
-    order_id: null,
-    subject: `Sample ${n}`,
-    description: 'The text of the case',
-    category: 'refunds_returns',
-    status: 'open',
-    version: 1,
-    created_at: '2026-01-05T10:00:00Z',
-    updated_at: '2026-01-05T10:00:00Z',
-    resolved_at: null,
-    closed_at: null,
-    customer_id: '00000000-0000-0000-0000-00000000000c',
-    created_by_user_id: '00000000-0000-0000-0000-00000000000c',
-    team_id: null,
-    assigned_to_user_id: null,
-    priority: 'medium',
-    ...changes,
-  }
-}
 
 function start(path: string, answer: (url: URL) => Reply, roles: User['roles'] = ['support_agent']) {
   const requests = fakeApi({ [ME]: () => json({ ...agent, roles }), [CASES]: answer })
@@ -51,7 +28,10 @@ test('shows the cases as a table, and texts only as text', async () => {
   expect(within(row).getByText('In progress')).toBeVisible()
   expect(within(row).getByText('High')).toBeVisible()
   expect(row.querySelector('time')!.dateTime).toBe('2026-01-05T10:00:00Z')
-  expect(row.querySelectorAll('img, a')).toHaveLength(0)
+  // The only link leads to the case, and not to what a customer wrote.
+  expect(row.querySelectorAll('img')).toHaveLength(0)
+  const links = [...row.querySelectorAll('a')].map((link) => link.getAttribute('href'))
+  expect(links).toEqual([`/cases/${sample(2).id}`])
   expect(screen.queryByText('The text of the case')).toBeNull()
   expect(screen.getByRole('status').textContent).toBe('1 case')
 })

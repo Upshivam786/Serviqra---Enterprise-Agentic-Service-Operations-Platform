@@ -109,7 +109,7 @@ export function Cases({ user }: { user: User }) {
           />
         )}
         {cases.isPending && <GreyRows />}
-        {rows && rows.length > 0 && <Table rows={rows} now={cases.dataUpdatedAt} />}
+        {rows && rows.length > 0 && <Table rows={rows} now={cases.dataUpdatedAt} from={`?${search}`} />}
         {rows?.length === 0 && total > 0 && (
           <p>
             This page is empty by now.{' '}
@@ -207,7 +207,7 @@ function GreyRows() {
 }
 
 /** The roles are written out, because the narrow layout would otherwise take them away. */
-function Table({ rows, now }: { rows: StaffCase[]; now: number }) {
+function Table({ rows, now, from }: { rows: StaffCase[]; now: number; from: string }) {
   return (
     <table role="table">
       <caption className="for-readers">Cases, newest first</caption>
@@ -227,7 +227,10 @@ function Table({ rows, now }: { rows: StaffCase[]; now: number }) {
               {row.case_number}
             </th>
             <td role="cell" className="subject">
-              {row.subject}
+              {/* The way back keeps the filters. */}
+              <Link to={`/cases/${row.id}`} state={{ from }}>
+                {row.subject}
+              </Link>
             </td>
             <td role="cell">{STATUS[row.status]}</td>
             <td role="cell">{PRIORITY[row.priority]}</td>

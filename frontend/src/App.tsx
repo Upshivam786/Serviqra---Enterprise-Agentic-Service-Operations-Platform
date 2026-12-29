@@ -9,9 +9,11 @@ import {
   Routes,
   useNavigate,
   useOutletContext,
+  useParams,
 } from 'react-router'
 import type { User } from './api/client.ts'
 import { Heading } from './Heading.tsx'
+import { CasePage } from './pages/CasePage.tsx'
 import { Cases } from './pages/Cases.tsx'
 import { SignIn } from './pages/SignIn.tsx'
 import { followOtherTabs, signOut, useSession } from './session.ts'
@@ -25,6 +27,7 @@ export function App({ client }: { client: QueryClient }) {
         <Route element={<SignedIn />}>
           <Route index element={<Navigate to="/cases" replace />} />
           <Route path="/cases" element={<CasesPage />} />
+          <Route path="/cases/:id" element={<OneCase />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
@@ -69,6 +72,12 @@ function SignedIn() {
 
 function CasesPage() {
   return <Cases user={useOutletContext<User>()} />
+}
+
+function OneCase() {
+  const { id = '' } = useParams()
+  // The key: another case is another page, with nothing left of this one.
+  return <CasePage key={id} id={id} user={useOutletContext<User>()} />
 }
 
 function Header({ user }: { user: User }) {

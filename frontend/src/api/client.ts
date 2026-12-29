@@ -37,7 +37,11 @@ export class ApiError extends Error {
 async function request(
   method: 'GET' | 'POST' | 'DELETE',
   path: string,
-  { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+  {
+    body,
+    signal,
+    headers,
+  }: { body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
 ): Promise<unknown> {
   const timeout = AbortSignal.timeout(TIMEOUT_MS)
   try {
@@ -47,7 +51,7 @@ async function request(
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
@@ -71,16 +75,47 @@ async function failure(response: Response): Promise<ApiError> {
   )
 }
 
+type Params = Record<string, string>
+
+/** Puts IDs into an address such as `/cases/{case_id}`. */
+function fill(path: string, params: Params = {}): string {
+  return path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name]))
+}
+
 export async function get<P extends GetPath>(
   path: P,
-  { query, signal }: { query?: Query<P>; signal?: AbortSignal } = {},
+  options: { params?: Params; query?: Query<P>; signal?: AbortSignal } = {},
 ): Promise<Answer<P>> {
+  const { params, query, signal } = options
   const search = new URLSearchParams()
   for (const [name, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null) search.set(name, String(value))
   }
-  const address = search.size ? `${path}?${search}` : path
+  const filled = fill(path, params)
+  const address = search.size ? `${filled}?${search}` : filled
   return (await request('GET', address, { signal })) as Answer<P>
+}
+
+const CLAIM = '/api/v1/cases/{case_id}/claim' satisfies keyof paths
+
+export async function claimCase(caseId: string): Promise<void> {
+  await request('POST', fill(CLAIM, { case_id: caseId }))
+}
+
+const WRITE = {
+  reply: '/api/v1/cases/{case_id}/replies',
+  internal: '/api/v1/cases/{case_id}/internal-notes',
+} as const satisfies Record<string, keyof paths>
+
+/** Sent again with the same key and text, it is saved only once. */
+export async function addNote(
+  caseId: string,
+  note: { kind: keyof typeof WRITE; text: string; key: string },
+): Promise<void> {
+  await request('POST', fill(WRITE[note.kind], { case_id: caseId }), {
+    body: { body: note.text },
+    headers: { 'Idempotency-Key': note.key },
+  })
 }
 
 const SESSION = '/api/v1/auth/session' satisfies keyof paths

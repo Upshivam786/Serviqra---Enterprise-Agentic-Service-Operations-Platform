@@ -399,7 +399,7 @@ def test_openapi_documents_the_error_codes(client):
         assert documented_codes(client, "post", f"{CASES}/{{case_id}}/{route}") == {
             "403": {"forbidden", "role_conflict"},
             "404": {"case_not_found"},
-            "409": {"case_closed", "concurrent_update"},
+            "409": {"case_closed", "concurrent_update", "request_id_reused"},
             "422": {"invalid_note_text"},
         }
     assert documented_codes(client, "get", f"{CASES}/{{case_id}}/notes") == {

@@ -29,26 +29,28 @@ from app.services.errors import CaseNotFoundError, InvalidNoteTextError
 
 @dataclass(frozen=True)
 class NotePage:
+    case: Case
     notes: Sequence[CaseNote]
     total: int  # of the notes this caller may read, never of all notes
 
 
 def add_reply(session: Session, caller: CallerContext, case_id: UUID, *, body: str) -> CaseNote:
     """A note the customer can read, written by them or by staff."""
-    return _add_note(session, caller, case_id, body, CaseVisibility.CUSTOMER)
+    return add_note(session, caller, case_id, body=body, visibility=CaseVisibility.CUSTOMER)
 
 
 def add_internal_note(
     session: Session, caller: CallerContext, case_id: UUID, *, body: str
 ) -> CaseNote:
     """A note only staff can read. It changes nothing a customer can see."""
-    return _add_note(session, caller, case_id, body, CaseVisibility.INTERNAL)
+    return add_note(session, caller, case_id, body=body, visibility=CaseVisibility.INTERNAL)
 
 
-def _add_note(
+def add_note(
     session: Session,
     caller: CallerContext,
     case_id: UUID,
+    *,
     body: str,
     visibility: CaseVisibility,
 ) -> CaseNote:
@@ -159,9 +161,9 @@ def latest_notes(
     """The newest notes of one visibility, oldest first, without those saved later on."""
     case = _viewable(session, caller, case_id, {"limit": limit, "latest": True})
     if visibility not in case_policy.visible_visibilities(caller, CaseFacts.of(case)):
-        return NotePage(notes=[], total=0)
+        return NotePage(case=case, notes=[], total=0)
     notes, total = case_repository.latest_notes(session, case_id, visibility, limit, up_to_seq)
-    return NotePage(notes=notes, total=total)
+    return NotePage(case=case, notes=notes, total=total)
 
 
 def list_notes(
@@ -170,7 +172,7 @@ def list_notes(
     case = _viewable(session, caller, case_id, {"limit": limit, "offset": offset})
     visible = case_policy.visible_visibilities(caller, CaseFacts.of(case))
     notes, total = case_repository.list_notes(session, case_id, visible, limit, offset)
-    return NotePage(notes=notes, total=total)
+    return NotePage(case=case, notes=notes, total=total)
 
 
 def _viewable(session: Session, caller: CallerContext, case_id: UUID, details: dict) -> Case:

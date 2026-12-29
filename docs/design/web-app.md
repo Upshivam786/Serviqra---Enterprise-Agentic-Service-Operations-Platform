@@ -125,7 +125,7 @@ These are the rules of the API today. For a case someone may not see, the API an
 ```
 
 - **Who:** staff who may see the case. The box for writing appears only for the assigned agent and managers, and not on a closed case.
-- **Endpoints:** `GET /cases/{id}`, `GET /cases/{id}/notes`, `POST /cases/{id}/replies`, `POST /cases/{id}/internal-notes`. Names of people and of the customer are **missing** (M2).
+- **Endpoints:** `GET /cases/{id}`, `GET /cases/{id}/notes`, `POST /cases/{id}/replies`, `POST /cases/{id}/internal-notes`. Both answers name the people in them (M2).
 - **Reply or note:** they differ in colour, in label and in the words on the button ("Send to customer", "Save for colleagues"). A new page always starts with "Internal note", because that mistake is harmless.
 - Notes come oldest first, at most 100 at once. The app loads the last page first, and "Show earlier" for the rest.
 
@@ -135,8 +135,10 @@ These are the rules of the API today. For a case someone may not see, the API an
 | Empty | "No messages yet." The description is always there |
 | 404 | "This case does not exist, or you may not see it." |
 | 409 `case_closed` | "The case was closed meanwhile." The text stays, to be copied |
-| 409 `concurrent_update`, 503 | "Nothing was saved. Try again." The text stays |
-| Sending, and the answer is lost | "We do not know whether it was sent." The messages are loaded again before a second try, because replies have no protection against being sent twice (M5) |
+| 409 `concurrent_update` | "Nothing was saved. Try again." The text stays |
+| 503, 5xx, or the answer is lost | "We do not know whether it was saved." The messages are loaded again before a second try. The same text sent again has the same key, so it is saved only once (M5) |
+| The case is hidden or may not be written on any more | Says so. The text stays, to be copied |
+| Session ended | After signing in again, the text is still there, for the same person only, and as an internal note |
 
 ### 4.4 AI draft, on the case page
 
@@ -234,7 +236,7 @@ These are the rules of the API today. For a case someone may not see, the API an
 | M5 | Protection against sending a reply twice | A header `Idempotency-Key`, with the rules of D36 | Replies outside a draft. Accepting a draft is already safe |
 | M6 | When a draft expires. The rule of 7 days is only in the code | `expires_at` in the answer of a draft | AI draft |
 
-M1, M3 and M4 are built. M1 to M4 come before the first real use. M5 is recommended, because a lost connection is common in browsers. M6 is small: without it, the app shows no expiry.
+M1 to M5 are built. M1 to M4 come before the first real use. M6 is small: without it, the app shows no expiry.
 
 Not missing: the app knows who is assigned from the case and `GET /auth/me`, so it can hide buttons without a new route.
 
@@ -291,8 +293,8 @@ Each is one pull request with its own tests.
 | 1 (built) | Session cookie, signing out, limit on failed sign-ins (M3, M4) | Yes |
 | 2 (built) | Frame of the app: addresses, types from the API, security headers, tests in CI, sign-in screen | No |
 | 3 (built) | Case list with filters (M1) | Yes |
-| 4 | Case page, reading, with names (M2) | Yes |
-| 5 | Writing replies and internal notes (M5) | Yes |
+| 4 (built) | Case page, reading, with names (M2) | Yes |
+| 5 (built) | Writing replies and internal notes (M5) | Yes |
 | 6 | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |
 | 7 | Edit, preview, both warnings, confirm and send | No |
 | 8 | All browser tests, accessibility by hand, serving the app from Docker | No |

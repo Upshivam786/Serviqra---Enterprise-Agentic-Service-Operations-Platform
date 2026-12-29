@@ -156,7 +156,7 @@ class ConcurrentUpdateError(ConflictError):
 
 
 class RequestIdReusedError(ConflictError):
-    """A tool call repeats an earlier request ID with another tool or other inputs."""
+    """A call repeats an earlier request ID, but asks for something else (D36)."""
 
     code = "request_id_reused"
     message = "This request ID was already used for something else."

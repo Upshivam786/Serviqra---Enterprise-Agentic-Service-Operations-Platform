@@ -1,0 +1,109 @@
+{
+  "customers": [
+    {"id": "5a3c1f00-0000-4000-8000-000000000001", "name": "Sample Customer Asha", "email": "sample-customer-1@example.com"},
+    {"id": "5a3c1f00-0000-4000-8000-000000000002", "name": "Sample Customer Ben", "email": "sample-customer-2@example.com"},
+    {"id": "5a3c1f00-0000-4000-8000-000000000003", "name": "Sample Customer Chloe", "email": "sample-customer-3@example.com"}
+  ],
+  "cases": [
+    {
+      "customer": 1, "subject": "My parcel has not arrived", "category": "orders_delivery", "priority": "high", "queue": "agent",
+      "description": "I ordered a desk lamp two weeks ago. The tracking page has said \"on its way\" for eight days.\n\nCan you find out where it is?",
+      "steps": [
+        ["status", "in_progress"],
+        ["reply", "Hello, thank you for writing. I am asking the carrier and will write to you tomorrow."],
+        ["note", "The carrier has not scanned the parcel since the sorting centre. I opened a search there."],
+        ["customer", "Thank you. I need the lamp before the weekend, if that is possible."],
+        ["manager_note", "If the search finds nothing by Friday, please offer a new delivery."]
+      ]
+    },
+    {
+      "customer": 2, "subject": "Kettle arrived with a crack", "category": "refunds_returns", "priority": "medium", "queue": "agent",
+      "description": "The box looked fine, but the kettle inside has a crack near the handle. I have not used it.",
+      "steps": [
+        ["status", "in_progress"],
+        ["reply", "I am sorry about that. Could you send us a short description of the crack, and the date of the delivery?"],
+        ["status", "waiting_for_customer"]
+      ]
+    },
+    {
+      "customer": 3, "subject": "Can I return shoes that I wore once?", "category": "refunds_returns", "priority": "low", "queue": "team",
+      "description": "I wore them inside for an hour, and they are too small. The box is still here.",
+      "steps": []
+    },
+    {
+      "customer": 1, "subject": "Wrong address on my invoice", "category": "billing_payments", "priority": "medium", "queue": "team",
+      "description": "The invoice shows my old address. My employer only accepts the new one. Please send me a corrected invoice.",
+      "steps": [
+        ["customer", "I forgot to say: I need it before the end of the month."]
+      ]
+    },
+    {
+      "customer": 2, "subject": "I cannot sign in any more", "category": "account_access", "priority": "critical", "queue": "team",
+      "description": "Since this morning my password is refused. I did not change it. I am worried that somebody else did.",
+      "steps": [
+        ["manager_note", "Please take this one first."]
+      ]
+    },
+    {
+      "customer": 3, "subject": "Do you have shops?", "category": "general_inquiry", "priority": "low", "queue": "none",
+      "description": "I would like to see a sofa before I buy it. Is there a shop near me?",
+      "steps": []
+    },
+    {
+      "customer": 1, "subject": "I was charged twice", "category": "billing_payments", "priority": "high", "queue": "agent",
+      "description": "My bank shows the same amount twice for one order, both on the same day.",
+      "steps": [
+        ["status", "in_progress"],
+        ["note", "Both payments show up on our side as well. I may not decide this alone."],
+        ["reply", "I can see both payments. A colleague who may correct this is looking at it now."],
+        ["escalate", "Two payments for one order. This needs a decision by a manager."]
+      ]
+    },
+    {
+      "customer": 2, "subject": "How do I change my email address?", "category": "account_access", "priority": "low", "queue": "agent",
+      "description": "I have a new email address and want to get your messages there.",
+      "steps": [
+        ["status", "in_progress"],
+        ["reply", "You can change it on the page of your account, under \"Contact\". You then get a message at the new address and confirm it there."],
+        ["customer", "Found it, thank you."],
+        ["resolve", "The customer changed the address on the page of their account."]
+      ]
+    },
+    {
+      "customer": 3, "subject": "Exchange for a larger size", "category": "refunds_returns", "priority": "medium", "queue": "agent",
+      "description": "The jacket is too small. Can I have the same one in a larger size?",
+      "steps": [
+        ["status", "in_progress"],
+        ["reply", "Yes. Please send the jacket back with the label from the box. We send the larger one as soon as it arrives."],
+        ["customer", "The new jacket is here, and it fits."],
+        ["resolve", "Exchanged for a larger size. The customer has the new jacket."],
+        ["close"]
+      ]
+    },
+    {
+      "customer": 1, "subject": "The app closes when I open my orders", "category": "technical_support", "priority": "high", "queue": "agent",
+      "description": "It happens every time, since the last update. The rest of the app works.",
+      "steps": [
+        ["note", "Two more people reported this today."]
+      ]
+    },
+    {
+      "customer": 2, "subject": "What does <b>pending</b> mean?", "category": "orders_delivery", "priority": "low", "queue": "agent",
+      "description": "Your page shows this text exactly as here: <b>pending</b> <script>alert(1)</script>\nIs something wrong with my order?\n\nThe page: https://example.com/orders",
+      "steps": [
+        ["status", "in_progress"],
+        ["note", "The signs are part of what the customer wrote. The app must show them as plain text."]
+      ]
+    },
+    {
+      "customer": 3, "subject": "One cup is missing from the set", "category": "orders_delivery", "priority": "medium", "queue": "agent",
+      "description": "I ordered a set of six cups. There are five in the box.",
+      "steps": [
+        ["status", "in_progress"],
+        ["reply", "Sorry about that. Shall we send you the missing cup, or would you like to return the set?"],
+        ["status", "waiting_for_customer"],
+        ["customer", "Please send the missing cup."]
+      ]
+    }
+  ]
+}

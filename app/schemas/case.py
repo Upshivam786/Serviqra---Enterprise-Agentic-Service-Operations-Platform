@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.models.case import MAX_REASON_LENGTH, MAX_SUBJECT_LENGTH, MAX_TEXT_LENGTH
 from app.services import case_policy
+from app.services.case_people import CasePerson
 from app.services.case_policy import CallerContext
 
 
@@ -108,6 +109,16 @@ class CaseNoteRequest(BaseModel):
     body: str = Field(max_length=MAX_TEXT_LENGTH)
 
 
+class CasePersonResponse(BaseModel):
+    """Somebody on the case, for staff only (D5)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID = Field(description="The user ID, as in the case, its history and its notes")
+    kind: Literal["customer", "staff"]
+    name: str | None = Field(description="null for the customer, if you may not know who it is")
+
+
 class CustomerNoteResponse(BaseModel):
     id: UUID
     created_at: datetime
@@ -133,6 +144,7 @@ class StaffNoteResponse(BaseModel):
 class StaffNoteListResponse(BaseModel):
     items: list[StaffNoteResponse]
     total: int
+    people: list[CasePersonResponse]
 
 
 class CustomerCaseEventResponse(BaseModel):
@@ -215,6 +227,12 @@ class StaffCaseDetailResponse(BaseModel):
     events: list[StaffCaseEventResponse]
 
 
+class StaffCasePageResponse(StaffCaseDetailResponse):
+    """With names. Only for the route: the tool that AI agents use gets none."""
+
+    people: list[CasePersonResponse]
+
+
 class StaffCaseListResponse(BaseModel):
     items: list[StaffCaseResponse]
     total: int
@@ -267,6 +285,16 @@ def case_detail_response(
     )
 
 
+def case_page_response(
+    detail: StaffCaseDetailResponse, people: Sequence[CasePerson]
+) -> StaffCasePageResponse:
+    return StaffCasePageResponse(case=detail.case, events=detail.events, people=_people(people))
+
+
+def _people(people: Sequence[CasePerson]) -> list[CasePersonResponse]:
+    return [CasePersonResponse.model_validate(person) for person in people]
+
+
 def note_response(
     caller: CallerContext, note: CaseNote
 ) -> CustomerNoteResponse | StaffNoteResponse:
@@ -280,10 +308,16 @@ def note_response(
     )
 
 
-def note_list_response(
+def customer_note_list_response(
     caller: CallerContext, notes: Sequence[CaseNote], total: int
-) -> CustomerNoteListResponse | StaffNoteListResponse:
-    items = [note_response(caller, note) for note in notes]
-    if case_policy.sees_internal_fields(caller):
-        return StaffNoteListResponse(items=items, total=total)
-    return CustomerNoteListResponse(items=items, total=total)
+) -> CustomerNoteListResponse:
+    return CustomerNoteListResponse(
+        items=[note_response(caller, note) for note in notes], total=total
+    )
+
+
+def staff_note_list_response(
+    notes: Sequence[CaseNote], total: int, people: Sequence[CasePerson]
+) -> StaffNoteListResponse:
+    items = [StaffNoteResponse.model_validate(note) for note in notes]
+    return StaffNoteListResponse(items=items, total=total, people=_people(people))

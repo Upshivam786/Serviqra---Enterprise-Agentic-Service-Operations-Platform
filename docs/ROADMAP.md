@@ -1,6 +1,6 @@
 # Roadmap
 
-What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and most of Phase 5, in the order it should be built. Status as of 28 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
+What remains of the [SRS](requirements/SRS.md) after Phases 3 and 4 and most of Phase 5, in the order it should be built. Status as of 29 December 2026; [SRS section 11](requirements/SRS.md#11-implementation-status) has the details.
 
 Each incomplete requirement is listed once, in the phase that **completes** it. Some of its groundwork may come earlier. Requirements already complete are not listed.
 
@@ -74,13 +74,15 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Goal:** a support agent signs in, finds a case, reads it, asks for an AI draft, checks and edits it, and decides, all in the browser. Managers, administrators and auditors can read.
 
-It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D91.
+It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D94.
 
-**Built:** slices 1 to 3, which are the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, and the case list with filters. Next is slice 4, the case page.
+**Built:** slices 1 to 5: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, and writing replies and internal notes. Next are slices 6 and 7, the AI drafts.
+
+**Not tried by a person yet** (29 December 2026). The owner decided to build slices 6 and 7 first. The command `sample-cases` adds invented cases for trying the screens, and what that shows is still to be recorded here.
 
 **Depends on:** Phase 2 for cases, and the drafts of Phase 5.
 
-**You provide:** one support agent, or someone in that role, who tries the screens before slice 6.
+**You provide:** one support agent, or someone in that role, who tries the screens. This was planned before slice 6 and is still open.
 
 **Done when:** in browser tests, an agent finds a case, asks for a draft, edits it, sees both warnings, confirms and sends it, and the customer has exactly that text; every role sees only what it may; and the screens pass the accessibility checks.
 
@@ -110,7 +112,7 @@ The last five are already true of everything built so far. They are listed here 
 
 **Depends on:** Phase 3 for approvals, and Phase 5 for working, measured agents.
 
-**You provide:** which tools each agent may use, whose permissions an agent has when it works for a customer, how long conversations and memory are kept, and how long saved tool calls (`tool_calls`) are kept. Until that is decided, no saved call is deleted (D36). Once its row is deleted, a repeated call would be applied again.
+**You provide:** which tools each agent may use, whose permissions an agent has when it works for a customer, how long conversations and memory are kept, and how long saved tool calls (`tool_calls`) are kept. Until that is decided, no saved call is deleted (D36). Once its row is deleted, a repeated call would be applied again. Replies and notes of the web app have a row there too (D93).
 
 **Done when:** the refund workflow in SRS section 6.2 runs from request to outcome with a manager's approval in the middle, including across a restart; a rejected request changes nothing; no test can make an agent exceed its user's permissions or reveal another customer's data; and old memory is removed after the set period.
 

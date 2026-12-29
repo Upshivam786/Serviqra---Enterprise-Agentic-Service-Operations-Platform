@@ -1,12 +1,17 @@
-"""Applying a tool call at most once, and recording every call (D36).
+"""Applying a call at most once, and recording every call of a tool (D36).
 
 A call that changes something is identified by its user and a request ID that
 the server chooses. The change, its history, its audit records and the
 `tool_calls` row are saved in one transaction. So either all of it exists and
 a repeat gets the first result, or none of it does and the call can be repeated.
+
+The same rules hold for notes sent to the API with an `Idempotency-Key`. There the
+client chooses the ID, which counts only for its own user.
 """
 
+import hashlib
 import hmac
+import json
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -31,11 +36,17 @@ from app.services.errors import (
 SUCCEEDED, REPEATED = "succeeded", "repeated"
 
 
+def input_hash(key: bytes, name: str, inputs: dict[str, Any]) -> str:
+    """Tells whether a repeat asks for the same thing, without storing what was asked."""
+    content = json.dumps([name, inputs], sort_keys=True)
+    return hmac.new(key, content.encode(), hashlib.sha256).hexdigest()
+
+
 def apply_once[T](
     session: Session,
     caller: CallerContext,
     *,
-    tool: str,
+    tool: str | None,
     request_id: UUID,
     input_hash: str,
     case_id: UUID,
@@ -47,7 +58,8 @@ def apply_once[T](
 
     `change` calls the service that makes the change, with all of its rules.
     `deny_access` says whether the caller may still do such a thing at all: a
-    saved result is only for them. `result_of` must return no free text.
+    saved result is only for them. `result_of` must return no free text. `tool` is
+    None for a request to the API: the change itself is recorded, as always.
     """
     with one_transaction(session):
         # Before everything else, so that a repeat waits for the first call and
@@ -76,7 +88,8 @@ def apply_once[T](
                 raise RequestIdReusedError
             result = saved.result
         outcome = REPEATED if saved else SUCCEEDED
-        record_call(session, tool, current.user_id, request_id, outcome)
+        if tool is not None:
+            record_call(session, tool, current.user_id, request_id, outcome)
     return result, outcome
 
 

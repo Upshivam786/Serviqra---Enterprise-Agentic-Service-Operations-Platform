@@ -113,7 +113,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Case */
+        /**
+         * Get Case
+         * @description The case and its history. Staff also get the names of the people in it.
+         */
         get: operations["get_case_api_v1_cases__case_id__get"];
         put?: never;
         post?: never;
@@ -256,7 +259,7 @@ export interface paths {
         };
         /**
          * List Notes
-         * @description Replies, and for staff also internal notes, oldest first.
+         * @description Replies, oldest first. Staff also get internal notes and the names of the authors.
          */
         get: operations["list_notes_api_v1_cases__case_id__notes_get"];
         put?: never;
@@ -1094,6 +1097,28 @@ export interface components {
             body: string;
         };
         /**
+         * CasePersonResponse
+         * @description Somebody on the case, for staff only (D5).
+         */
+        CasePersonResponse: {
+            /**
+             * Id
+             * Format: uuid
+             * @description The user ID, as in the case, its history and its notes
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "customer" | "staff";
+            /**
+             * Name
+             * @description null for the customer, if you may not know who it is
+             */
+            name: string | null;
+        };
+        /**
          * CasePriority
          * @enum {string}
          */
@@ -1801,12 +1826,6 @@ export interface components {
              */
             documents: string[];
         };
-        /** StaffCaseDetailResponse */
-        StaffCaseDetailResponse: {
-            case: components["schemas"]["StaffCaseResponse"];
-            /** Events */
-            events: components["schemas"]["StaffCaseEventResponse"][];
-        };
         /** StaffCaseEventResponse */
         StaffCaseEventResponse: {
             /**
@@ -1840,6 +1859,17 @@ export interface components {
             items: components["schemas"]["StaffCaseResponse"][];
             /** Total */
             total: number;
+        };
+        /**
+         * StaffCasePageResponse
+         * @description With names. Only for the route: the tool that AI agents use gets none.
+         */
+        StaffCasePageResponse: {
+            case: components["schemas"]["StaffCaseResponse"];
+            /** Events */
+            events: components["schemas"]["StaffCaseEventResponse"][];
+            /** People */
+            people: components["schemas"]["CasePersonResponse"][];
         };
         /** StaffCaseResponse */
         StaffCaseResponse: {
@@ -1896,6 +1926,8 @@ export interface components {
             items: components["schemas"]["StaffNoteResponse"][];
             /** Total */
             total: number;
+            /** People */
+            people: components["schemas"]["CasePersonResponse"][];
         };
         /** StaffNoteResponse */
         StaffNoteResponse: {
@@ -2457,7 +2489,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CustomerCaseDetailResponse"] | components["schemas"]["StaffCaseDetailResponse"];
+                    "application/json": components["schemas"]["CustomerCaseDetailResponse"] | components["schemas"]["StaffCasePageResponse"];
                 };
             };
             /** @description Forbidden */
@@ -3055,7 +3087,10 @@ export interface operations {
     add_reply_api_v1_cases__case_id__replies_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A new UUID for each text. If you send the same request again with the same key, it is saved only once, and you get the first answer. */
+                "idempotency-key"?: string | null;
+            };
             path: {
                 case_id: string;
             };
@@ -3126,7 +3161,10 @@ export interface operations {
     add_internal_note_api_v1_cases__case_id__internal_notes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A new UUID for each text. If you send the same request again with the same key, it is saved only once, and you get the first answer. */
+                "idempotency-key"?: string | null;
+            };
             path: {
                 case_id: string;
             };

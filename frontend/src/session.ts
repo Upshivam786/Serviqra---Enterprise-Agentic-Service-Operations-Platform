@@ -2,8 +2,9 @@
  * Who is signed in. The session itself is a cookie that this code cannot read: it only
  * asks the API who it belongs to. Everything is kept in memory and nowhere else.
  */
-import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { ApiError, endSession, get, startSession, type User } from './api/client.ts'
+import { unsentOf } from './cases/unsent.ts'
 
 export type Session =
   | { state: 'in'; user: User }
@@ -22,6 +23,13 @@ const tabs = new BroadcastChannel('serviqra-session')
 
 export function createQueryClient(retryDelay = 1000): QueryClient {
   const client = new QueryClient({
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          forget(client, { state: 'out', why: 'ended' })
+        }
+      },
+    }),
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (error instanceof ApiError && error.status === 401 && query.queryKey[0] !== KEY[0]) {
@@ -39,6 +47,7 @@ export function createQueryClient(retryDelay = 1000): QueryClient {
         // Without a network, fail and say so, instead of waiting silently.
         networkMode: 'always',
       },
+      mutations: { retry: false, networkMode: 'always' },
     },
   })
   return client
@@ -57,7 +66,11 @@ export function followOtherTabs(client: QueryClient): () => void {
 export function useSession() {
   return useQuery({
     queryKey: KEY,
-    queryFn: ({ signal }) => read(signal),
+    queryFn: async ({ client, signal }) => {
+      const session = await read(signal)
+      keepUnsent(client, session)
+      return session
+    },
     staleTime: Infinity,
     gcTime: Infinity,
   })
@@ -96,7 +109,14 @@ export async function signOut(client: QueryClient) {
 
 function forget(client: QueryClient, session: Session) {
   dropData(client)
+  keepUnsent(client, session)
   client.setQueryData<Session>(KEY, session)
+}
+
+/** Unsent texts wait for the same person only, after a session that ended by itself. */
+function keepUnsent(client: QueryClient, session: Session) {
+  if (session.state === 'out' && session.why === 'ended') return
+  unsentOf(client).keepOnlyFor(session.state === 'in' ? session.user.id : null)
 }
 
 /** Everything but the session. Also called once no page is left that could ask again. */
