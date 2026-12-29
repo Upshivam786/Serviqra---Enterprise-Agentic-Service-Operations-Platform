@@ -90,6 +90,8 @@ It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, 
 
 **Goal:** agents use the business tools within their permissions, wait for approval when needed, and remember earlier conversations.
 
+**Proposed, not approved:** the [design](design/phase-6-acting-agents.md), with 13 questions for the owner. Nothing is built.
+
 | ID | Requirement in short |
 |---|---|
 | FR-025 | Agents act only through controlled tools |
