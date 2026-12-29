@@ -527,11 +527,11 @@ D83 to D89 were approved on 28 December 2026. The [web app design](../design/web
 - **D84, order of the phases:** the first version of the web app is Phase 7a and comes after the measurements of Phase 5 and before Phase 6. The rest is Phase 7b, after Phase 6.
 - **D85, additions to the API:** filters of the case list, names of people on a case, a browser session with signing out, a limit on failed sign-ins, protection against sending a reply twice, and the date when a draft expires (M1 to M6 of the design).
 - **D86, unassigned cases:** support agents may take one with a button on the case page. The rules for taking a case stay as they are.
-- **D87, libraries of the web app:** React Router, TanStack Query, `openapi-typescript`, Vitest with Testing Library, and Playwright with axe. No other library without a new decision.
+- **D87, libraries of the web app:** React Router, TanStack Query, `openapi-typescript`, Vitest with Testing Library, and Playwright with axe. `@vitest/browser-playwright`, the part of Vitest that runs its tests in a browser, was approved on 29 December 2026. No other library without a new decision.
 - **D88, length of a session:** it ends after 30 minutes without a request, and after 10 hours in any case. Both are settings.
 - **D89, look:** the name is Serviqra, with neutral colours, until the owner chooses a logo and colours.
 
-Added while building the first slices, on 28 December 2026. **D90 and D91 wait for the owner's confirmation:**
+Added while building the first slices, and approved on 29 December 2026:
 
-- **D90, limit on failed sign-ins:** 5 failures of one email from one address, then waits of 1, 2, 4 and at most 5 minutes, and 50 failures an hour of one address, then 1 minute between tries. Known and unknown emails get the same answers. Failures of one email from everywhere are not counted together, because strangers could then lock its owner out. So guessing at one account from very many addresses is slowed down only for each address.
+- **D90, limit on failed sign-ins:** 5 failures of one email from one address, then waits of 1, 2, 4 and at most 5 minutes, and 50 failures an hour of one address, then 1 minute between tries. Known and unknown emails get the same answers. Failures of one email from everywhere are not counted together, because strangers could then lock its owner out. So guessing at one account from very many addresses is slowed down only for each address, and a second sign-in step must be [decided before real use](../ROADMAP.md#before-real-customers-or-real-data).
 - **D91, known browsers:** after signing in, a browser gets a second cookie for 90 days. Its failures are counted apart, so nobody else at the same address can lock it out. The cookie opens nothing, and scripts cannot read it.

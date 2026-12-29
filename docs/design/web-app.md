@@ -27,7 +27,7 @@ The SRS named no library for the following. Approved with D87:
 | Addresses such as `/cases/{id}` | React Router | Links, the back button and reloading work |
 | Reading and refreshing data | TanStack Query | Loading and error states, retries, and asking again while a draft is made |
 | Types of the API | `openapi-typescript`, run in CI | A changed API breaks the build and not the screen |
-| Unit tests | Vitest and Testing Library | Use the settings of Vite |
+| Unit tests | Vitest with `@vitest/browser-playwright`, and Testing Library | Use the settings of Vite |
 | Browser tests | Playwright with axe | Real browsers, and automatic checks for accessibility |
 
 No library for components and no global store: there are four screens.

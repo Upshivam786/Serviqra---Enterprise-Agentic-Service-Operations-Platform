@@ -155,6 +155,12 @@ Refunds are only simulated, and real payments are outside the MVP. Before a real
 
 A search covers at most 2,000 documents. Someone who may read more gets the error `too_many_documents`, never a search over part of them (D54). Before that happens, store each document's reader groups in Qdrant and filter by them, instead of by a list of documents. The second check in PostgreSQL stays, so a change of readers still counts at once. Changing the readers then also has to update Qdrant.
 
+## Before real customers or real data
+
+Until this is decided, only invented people and sample data may be used.
+
+- **A second sign-in step,** for example a code from a phone app. The limit on failed sign-ins only slows down guessing for each address (D90). Somebody with many addresses can go on guessing the password of one account. To decide: whether there is a second step, for which roles, and how a person gets back in after losing their phone.
+
 ## Before real documents are uploaded
 
 Until then, only sample documents may be used.
