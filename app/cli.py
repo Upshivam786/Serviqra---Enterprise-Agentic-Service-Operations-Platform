@@ -1,6 +1,8 @@
 """Operator commands, run as `python -m app.cli <command>`.
 
 `seed` loads synthetic data, and `import-policies` the sample policies.
+`sample-cases` adds invented cases, a sample agent and a sample manager, for trying
+the app. It is never needed, and refused in production.
 `create-user` manages accounts; `create-team`, `list-teams`, `add-team-member`
 and `remove-team-member` manage support teams.
 Commands that change accounts or teams ask for an administrator's password.
@@ -27,7 +29,7 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app import draft_worker, knowledge_worker, worker
+from app import draft_worker, knowledge_worker, sample_cases, worker
 from app.agents.fake_answers import FAKE_ANSWERS
 from app.core.config import ChatProvider, Environment, Settings, get_settings
 from app.core.logging import configure_logging
@@ -50,7 +52,7 @@ from app.services.auth import (
 from app.services.caller import build_caller_context
 from app.services.chat_models import build_chat_model
 from app.services.embeddings import EmbeddingError, build_embedder
-from app.services.errors import SearchUnavailableError
+from app.services.errors import DomainError, SearchUnavailableError
 from app.services.knowledge_rebuild import RebuildError
 from app.services.knowledge_search import build_search_engine
 from app.services.seed import seed
@@ -66,6 +68,11 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed", help="load synthetic customers and orders")
+    samples = commands.add_parser(
+        "sample-cases",
+        help="add invented cases, a sample agent and a sample manager, for trying the app",
+    )
+    samples.add_argument("--admin-email", required=True, help=ADMIN_EMAIL_HELP)
     create = commands.add_parser("create-user", help="create a user; asks for the password")
     create.add_argument("--email", required=True)
     create.add_argument("--name", required=True)
@@ -141,6 +148,31 @@ def _authenticate_administrator(session: Session, email: str) -> User:
         sys.exit("Only an administrator can do this")
 
 
+def _new_password(what: str) -> str:
+    password = getpass.getpass(f"{what}: ")
+    if password != getpass.getpass(f"Repeat {what[0].lower()}{what[1:]}: "):
+        sys.exit("Passwords do not match")
+    return password
+
+
+def _add_sample_cases(session: Session, email: str) -> None:
+    administrator = _authenticate_administrator(session, email)
+    try:
+        added = sample_cases.add_sample_cases(
+            session, administrator, lambda: _new_password("Password for the sample accounts")
+        )
+    except (
+        sample_cases.SampleCasesError,
+        UserProvisioningError,
+        TeamAdministrationError,
+        DomainError,
+    ) as exc:
+        sys.exit(f"Stopped: {exc}")
+    for account in added.accounts:
+        print(f"Created {account}")
+    print(f"Added {added.cases} invented cases. Already there: {added.already_there}")
+
+
 def _change_team(session: Session, args: argparse.Namespace) -> None:
     administrator = _authenticate_administrator(session, args.admin_email)
     try:
@@ -174,9 +206,7 @@ def _create_user(session: Session, args: argparse.Namespace) -> None:
     administrator = (
         None if args.bootstrap else _authenticate_administrator(session, args.admin_email)
     )
-    password = getpass.getpass("New user's password: ")
-    if password != getpass.getpass("Repeat new user's password: "):
-        sys.exit("Passwords do not match")
+    password = _new_password("New user's password")
     try:
         if administrator is None:
             user = create_first_administrator(
@@ -375,6 +405,16 @@ def main() -> None:
         with session_factory() as session:
             customers, orders = seed(session)
         print(f"Added {customers} customers and {orders} orders")
+        return
+
+    if args.command == "sample-cases":
+        if settings.environment is Environment.PRODUCTION:
+            sys.exit("Refusing to add sample cases in production")
+        # The lock of the first session holds until the second one is done.
+        with session_factory() as lock, session_factory() as session:
+            if sample_cases.is_running_elsewhere(lock):
+                sys.exit("This command is already running")
+            _add_sample_cases(session, args.admin_email)
         return
 
     if args.command == "measure-drafts":

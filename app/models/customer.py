@@ -18,7 +18,8 @@ class Customer(TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(320), unique=True)
-    # Synthetic, set only by the `seed` command. Nobody else's cases go to a model.
+    # Invented, set only by the commands `seed` and `sample-cases`.
+    # Nobody else's cases go to a model.
     is_sample: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     orders: Mapped[list["Order"]] = relationship(  # noqa: F821
