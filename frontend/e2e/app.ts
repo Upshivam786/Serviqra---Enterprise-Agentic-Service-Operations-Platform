@@ -29,11 +29,31 @@ export async function signIn(page: Page, name: string, password = PASSWORD) {
   await page.getByRole('button', { name: 'Sign in' }).click()
 }
 
-export async function expectAccessible(page: Page) {
+async function check(page: Page, how: string) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze()
-  expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([])
+  const found = violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])
+  expect(found, how).toEqual([])
+}
+
+/**
+ * The state that the page is in: as it is, at 200% zoom, and 320 pixels wide in the other
+ * colours. A browser at 200% zoom has half as many pixels in each direction.
+ */
+export async function expectAccessible(page: Page) {
+  const size = page.viewportSize()!
+  const isDark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  await check(page, 'as it is')
+  await page.setViewportSize({ width: 640, height: 360 })
+  await expectNoSidewaysScrolling(page)
+  await check(page, '200% zoom')
+  await page.emulateMedia({ colorScheme: isDark ? 'light' : 'dark' })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expectNoSidewaysScrolling(page)
+  await check(page, '320 pixels, other colours')
+  await page.emulateMedia({ colorScheme: isDark ? 'dark' : 'light' })
+  await page.setViewportSize(size)
 }
 
 /** The address of a case. The person who is signed in must see it. */
