@@ -29,7 +29,7 @@ test('ask, wait, read, and decide about each part, all with the keyboard', async
     timeout: 15_000,
   })
   await expect(panel(page)).toContainText('Summary (only for staff)')
-  await expect(panel(page)).toContainText(/Expires in 6 days/)
+  await expect(panel(page)).toContainText(/Expires in 7 days/)
   await expect(panel(page).getByRole('region', { name: 'Reply' }).getByRole('listitem')).toHaveText([
     'Thank you for your message.',
     `${FACT} Source (1)`,

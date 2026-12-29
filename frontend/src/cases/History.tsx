@@ -1,24 +1,29 @@
+import { useState } from 'react'
 import { When } from '../When.tsx'
 import { Written } from './Messages.tsx'
 import { nameOf } from './names.ts'
 import { CATEGORY, PRIORITY, STATUS, type CaseEvent, type Person } from './words.ts'
 
+/** While it is closed there is no list: Firefox would copy one of empty lines with the page. */
 export function History(props: { events: CaseEvent[]; people: Person[]; now: number }) {
+  const [isOpen, setIsOpen] = useState(false)
   return (
-    <details className="history">
+    <details className="history" onToggle={(change) => setIsOpen(change.currentTarget.open)}>
       <summary>History</summary>
-      <ol>
-        {props.events.map((event) => (
-          <li key={event.id}>
-            <p>
-              {nameOf(event.actor_user_id, props.people)} {whatHappened(event, props.people)}{' '}
-              <When time={event.occurred_at} now={props.now} />
-            </p>
-            {event.reason && <Written text={event.reason} />}
-            {event.resolution_summary && <Written text={event.resolution_summary} />}
-          </li>
-        ))}
-      </ol>
+      {isOpen && (
+        <ol>
+          {props.events.map((event) => (
+            <li key={event.id}>
+              <p>
+                {nameOf(event.actor_user_id, props.people)} {whatHappened(event, props.people)}{' '}
+                <When time={event.occurred_at} now={props.now} />
+              </p>
+              {event.reason && <Written text={event.reason} />}
+              {event.resolution_summary && <Written text={event.resolution_summary} />}
+            </li>
+          ))}
+        </ol>
+      )}
     </details>
   )
 }

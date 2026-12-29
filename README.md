@@ -64,7 +64,7 @@ The fake model needs one published policy to answer from. Open <http://localhost
 
 Open exactly `http://localhost:8000`, not `127.0.0.1`: the API takes changes from a browser only from the address in `WEB_ORIGIN`. Outside production it also takes them from `http://localhost:8000` and `http://localhost:5173`, so an `.env` from before needs no change. With another `API_PORT`, set `WEB_ORIGIN` to that address, if your `.env` has the line. The session is a cookie that scripts cannot read. It ends after `SESSION_IDLE_MINUTES` without a request, and after `SESSION_MAX_HOURS` in any case. Browsers send it only over HTTPS, or to this computer. Safari refuses it even there, so use Chrome, Edge or Firefox on this computer. With HTTPS it works in Safari's engine too.
 
-Nobody has tested the app by hand yet. The [checklist](docs/testing/web-app-by-hand.md) for a keyboard and a screen reader takes 15 minutes.
+The [checklist](docs/testing/web-app-by-hand.md) for a keyboard and a screen reader takes 15 minutes. Nobody has done it yet.
 
 After 5 failed sign-ins for one email from one address, the next try has to wait 1 minute, then 2, 4 and at most 5. An address with 50 failures in an hour waits 1 minute between tries. Behind a proxy, set `FORWARDED_ALLOW_IPS` for Uvicorn to the proxy's address. Otherwise everybody seems to come from one address and shares its limit.
 

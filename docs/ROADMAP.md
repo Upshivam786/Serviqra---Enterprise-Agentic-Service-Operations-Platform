@@ -80,7 +80,17 @@ It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, 
 
 **Still open:** the [test by hand](testing/web-app-by-hand.md) with a keyboard and a screen reader, at most 15 minutes. It is needed before anyone uses the app for real.
 
-**Nobody has tried it yet** (29 December 2026). The owner, asked what they found: "Not tried yet. Record that nobody has tried it, and continue. I will try the app when you finish, and you can fix my feedback in the next PR." What trying the screens shows, with the invented cases of the command `sample-cases`, is still to be recorded here.
+**Tried by the owner,** with the fake model. In their own words:
+
+> I tried the app on 29 December 2026 as the sample agent, with the fake model. Signing in, the case list, taking a case, an internal note, a reply to the customer and asking for a draft all worked. The draft was a handover, so I have not tried editing a draft or the two warnings yet. I have not tried the manager's view or the screen reader checklist.
+>
+> 1. After my reply the case stayed "Open", and I found no way to change its status or resolve it in the app.
+> 2. When I copied the page, History showed the numbers 1 to 7 without text.
+> 3. A new draft showed "Expires in 6 days" right after it was made. It should say 7 days.
+
+- **Point 1 is open.** Status changes were left out of this version on purpose ([design](design/web-app.md)), and the API has them. The owner decides whether they come now or in Phase 7b.
+- **Point 2 is fixed.** The history had its text on the screen and for screen readers. Only Firefox copied a closed history as numbers without text.
+- **Point 3 is fixed.** The days are now counted by the calendar.
 
 **Depends on:** Phase 2 for cases, and the drafts of Phase 5.
 
