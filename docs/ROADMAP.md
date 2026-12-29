@@ -9,7 +9,7 @@ Each incomplete requirement is listed once, in the phase that **completes** it. 
 | 3 (built) | Approvals and business tools | Phase 2 | Nothing more |
 | 4 (built) | Knowledge retrieval | Phase 2 | The real policy documents, before real use |
 | 5 (mostly built) | AI agents that investigate and draft | Phases 3 and 4 | Nothing more for the measurements |
-| 7a (being built) | Web app, first version for support agents | Phase 2, and the drafts of Phase 5 | Someone to try the screens |
+| 7a (built, not tested by a person) | Web app, first version for support agents | Phase 2, and the drafts of Phase 5 | Someone to try the screens |
 | 6 | AI agents that act, with memory | Phase 5 | Agent permissions, retention period |
 | 7b | Web app, all roles | Phases 3, 6 and 7a | Branding, languages, feedback on the screens |
 | 8 | Monitoring and deployment | Phases 6 and 7b | Hosting account, domain, performance targets |
@@ -74,9 +74,11 @@ Also from SRS section 4: workflow state is persistent and interrupted workflows 
 
 **Goal:** a support agent signs in, finds a case, reads it, asks for an AI draft, checks and edits it, and decides, all in the browser. Managers, administrators and auditors can read.
 
-It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D95.
+It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, the rules for signing in and [eight build slices](design/web-app.md#9-build-slices). The rules are decisions D83 to D97.
 
-**Built:** slices 1 to 7: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, writing replies and internal notes, and AI drafts: asking, reading, deciding about category and priority, and editing, previewing, confirming and sending the reply. An agent can now do the whole work. Next is slice 8, which is needed before anyone uses the app for real.
+**Built:** slices 1 to 8: the session of the browser with the limit on failed sign-ins, the frame with the sign-in screen, the case list with filters, the case page with names and a button to take a case, writing replies and internal notes, and AI drafts: asking, reading, deciding about category and priority, and editing, previewing, confirming and sending the reply. An agent can now do the whole work. One Compose command starts the API with the app, and the browser tests run in three browser engines.
+
+**Still open:** the [test by hand](testing/web-app-by-hand.md) with a keyboard and a screen reader, at most 15 minutes. It is needed before anyone uses the app for real.
 
 **Nobody has tried it yet** (29 December 2026). The owner, asked what they found: "Not tried yet. Record that nobody has tried it, and continue. I will try the app when you finish, and you can fix my feedback in the next PR." What trying the screens shows, with the invented cases of the command `sample-cases`, is still to be recorded here.
 

@@ -545,3 +545,8 @@ Added while building slices 4 and 5, and approved on 29 December 2026:
 Added while building slices 6 and 7. The owner approved it on 29 December 2026:
 
 - **D95, reading drafts in the app:** the case page loads the newest draft by itself, for everyone who may read it. For administrators and auditors this adds two more records whenever they open a case, one for the list and one for the draft. Earlier drafts are not shown. Only the page of the assigned agent asks again while a draft is made.
+
+Added while building slice 8, on 29 December 2026. **D96 and D97 wait for the owner's confirmation:**
+
+- **D96, serving the web app:** the API serves it from its own container, at its own address. The image builds the app in a first step, so Node.js is not in the image that runs. The few files are read once at the start, and no request can choose a file on the disk. Pages get `no-store`, and only files with a hash of their content in the name may be kept by a browser. The other way, a web server such as nginx in front, would add a container, a second place for the security headers and one more thing to update. It can still come with HTTPS in Phase 8.
+- **D97, addresses of the app:** in production, changes from a browser are taken only from `WEB_ORIGIN`, as before. Elsewhere `http://localhost:8000` (Docker) and `http://localhost:5173` (`npm run dev`) count too, so both work without a setting. The default of `WEB_ORIGIN` is now `http://localhost:8000`. This opens nothing on a server: the cookie is `SameSite=Strict`, so a page on `localhost` can use only a session at `localhost`.
