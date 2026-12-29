@@ -86,10 +86,13 @@ export function isWithoutAnswer(error: Error): boolean {
   return !(error instanceof ApiError) || error.status === 0 || error.status >= 500
 }
 
+type Outcome = { done: string } | { problem: string }
+
 /**
  * Deciding about one part of a draft. The API decides each part at most once, so a second
  * try can never set or send anything twice. After every answer, and after none, the page
- * shows what is true now.
+ * shows what is true now. `judge` may say it in other words, going by the draft as it is
+ * then.
  */
 export function useDecision(client: QueryClient, draft: Draft, part: Part) {
   const [isPending, setIsPending] = useState(false)
@@ -101,32 +104,49 @@ export function useDecision(client: QueryClient, draft: Draft, part: Part) {
   // At once, and not after the next drawing: a double click is faster than that.
   const isBusy = useRef(false)
 
-  async function decide(send: () => Promise<Draft>, success: string) {
-    if (isBusy.current) return
+  /** The error, if there was one and the page is still there to deal with it. */
+  async function decide(
+    send: () => Promise<Draft>,
+    success: string,
+    judge: (error: Error, now: Draft | undefined) => Outcome | null = () => null,
+  ): Promise<Error | null> {
+    if (isBusy.current) return null
     isBusy.current = true
     setIsPending(true)
     setProblem(null)
     setDone('')
+    let isDone = true
     try {
-      keepDraft(client, await mutateAsync(send))
+      const answer = await mutateAsync(send)
+      keepDraft(client, answer)
       setDone(success)
       void client.invalidateQueries({ queryKey: ['cases'] })
       await reloadCase(client, draft.case_id)
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return
+      return null
+    } catch (caught) {
+      const error = caught as Error
+      if (error instanceof ApiError && error.status === 401) return null
       const isReloaded = await reloadCase(client, draft.case_id)
-      if (isWithoutAnswer(error as Error)) {
-        const isDecided = Boolean(knownDraft(client, draft)?.[part]?.decision)
-        if (isReloaded && isDecided) setDone('This part is decided now.')
-        else setProblem('We do not know whether it was saved. Look at the draft, and try again.')
-      } else setProblem(explain(error as ApiError))
+      const now = isReloaded ? knownDraft(client, draft) : undefined
+      const outcome = judge(error, now) ?? judgeByDefault(error, now, part)
+      isDone = 'done' in outcome
+      if ('done' in outcome) setDone(outcome.done)
+      else setProblem(outcome.problem)
+      return isDone ? null : error
     } finally {
       isBusy.current = false
       setIsPending(false)
-      status.current?.focus()
+      // What had the focus may be gone by now.
+      if (isDone || document.activeElement === document.body) status.current?.focus()
     }
   }
   return { decide, isPending, problem, setProblem, done, status }
+}
+
+function judgeByDefault(error: Error, now: Draft | undefined, part: Part): Outcome {
+  if (!isWithoutAnswer(error)) return { problem: explain(error as ApiError) }
+  if (now?.[part]?.decision) return { done: 'This part is decided now.' }
+  return { problem: 'We do not know whether it was saved. Look at the draft, and try again.' }
 }
 
 export function explain(error: ApiError): string {

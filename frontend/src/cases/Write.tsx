@@ -1,13 +1,9 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { useRef, useState, type SubmitEvent } from 'react'
 import { addNote, ApiError, type User } from '../api/client.ts'
 import { reloadCase } from './load.ts'
-import { unsentOf, useUnsent, type Attempt, type Kind } from './unsent.ts'
+import { problemOf, unsentOf, useAskBeforeLeaving, useUnsent, type Attempt, type Kind } from './unsent.ts'
 import type { StaffCase } from './words.ts'
-
-// Counted as the API does: by characters, not by the units of JavaScript.
-const MAX_LENGTH = 5000
-const count = new Intl.NumberFormat('en-GB')
 
 const KINDS = {
   reply: {
@@ -88,25 +84,15 @@ export function Write({ shown, user }: { shown: StaffCase; user: User }) {
     },
   })
 
-  useEffect(() => {
-    if (!text) return
-    // The browser asks before it closes or reloads the page. The text is stored nowhere.
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
-    addEventListener('beforeunload', ask)
-    return () => removeEventListener('beforeunload', ask)
-  }, [text])
+  useAskBeforeLeaving(text !== '')
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (isBusy.current || sending.isPending) return
     setDone('')
-    const length = [...text].length
-    if (!text.trim() || length > MAX_LENGTH) {
-      setProblem(
-        text.trim()
-          ? `The text is too long: ${count.format(length)} of ${count.format(MAX_LENGTH)} characters.`
-          : 'Write something first.',
-      )
+    const wrong = problemOf(text)
+    if (wrong) {
+      setProblem(wrong)
       return field.current?.focus()
     }
     isBusy.current = true

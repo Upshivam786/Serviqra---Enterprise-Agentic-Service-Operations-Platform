@@ -8,6 +8,7 @@ import {
   seenByCustomer,
   signIn,
   test,
+  writeAsCustomer,
 } from './app.ts'
 
 const FACT = 'Unused items may be returned within 30 days after delivery.'
@@ -120,6 +121,138 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectAccessible(page)
       const messages = await page.getByRole('region', { name: 'Messages and notes' }).boundingBox()
       expect((await panel(page).boundingBox())!.y).toBeGreaterThan(messages!.y)
+    })
+  })
+}
+
+const field = (page: Page) => panel(page).getByLabel('Your reply')
+const send = (page: Page) => panel(page).getByRole('button', { name: 'Send to customer' })
+const EDITED = [
+  'Thank you for your message.',
+  'Unused items may be returned within 60 days after delivery.',
+  'You also get a <b>voucher</b>.',
+].join('\n')
+
+async function editAndPreview(page: Page, text = EDITED) {
+  await panel(page).getByRole('button', { name: 'Edit and preview' }).click()
+  await field(page).fill(text)
+  await panel(page).getByRole('button', { name: 'Preview' }).click()
+  await expect(panel(page)).toContainText('The preview is ready.')
+}
+
+test('ask, edit, see both warnings, confirm, send: the customer gets exactly that text', async ({
+  page,
+}) => {
+  await openCase(page, 'sender', 'Send: full')
+  await ask(page)
+  await editAndPreview(page)
+  await expect(
+    panel(page).getByRole('heading', { name: '2 sentences have no source' }),
+  ).toBeFocused()
+  const [changed, added] = [0, 1].map((n) =>
+    panel(page).getByRole('region', { name: '2 sentences have no source' }).getByRole('listitem').nth(n),
+  )
+  await expect(changed).toContainText('changed, lost its source')
+  await expect(changed).toContainText(FACT)
+  await expect(changed).toContainText('Return window')
+  await expect(added).toContainText('new, no source')
+  await expectAccessible(page)
+  await expect(send(page)).toHaveAttribute('aria-disabled', 'true')
+
+  // A change after the tick: old preview, no tick, nothing to send.
+  await panel(page).getByRole('checkbox').check()
+  await field(page).press('End')
+  await field(page).pressSequentially('!')
+  await expect(panel(page).getByRole('checkbox')).not.toBeChecked()
+  await expect(send(page)).toHaveAttribute('aria-disabled', 'true')
+  await expectAccessible(page)
+  await field(page).fill(EDITED)
+  await panel(page).getByRole('button', { name: 'Preview again' }).click()
+  await expect(panel(page)).toContainText('The preview is ready.')
+  const promised = await panel(page)
+    .getByRole('region', { name: 'What the customer will get' })
+    .locator('.written')
+    .textContent()
+  await panel(page).getByRole('checkbox').check()
+  expect(await seenByCustomer(page)).toEqual([])
+  await send(page).dblclick()
+  await expect(page.getByText('Sent to the customer.')).toBeFocused()
+  await expect(panel(page)).toContainText('Accepted with changes by Sven Sender')
+  expect(promised).toBe(EDITED)
+  expect(await seenByCustomer(page)).toEqual([EDITED])
+  await expect(page.getByRole('region', { name: 'Messages and notes' })).toContainText('<b>voucher</b>')
+  await expectAccessible(page)
+})
+
+test('the customer writes while the agent is editing: nothing is sent', async ({ page }) => {
+  await openCase(page, 'sender', 'Send: answered')
+  await ask(page)
+  await editAndPreview(page)
+  await panel(page).getByRole('checkbox').check()
+  await writeAsCustomer(page, 'I found the answer myself.')
+  await send(page).click()
+  await expect(panel(page)).toContainText('There is a new message on the case.')
+  await expect(page.getByRole('region', { name: 'Messages and notes' })).toContainText(
+    'I found the answer myself.',
+  )
+  await expect(panel(page).getByLabel('Your changed reply, to copy')).toHaveValue(EDITED)
+  await expect(panel(page).getByRole('button', { name: 'Ask for a new draft' })).toBeVisible()
+  await expectAccessible(page)
+  expect(await seenByCustomer(page)).toEqual(['I found the answer myself.'])
+})
+
+test('the answer to sending is lost: the page finds out that it was sent', async ({ page }) => {
+  await openCase(page, 'sender', 'Send: lost')
+  await ask(page)
+  await editAndPreview(page, `Thank you for your message.\n${FACT}`)
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(0)
+  await page.route('**/reply/accept', async (route) => {
+    await route.fetch() // the API sends it
+    await route.abort()
+  })
+  const promised = await panel(page).locator('.sides .written').textContent()
+  expect(promised).toContain(`${FACT}\n\nSources: Return window`)
+  await send(page).click()
+  await expect(page.getByText('Sent to the customer.')).toBeVisible()
+  expect(await seenByCustomer(page)).toEqual([promised])
+})
+
+test('edit, confirm and send with the keyboard alone', async ({ page }) => {
+  await openCase(page, 'sender', 'Send: keyboard')
+  await ask(page)
+  await panel(page).getByRole('button', { name: 'Edit and preview' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' Have a nice day.')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(panel(page).getByRole('heading', { name: /no source$/ })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(panel(page).getByRole('checkbox')).toBeFocused()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await expect(panel(page).getByRole('button', { name: 'Back to the draft' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(send(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Sent to the customer.')).toBeFocused()
+  const [sent] = await seenByCustomer(page)
+  expect(sent).toContain('Have a nice day.')
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(() => {
+    test.use({ viewport: { width: 320, height: 640 }, colorScheme })
+    test(`editing and the warnings fit a small screen: ${colorScheme}`, async ({ page }) => {
+      await openCase(page, 'sender', `Send: ${colorScheme}`)
+      await ask(page)
+      await editAndPreview(page)
+      await expectNoSidewaysScrolling(page)
+      await expectAccessible(page)
+      await panel(page).getByRole('checkbox').check()
+      await expect(send(page)).toHaveAttribute('aria-disabled', 'false')
+      await expectAccessible(page)
     })
   })
 }

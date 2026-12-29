@@ -15,6 +15,8 @@ import {
 } from './drafts.ts'
 import { caseKey, draftKey, isHidden, reloadCase } from './load.ts'
 import { Written } from './Messages.tsx'
+import { EditedLeftOver, ReplyEditor } from './ReplyEditor.tsx'
+import { unsentOf, useAskBeforeLeaving, useUnsent } from './unsent.ts'
 import { nameOf } from './names.ts'
 import {
   CATEGORY,
@@ -54,6 +56,9 @@ export function DraftPanel({
   // The draft that this page saw being made, so that its end can be announced.
   const [watched, setWatched] = useState<string | null>(null)
   const isBeingMade = draft !== null && isWorking(draft)
+  const { edited } = useUnsent(client, shown.id)
+  useAskBeforeLeaving(edited.length > 0)
+  const editable = draft && options(draft, 'reply', mine).mayAccept ? draft.id : null
   if (isBeingMade && watched !== draft.id) setWatched(draft.id)
 
   // Somebody else has the case by now: then the whole page says so.
@@ -89,6 +94,7 @@ export function DraftPanel({
       )}
       {!isLoading && !error && !draft && <p>No draft yet.</p>}
       {draft && !isBeingMade && <Finished key={draft.id} draft={draft} people={people} mine={mine} />}
+      {!isLoading && <EditedLeftOver client={client} id={shown.id} except={editable} />}
       {mine && !isLoading && !isBeingMade && !(error && !draft) && (
         <Ask shown={shown} draft={draft} />
       )}
@@ -352,8 +358,13 @@ function Suggestion({ value, reason }: { value: string; reason: string | null })
 function Reply({ draft, people, mine }: { draft: Draft; people: Person[]; mine: boolean }) {
   const client = useQueryClient()
   const decision = useDecision(client, draft, 'reply')
-  const { mayReject } = options(draft, 'reply', mine)
+  const { mayAccept, mayReject } = options(draft, 'reply', mine)
   const { text, decision: decided } = draft.reply!
+  const { edited } = useUnsent(client, draft.case_id)
+  const isChanged = edited.some(({ draftId }) => draftId === draft.id)
+  // What somebody changed before is there again, for example after signing in again.
+  const [isEditing, setIsEditing] = useState(isChanged)
+  const opener = useRef<HTMLButtonElement>(null)
   return (
     <section aria-labelledby="drafted-reply">
       <h3 id="drafted-reply">Reply</h3>
@@ -375,7 +386,43 @@ function Reply({ draft, people, mine }: { draft: Draft; people: Person[]; mine: 
         </Decided>
       )}
       <Outcome {...decision} />
-      {mayReject && <Reject draft={draft} part="reply" decision={decision} />}
+      {mayAccept && isEditing && (
+        <ReplyEditor
+          draft={draft}
+          decision={decision}
+          close={() => {
+            setIsEditing(false)
+            // Once it is there again.
+            setTimeout(() => opener.current?.focus())
+          }}
+        />
+      )}
+      {mayAccept && !isEditing && (
+        <p className="buttons">
+          <button
+            ref={opener}
+            type="button"
+            className="to-customer"
+            onClick={() => setIsEditing(true)}
+          >
+            {isChanged ? 'Go on editing' : 'Edit and preview'}
+          </button>
+          {isChanged && (
+            <button
+              type="button"
+              onClick={() => {
+                unsentOf(client).dropEdited(draft.case_id, draft.id)
+                opener.current?.focus()
+              }}
+            >
+              Discard my changes
+            </button>
+          )}
+        </p>
+      )}
+      {mayReject && !(mayAccept && isEditing) && (
+        <Reject draft={draft} part="reply" decision={decision} />
+      )}
     </section>
   )
 }
@@ -448,7 +495,7 @@ function Decided({
   )
 }
 
-type Deciding = ReturnType<typeof useDecision>
+export type Deciding = ReturnType<typeof useDecision>
 
 function Outcome({ problem, done, status }: Pick<Deciding, 'problem' | 'done' | 'status'>) {
   return (

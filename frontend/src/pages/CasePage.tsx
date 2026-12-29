@@ -6,6 +6,7 @@ import { DraftPanel } from '../cases/Draft.tsx'
 import { History } from '../cases/History.tsx'
 import { caseKey, draftKey, isHidden, notesKey, useCase } from '../cases/load.ts'
 import { Messages, Written } from '../cases/Messages.tsx'
+import { EditedLeftOver } from '../cases/ReplyEditor.tsx'
 import { LeftOver, Write } from '../cases/Write.tsx'
 import { nameOf } from '../cases/names.ts'
 import { CATEGORY, PRIORITY, STATUS, type CasePage as Page } from '../cases/words.ts'
@@ -93,6 +94,7 @@ function Hidden({ id, wasShown }: { id: string; wasShown: boolean }) {
           : 'This case does not exist, or you may not see it.'}
       </p>
       <LeftOver client={client} id={id} />
+      <EditedLeftOver client={client} id={id} />
     </>
   )
 }

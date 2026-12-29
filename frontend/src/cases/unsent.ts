@@ -4,15 +4,17 @@
  * signing out, or another person signing in, removes it.
  */
 import type { QueryClient } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 
 export type Kind = 'reply' | 'internal'
 
 /** One text on its way. Sent again with the same key, the API saves it only once. */
 export type Attempt = { key: string; kind: Kind; text: string; isUnclear?: boolean }
-export type Unsent = { text: string; attempts: Attempt[] }
+/** The reply of an AI draft, as somebody changed it. */
+export type Edited = { draftId: string; text: string; isUnclear?: boolean }
+export type Unsent = { text: string; attempts: Attempt[]; edited: Edited[] }
 
-const NOTHING: Unsent = { text: '', attempts: [] }
+const NOTHING: Unsent = { text: '', attempts: [], edited: [] }
 
 class UnsentTexts {
   #owner: string | null = null
@@ -34,30 +36,41 @@ class UnsentTexts {
 
   /** The earlier attempt with exactly this text, or a new one with a key of its own. */
   startAttempt(caseId: string, kind: Kind): Attempt {
-    const { text, attempts } = this.get(caseId)
+    const { text, attempts, edited } = this.get(caseId)
     const earlier = attempts.find((one) => one.kind === kind && one.text === text)
     if (earlier) return earlier
     const attempt = { key: crypto.randomUUID(), kind, text }
-    this.#set(caseId, { text, attempts: [...attempts, attempt] })
+    this.#set(caseId, { text, attempts: [...attempts, attempt], edited })
     return attempt
   }
 
   markUnclear(caseId: string, { key }: Attempt) {
-    const { text, attempts } = this.get(caseId)
-    const marked = attempts.map((one) => (one.key === key ? { ...one, isUnclear: true } : one))
-    this.#set(caseId, { text, attempts: marked })
+    const now = this.get(caseId)
+    const attempts = now.attempts.map((one) => (one.key === key ? { ...one, isUnclear: true } : one))
+    this.#set(caseId, { ...now, attempts })
   }
 
   /** The API says that its key belongs to something else, so another one is needed. */
   forgetAttempt(caseId: string, { key }: Attempt) {
-    const { text, attempts } = this.get(caseId)
-    this.#set(caseId, { text, attempts: attempts.filter((one) => one.key !== key) })
+    const now = this.get(caseId)
+    this.#set(caseId, { ...now, attempts: now.attempts.filter((one) => one.key !== key) })
   }
 
   /** It is saved. What was typed since then stays. */
   finish(caseId: string, sent: Attempt) {
-    const { text } = this.get(caseId)
-    this.#set(caseId, { text: text === sent.text ? '' : text, attempts: [] })
+    const { text, edited } = this.get(caseId)
+    this.#set(caseId, { text: text === sent.text ? '' : text, attempts: [], edited })
+  }
+
+  setEdited(caseId: string, changed: Edited) {
+    const now = this.get(caseId)
+    const others = now.edited.filter((one) => one.draftId !== changed.draftId)
+    this.#set(caseId, { ...now, edited: [...others, changed] })
+  }
+
+  dropEdited(caseId: string, draftId: string) {
+    const now = this.get(caseId)
+    this.#set(caseId, { ...now, edited: now.edited.filter((one) => one.draftId !== draftId) })
   }
 
   keepOnlyFor(userId: string | null) {
@@ -67,7 +80,7 @@ class UnsentTexts {
   }
 
   #set(caseId: string, value: Unsent) {
-    if (value.text || value.attempts.length) this.#texts.set(caseId, value)
+    if (value.text || value.attempts.length || value.edited.length) this.#texts.set(caseId, value)
     else this.#texts.delete(caseId)
     this.#tell()
   }
@@ -88,4 +101,26 @@ export function unsentOf(client: QueryClient): UnsentTexts {
 export function useUnsent(client: QueryClient, caseId: string): Unsent {
   const texts = unsentOf(client)
   return useSyncExternalStore(texts.subscribe, () => texts.get(caseId))
+}
+
+/** The browser asks before it closes or reloads the page, because the text is stored nowhere. */
+export function useAskBeforeLeaving(hasText: boolean) {
+  useEffect(() => {
+    if (!hasText) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    addEventListener('beforeunload', ask)
+    return () => removeEventListener('beforeunload', ask)
+  }, [hasText])
+}
+
+// Counted as the API does: by characters, not by the units of JavaScript.
+const MAX_LENGTH = 5000
+const count = new Intl.NumberFormat('en-GB')
+
+/** What the API would refuse, said before anything is sent. */
+export function problemOf(text: string): string | null {
+  const length = [...text].length
+  if (!text.trim()) return 'Write something first.'
+  if (length <= MAX_LENGTH) return null
+  return `The text is too long: ${count.format(length)} of ${count.format(MAX_LENGTH)} characters.`
 }

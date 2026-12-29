@@ -549,3 +549,115 @@ form.write.internal {
 .warning ul:last-child {
   margin-bottom: 0;
 }
+
+/* The editor needs the whole width. */
+.columns:has(.editor) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.to-customer {
+  --kind: var(--to-customer);
+  border-color: var(--kind);
+}
+
+.to-customer.full {
+  background: var(--kind);
+  color: var(--on-strong);
+}
+
+.draft .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.editor {
+  margin-top: 0.75rem;
+  padding: 1rem;
+  border: 2px solid var(--to-customer);
+  border-radius: 0.375rem;
+}
+
+.editor h4 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.editor h4:focus {
+  outline: none;
+}
+
+.sides {
+  display: grid;
+  gap: 1rem 2rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 45rem) {
+  .sides {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.sides button {
+  margin-top: 0.5rem;
+}
+
+.sides .written {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+}
+
+.old .written {
+  border-style: dashed;
+  color: var(--quiet);
+}
+
+.editor .unproven {
+  padding: 0;
+  list-style: none;
+}
+
+.unproven li {
+  margin-bottom: 0.75rem;
+}
+
+.unproven dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+}
+
+.unproven dt {
+  color: var(--quiet);
+}
+
+.unproven dd {
+  margin: 0;
+}
+
+.unproven .tag {
+  color: var(--internal);
+}
+
+input[type='checkbox'] {
+  min-height: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  vertical-align: text-bottom;
+}
+
+.left-over {
+  margin-top: 1rem;
+}
+
+.draft section > button {
+  margin-top: 0.5rem;
+}
+
+.editor > section.warning {
+  margin-bottom: 0.75rem;
+  padding-block: 0.75rem;
+}

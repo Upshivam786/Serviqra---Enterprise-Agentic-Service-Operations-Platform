@@ -59,17 +59,25 @@ export async function expectNoSidewaysScrolling(page: Page) {
 
 const idOf = (page: Page) => new URL(page.url()).pathname.split('/').pop()!
 
-/** What the customer gets, asked as the customer. */
-export async function seenByCustomer(page: Page): Promise<string[]> {
+async function asCustomer(page: Page) {
   const data = { email: 'customer@example.com', password: PASSWORD }
   const login = await page.request.post('/api/v1/auth/login', { data })
   const { access_token: token } = (await login.json()) as { access_token: string }
-  const response = await page.request.get(`/api/v1/cases/${idOf(page)}/notes`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  const text = await response.text()
+  return { url: `/api/v1/cases/${idOf(page)}`, headers: { Authorization: `Bearer ${token}` } }
+}
+
+/** What the customer gets, asked as the customer. */
+export async function seenByCustomer(page: Page): Promise<string[]> {
+  const { url, headers } = await asCustomer(page)
+  const text = await (await page.request.get(`${url}/notes`, { headers })).text()
   expect(text).not.toContain('Only for us')
   return (JSON.parse(text) as { items: { body: string }[] }).items.map(({ body }) => body)
+}
+
+export async function writeAsCustomer(page: Page, body: string) {
+  const { url, headers } = await asCustomer(page)
+  const response = await page.request.post(`${url}/replies`, { headers, data: { body } })
+  expect(response.status()).toBe(201)
 }
 
 /** A manager changes the case in another browser. */

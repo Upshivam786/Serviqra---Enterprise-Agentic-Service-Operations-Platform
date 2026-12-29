@@ -156,6 +156,26 @@ export async function rejectPart(
   })) as Draft
 }
 
+const PREVIEW = '/api/v1/cases/{case_id}/drafts/{draft_id}/reply/preview' satisfies keyof paths
+
+/** Changes nothing: what the customer would get, and what no source proves. */
+export async function previewReply(
+  draft: Draft,
+  text: string,
+): Promise<components['schemas']['ReplyPreviewResponse']> {
+  return (await request('POST', fill(PREVIEW, ids(draft)), {
+    body: { text },
+  })) as components['schemas']['ReplyPreviewResponse']
+}
+
+/** Sends it to the customer. The API does so at most once for each draft. */
+export async function acceptReply(
+  draft: Draft,
+  body: components['schemas']['ReplyAcceptRequest'],
+): Promise<Draft> {
+  return (await request('POST', fill(DECIDE.reply.accept, ids(draft)), { body })) as Draft
+}
+
 const SESSION = '/api/v1/auth/session' satisfies keyof paths
 
 export async function startSession(email: string, password: string): Promise<User> {
