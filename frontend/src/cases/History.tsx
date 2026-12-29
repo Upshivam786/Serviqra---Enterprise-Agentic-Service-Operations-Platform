@@ -29,7 +29,7 @@ export function History(props: { events: CaseEvent[]; people: Person[]; now: num
 }
 
 function whatHappened(event: CaseEvent, people: Person[]): string {
-  const { from, to, status } = event.details as Record<string, string | null | undefined>
+  const { from, to, status, run_id: byAi } = event.details as Record<string, string | null | undefined>
   switch (event.event_type) {
     case 'created':
       return 'opened the case'
@@ -56,7 +56,7 @@ function whatHappened(event: CaseEvent, people: Person[]): string {
     case 'internal_note_added':
       return 'wrote an internal note'
     case 'approval_requested':
-      return 'asked for the approval of a refund'
+      return `asked for the approval of a refund${byAi ? ', through the AI' : ''}`
     case 'approval_decided':
     case 'approval_finished':
       return `changed the request for a refund${status ? ` to: ${status.replaceAll('_', ' ')}` : ''}`

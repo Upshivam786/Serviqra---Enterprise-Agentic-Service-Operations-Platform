@@ -231,6 +231,13 @@ class KnowledgeSearchOffError(ConflictError):
     message = "The knowledge search is switched off."
 
 
+class CaseChangedError(ConflictError):
+    """The AI asked, and whoever decides has not seen the newest changes of the case (D111)."""
+
+    code = "case_changed"
+    message = "The case changed after the AI asked for this. Read the case, then decide again."
+
+
 class RunEndedError(ConflictError):
     """The run that wanted to ask for an approval was ended, or has asked already."""
 

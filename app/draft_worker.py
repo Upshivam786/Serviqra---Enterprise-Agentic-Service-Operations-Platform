@@ -68,6 +68,8 @@ class DraftWorker(JobLoop):
         )
         self._jobs = (
             Job("draft", draft_repository.due, self._draft),
+            # One that is paused holds nothing, and goes on once its request has ended.
+            Job("resume", draft_repository.decided_meanwhile, self._draft),
             Job("clean_up", draft_repository.finished_with_checkpoints, self._clean_up),
             Job("expire", draft_decisions.to_expire, draft_decisions.expire),
             Job("forget", draft_decisions.to_forget, draft_decisions.forget),

@@ -13,12 +13,15 @@ from sqlalchemy import ColumnElement, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    ApprovalRequest,
     Case,
     CaseEvent,
     CaseEventContent,
+    CaseEventType,
     CaseNote,
     CaseStatus,
     CaseVisibility,
+    Customer,
 )
 
 
@@ -112,6 +115,37 @@ def list_events(
         .where(CaseEvent.case_id == case_id, CaseEvent.visibility.in_(visibilities))
         .order_by(CaseEvent.occurred_at, CaseEvent.seq)
     ).all()
+
+
+def events_since_requests(
+    session: Session, request_ids: Collection[UUID]
+) -> Sequence[tuple[UUID, CaseEvent, UUID | None]]:
+    """The request, an event of its case after it was made, and the login of the customer.
+
+    Oldest first. By `seq`: every event is saved while its case is locked.
+    """
+    if not request_ids:
+        return []
+    approval_id = CaseEvent.details["approval_id"].astext
+    asked = (
+        select(CaseEvent.case_id, CaseEvent.seq, approval_id.label("approval_id"))
+        .where(
+            CaseEvent.event_type == CaseEventType.APPROVAL_REQUESTED,
+            CaseEvent.case_id.in_(
+                select(ApprovalRequest.case_id).where(ApprovalRequest.id.in_(request_ids))
+            ),
+            approval_id.in_([str(id_) for id_ in request_ids]),
+        )
+        .subquery()
+    )
+    rows = session.execute(
+        select(asked.c.approval_id, CaseEvent, Customer.user_id)
+        .join(asked, and_(asked.c.case_id == CaseEvent.case_id, asked.c.seq < CaseEvent.seq))
+        .join(Case, Case.id == CaseEvent.case_id)
+        .join(Customer, Customer.id == Case.customer_id)
+        .order_by(CaseEvent.seq)
+    ).all()
+    return [(UUID(request_id), event, user_id) for request_id, event, user_id in rows]
 
 
 def event_content(

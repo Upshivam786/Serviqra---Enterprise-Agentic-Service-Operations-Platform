@@ -9,7 +9,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import Case, DraftRun, DraftRunStatus, RunKind
+from app.models import ApprovalRequest, Case, DraftRun, DraftRunStatus, DraftStep, RunKind
+from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.services import approvals, drafts
 from app.services.approval_policy import ApprovalRules
@@ -43,11 +44,19 @@ def request_refund_run(
     return drafts.request_run(session, caller, case_id, model, limits, RunKind.REFUND, check=check)
 
 
+def its_request(session: Session, claim: Claim) -> ApprovalRequest | None:
+    """What the run asked for, as it is now. This alone tells whether and how it goes on."""
+    run = claim.lock(session)
+    if run.approval_request_id is None:
+        return None
+    return approval_repository.get_any(session, run.approval_request_id)
+
+
 def pause(session: Session, claim: Claim) -> None:
     """Let go of a run that has asked. It uses nothing until its request has ended."""
     with case_change(session):
         run = claim.lock(session)
-        run.status = DraftRunStatus.WAITING_FOR_APPROVAL
+        run.status, run.step = DraftRunStatus.WAITING_FOR_APPROVAL, DraftStep.WAIT
         run.next_attempt_at = None
         run.worked_ms = claim.worked_now()
         run.attempts = 0  # of the part after the pause, which must not fail for the first one

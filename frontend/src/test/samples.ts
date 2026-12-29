@@ -87,6 +87,7 @@ export function draft(changes: Partial<Draft> = {}): Draft {
   return {
     id: DRAFT,
     case_id: id(7),
+    kind: 'draft',
     status: 'ready',
     requested_by_user_id: ME,
     created_at: '2026-01-05T12:00:00Z',
@@ -94,6 +95,8 @@ export function draft(changes: Partial<Draft> = {}): Draft {
     message: null,
     handover_reason: null,
     failure_code: null,
+    approval_request_id: null,
+    case_changes: null,
     provider: 'fake',
     model: 'fake-model',
     prompt_version: 1,

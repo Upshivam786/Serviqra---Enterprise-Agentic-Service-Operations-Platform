@@ -5,18 +5,22 @@ says no. The model only says what the customer wants and whether the documents a
 it, and proves both with quotations. The one change is asking a manager, once.
 """
 
+import logging
 from dataclasses import replace
 from typing import Any, TypedDict
 from uuid import uuid5
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from langgraph.graph import START, StateGraph
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from langsmith import tracing_context
 
 from app.agents import refunds
 from app.agents.case_view import ToolFailedError
 from app.agents.refunds import Permission, PolicyCheck, RefundWish
 from app.models import DraftStep, HandoverReason, RefundReason
-from app.services import approvals, refund_runs
+from app.repositories import orders as order_repository
+from app.services import approvals, refund_outcome, refund_runs
 from app.services.approval_policy import ApprovalRules
 from app.services.case_policy import CallerContext
 from app.services.chat_models import ChatModel, ChatRequest
@@ -29,6 +33,7 @@ from app.services.errors import (
     RunEndedError,
 )
 from app.tools.agents import Agent
+from app.workflows.checkpoints import CheckpointError
 from app.workflows.drafting import (
     Attempt,
     DraftState,
@@ -38,6 +43,8 @@ from app.workflows.drafting import (
     restored,
     then,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_CALLS = 8
 MAX_STEPS = 12
@@ -51,6 +58,7 @@ class RefundState(TypedDict, total=False):
     wish: dict[str, str]  # {"reason", "quotation"}, the second as staff may read it
     passages: dict[str, list[str]]  # {"ids"}
     left_out: dict[str, bool]
+    reply: dict[str, Any]
     problem: dict[str, str]
     outcome: dict[str, str]
 
@@ -83,14 +91,33 @@ class RefundAttempt(Attempt):
         if self._rules is None:
             raise RunFailedError("agent_actions_off")
         with self._sessions() as session:
-            has_asked = self._claim.lock(session).approval_request_id is not None
-        if not has_asked:  # else it died after asking, and nothing before that matters now
+            asked = refund_runs.its_request(session, self._claim)
+            has_ended = asked is not None and asked.finished_at is not None
+        if has_ended:
+            return self._resume()
+        if asked is None:  # else it died after asking, and nothing before that matters now
             state = super()._work()
             if state.get("outcome"):
                 return state
         with self._sessions() as session:
             refund_runs.pause(session, self._claim)
         return None
+
+    def _resume(self) -> RefundState:
+        """After the pause. No model is needed, so it does not matter whether one is there."""
+        if self._claim.gives_up:
+            raise RunFailedError("attempts_used")
+        try:
+            with tracing_context(enabled=False):
+                following = self._graph.get_state(self._config).next
+                if DraftStep.WAIT.value in following:
+                    going_on = Command(resume={"ended": True})
+                    return self._graph.invoke(going_on, self._config, durability="sync")
+        except CheckpointError:
+            logger.warning("saved steps lost", extra={"run_id": str(self._claim.run_id)})
+        # It died before the pause or after the last step, or its saved steps cannot be
+        # read, for example after a change of the key. The request alone is enough.
+        return self._outcome({})
 
     # --- The graph --------------------------------------------------------------
 
@@ -103,6 +130,8 @@ class RefundAttempt(Attempt):
             (DraftStep.CHECK_POLICY, self._check_policy),
             (DraftStep.CHECK_RULES, self._check_rules),
             (DraftStep.ASK_APPROVAL, self._ask_approval),
+            (DraftStep.WAIT, self._wait),
+            (DraftStep.OUTCOME, self._outcome),
         ):
             graph.add_node(step.value, work)
         graph.add_edge(START, DraftStep.LOAD.value)
@@ -111,7 +140,9 @@ class RefundAttempt(Attempt):
         then(graph, DraftStep.SEARCH, DraftStep.CHECK_POLICY)
         then(graph, DraftStep.CHECK_POLICY, DraftStep.CHECK_RULES)
         then(graph, DraftStep.CHECK_RULES, DraftStep.ASK_APPROVAL)
-        then(graph, DraftStep.ASK_APPROVAL, None)
+        then(graph, DraftStep.ASK_APPROVAL, DraftStep.WAIT)
+        graph.add_edge(DraftStep.WAIT.value, DraftStep.OUTCOME.value)
+        graph.add_edge(DraftStep.OUTCOME.value, END)
         return graph
 
     def _load(self, state: RefundState) -> RefundState:
@@ -221,6 +252,30 @@ class RefundAttempt(Attempt):
                 raise
             return handed_over(_why(exc.code))
         return {}
+
+    def _wait(self, _state: RefundState) -> RefundState:
+        """Saves the steps so far and stops. Nothing runs until the request has ended."""
+        interrupt({"waits_for": "approval"})
+        return {}
+
+    def _outcome(self, _state: RefundState) -> RefundState:
+        """Drafted from the request as it ended, and from the case as it is by now."""
+        self._begin(DraftStep.OUTCOME)
+        with self._sessions() as session:
+            asked = refund_runs.its_request(session, self._claim)
+            order = order_repository.get_any(session, asked.order_id)
+            text = refund_outcome.message(
+                asked.status,
+                order_number=order.order_number,
+                amount=asked.amount,
+                currency=asked.currency,
+            )
+            status = asked.status
+        found = {"basis": self._basis(), "left_out": {}}
+        if text is None:
+            return found | handed_over(refund_outcome.HANDOVERS[status])
+        reply = {"text": text, "sentences": []}
+        return found | {"reply": reply, "outcome": {"result": status.value}}
 
 
 def _reason(state: RefundState) -> RefundReason:

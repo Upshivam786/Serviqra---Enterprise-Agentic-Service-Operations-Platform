@@ -36,15 +36,17 @@ from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.repositories import drafts as draft_repository
 from app.repositories import orders as order_repository
-from app.services import approval_policy, audit, case_policy
+from app.services import approval_policy, audit, case_changes, case_policy
 from app.services.approval_policy import OPEN_STATUSES, ApprovalRules, OrderFacts, RequestFacts
 from app.services.caller import load_caller_context, reload_caller_context
 from app.services.case_assignment import case_change
+from app.services.case_changes import Changes
 from app.services.case_policy import CallerContext, CaseFacts
 from app.services.cases import is_valid_text
 from app.services.errors import (
     ApprovalNotFoundError,
     ApprovalOpenError,
+    CaseChangedError,
     CaseNotFoundError,
     InvalidContentError,
     MissingContentError,
@@ -66,6 +68,7 @@ class RequestContext:
     """What is not in the request itself, but belongs next to it for whoever decides."""
 
     run_id: UUID | None  # of the AI, if it asked for the person
+    changes: Changes  # of the case, until the request was decided
 
 
 @dataclass(frozen=True)
@@ -254,12 +257,15 @@ def approve_request(
     request_id: UUID,
     *,
     note: str | None = None,
+    seen_changes: str | None = None,
 ) -> ApprovalView:
     """Allow the action to run. Nothing about the case or the order changes yet.
 
+    `seen_changes` is the marker of the warning that the person was shown (D111).
+
     Use refunds.approve_and_refund, which also runs it.
     """
-    return _decide(session, caller, rules, request_id, note, approve=True)
+    return _decide(session, caller, rules, request_id, note, seen_changes, approve=True)
 
 
 def reject_request(
@@ -269,9 +275,10 @@ def reject_request(
     request_id: UUID,
     *,
     note: str,
+    seen_changes: str | None = None,
 ) -> ApprovalView:
     """Refuse the action for good and release its case."""
-    return _decide(session, caller, rules, request_id, note, approve=False)
+    return _decide(session, caller, rules, request_id, note, seen_changes, approve=False)
 
 
 def _decide(
@@ -280,6 +287,7 @@ def _decide(
     rules: ApprovalRules,
     request_id: UUID,
     note: str | None,
+    seen_changes: str | None,
     *,
     approve: bool,
 ) -> ApprovalView:
@@ -305,6 +313,10 @@ def _decide(
         )
         if denial:
             raise denial
+        context = context_of(session, [request])[request.id]
+        # No person looked at the case before the AI asked, so whoever decides must have.
+        if context.run_id is not None and context.changes.marker != seen_changes:
+            raise CaseChangedError
 
     # Checked before locking too, so nobody can hold up a request they may not decide.
     request = approval_repository.get_any(session, request_id)
@@ -558,7 +570,9 @@ def get_request(session: Session, caller: CallerContext, request_id: UUID) -> Ap
 def context_of(session: Session, requests: Sequence[ApprovalRequest]) -> dict[UUID, RequestContext]:
     """By the ID of the request. Only for requests that the caller may read."""
     runs = draft_repository.runs_that_asked(session, [request.id for request in requests])
-    return {request.id: RequestContext(run_id=runs.get(request.id)) for request in requests}
+    ends = {request: request.decided_at or request.finished_at for request in requests}
+    changes = case_changes.since(session, ends)
+    return {id_: RequestContext(runs.get(id_), found) for id_, found in changes.items()}
 
 
 def _record_read(

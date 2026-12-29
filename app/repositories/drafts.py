@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     CHECKPOINT_TABLES,
+    ApprovalRequest,
     AuditEvent,
     Draft,
     DraftCitation,
@@ -108,6 +109,23 @@ def due(session: Session, now: datetime, limit: int, skip: Collection[UUID]) -> 
             DraftRun.id.not_in(skip),
         )
         .order_by(DraftRun.created_at, DraftRun.id)
+        .limit(limit)
+    ).all()
+
+
+def decided_meanwhile(
+    session: Session, _now: datetime, limit: int, skip: Collection[UUID]
+) -> Sequence[UUID]:
+    """Paused runs whose approval request has ended. Oldest first."""
+    return session.scalars(
+        select(DraftRun.id)
+        .join(ApprovalRequest, ApprovalRequest.id == DraftRun.approval_request_id)
+        .where(
+            DraftRun.status == DraftRunStatus.WAITING_FOR_APPROVAL,
+            ApprovalRequest.finished_at.is_not(None),
+            DraftRun.id.not_in(skip),
+        )
+        .order_by(ApprovalRequest.finished_at, DraftRun.id)
         .limit(limit)
     ).all()
 

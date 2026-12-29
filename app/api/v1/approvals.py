@@ -35,6 +35,7 @@ from app.services.errors import (
     AmountOverLimitError,
     ApprovalExpiredError,
     ApprovalNotFoundError,
+    CaseChangedError,
     CasePermissionError,
     ConcurrentUpdateError,
     InvalidContentError,
@@ -108,6 +109,7 @@ _DECISION_ERRORS = (
     ApprovalNotFoundError,
     AlreadyDecidedError,
     ApprovalExpiredError,
+    CaseChangedError,
     ConcurrentUpdateError,
     MissingContentError,
     InvalidContentError,
@@ -139,7 +141,15 @@ def approve_request(
     or `executing`, the outcome is not known yet. `failed` and `expired` mean
     that nothing was refunded.
     """
-    view = refunds.approve_and_refund(session, caller, rules, provider, approval_id, note=body.note)
+    view = refunds.approve_and_refund(
+        session,
+        caller,
+        rules,
+        provider,
+        approval_id,
+        note=body.note,
+        seen_changes=body.seen_changes,
+    )
     return _shown(session, view, rules)
 
 
@@ -152,5 +162,7 @@ def reject_request(
     rules: ApprovalRulesDep,
 ) -> ApprovalResponse:
     """Reject someone else's request, as a manager. The case returns to work."""
-    view = approvals.reject_request(session, caller, rules, approval_id, note=body.note)
+    view = approvals.reject_request(
+        session, caller, rules, approval_id, note=body.note, seen_changes=body.seen_changes
+    )
     return _shown(session, view, rules)

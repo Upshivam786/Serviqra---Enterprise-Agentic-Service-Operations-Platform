@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +14,7 @@ from app.schemas.case import CaseVersion
 from app.services import approval_policy
 from app.services.approval_policy import ApprovalRules
 from app.services.approvals import ApprovalPage, ApprovalView, RequestContext
+from app.services.case_changes import BEFORE_DECIDING, CaseChange, Changes
 
 
 class ApprovalCreateRequest(BaseModel):
@@ -27,6 +28,33 @@ class ApprovalCreateRequest(BaseModel):
     version: CaseVersion
 
 
+SeenChanges = Annotated[
+    str | None,
+    Field(
+        max_length=64,
+        description=(
+            "The `marker` of `case_changes`, once the person has read that warning. Needed if "
+            "the AI asked and the case changed since; without the newest one the answer is "
+            "`case_changed`, and nothing is decided."
+        ),
+    ),
+]
+
+
+class CaseChangesResponse(BaseModel):
+    warning: str = Field(description="Show it before the person goes on.")
+    changes: list[CaseChange]
+    marker: str = Field(description="Of the newest change.")
+
+
+def case_changes_response(changes: Changes, before: str) -> CaseChangesResponse | None:
+    if changes.marker is None:
+        return None
+    return CaseChangesResponse(
+        warning=changes.warning(before), changes=list(changes.kinds), marker=changes.marker
+    )
+
+
 class ApprovalApproveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -35,6 +63,7 @@ class ApprovalApproveRequest(BaseModel):
         max_length=MAX_REASON_LENGTH,
         description="Required when the request is outside the window. Only staff can read it.",
     )
+    seen_changes: SeenChanges = None
 
 
 class ApprovalRejectRequest(BaseModel):
@@ -43,6 +72,7 @@ class ApprovalRejectRequest(BaseModel):
     note: str = Field(
         max_length=MAX_REASON_LENGTH, description="Why it is rejected. Only staff can read it."
     )
+    seen_changes: SeenChanges = None
 
 
 class ApprovalResponse(BaseModel):
@@ -68,6 +98,9 @@ class ApprovalResponse(BaseModel):
         description="The AI asked for this person, who never saw the request before it was made."
     )
     run_id: UUID | None = Field(description="The run of the AI that asked, if it was one.")
+    case_changes: CaseChangesResponse | None = Field(
+        description="What changed in the case after this was requested, until it was decided."
+    )
     created_at: datetime
     overdue_after: datetime
     expires_at: datetime
@@ -111,6 +144,7 @@ def _response(
         requested_by_user_id=request.requested_by_user_id,
         asked_by_ai=context.run_id is not None,
         run_id=context.run_id,
+        case_changes=case_changes_response(context.changes, BEFORE_DECIDING),
         created_at=request.created_at,
         overdue_after=request.overdue_after,
         expires_at=request.expires_at,

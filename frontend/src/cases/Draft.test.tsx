@@ -361,3 +361,43 @@ test('the session ends while deciding: the person has to sign in again', async (
   await screen.findByText('Please sign in again.')
   expect(document.body.textContent).not.toContain('The kettle leaks.')
 })
+
+const refund: Partial<Draft> = {
+  kind: 'refund',
+  approval_request_id: '00000000-0000-4000-8000-000000009001',
+  summary: null,
+  questions: [],
+  classification: null,
+  citations: [],
+}
+const CHANGED = 'The customer wrote again after this was requested. Read the case before you send anything.'
+const changes = { warning: CHANGED, changes: ['customer_wrote' as const], marker: 'm1' }
+
+test('a refund that waits for a manager: says so, is not watched, and offers no new draft', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { count } = start(
+    draft({ ...working, ...refund, status: 'waiting_for_approval', case_changes: changes }),
+  )
+  const said = await screen.findByText(/^The AI asked a manager for a refund, and waits/)
+  expect(said.closest('[role="status"]')).not.toBeNull()
+  await screen.findByText(CHANGED)
+  none(/^(Ask|Accept|Reject|Edit)/)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(count('GET', `${DRAFTS}/${DRAFT}`)).toBe(1)
+})
+
+test('the outcome of a refund: the warning next to it, and a person sends it', async () => {
+  const text = 'Your refund of INR 1,299.00 for order ORD-1001 was made.'
+  start(draft({ ...refund, reply: { text, decision: null }, case_changes: changes }))
+  await screen.findByText(text)
+  expect((await screen.findByText(CHANGED)).className).toBe('warning')
+  await screen.findByText(/No AI model wrote them/)
+  await button('Edit and preview')
+  await button('Reject the reply')
+})
+
+test('the outcome without changes shows no warning', async () => {
+  start(draft({ ...refund, reply: { text: 'Done.', decision: null } }))
+  await screen.findByText('Done.')
+  expect(screen.queryByText(/after this was requested/)).toBeNull()
+})

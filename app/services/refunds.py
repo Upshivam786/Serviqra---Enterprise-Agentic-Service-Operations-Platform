@@ -62,13 +62,16 @@ def approve_and_refund(
     request_id: UUID,
     *,
     note: str | None = None,
+    seen_changes: str | None = None,
 ) -> ApprovalView:
     """Approve a request and make the first attempt to run it.
 
     Once the approval is saved this reports the state the request reached,
     even if running it was interrupted: the approval itself did succeed.
     """
-    request = approvals.approve_request(session, caller, rules, request_id, note=note).request
+    request = approvals.approve_request(
+        session, caller, rules, request_id, note=note, seen_changes=seen_changes
+    ).request
     try:
         run_refund(session, rules, provider, request_id)
     except Exception as exc:

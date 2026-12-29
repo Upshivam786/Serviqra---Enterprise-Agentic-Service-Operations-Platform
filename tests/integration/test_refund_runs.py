@@ -281,7 +281,7 @@ def test_the_run_asks_and_waits(engine, asker, start, go):
         "Asked by the AI. No person checked this request before it was made.\n"
         f"The customer's own words, not checked: “{WISH}”"
     )
-    assert only_run(engine).step is DraftStep.ASK_APPROVAL
+    assert only_run(engine).step is DraftStep.WAIT
     assert go().requests == []  # nothing to do for a worker while it waits
     assert_waiting(engine)
 

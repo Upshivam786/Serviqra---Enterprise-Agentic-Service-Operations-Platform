@@ -19,10 +19,13 @@ from app.models import (
     DraftRunStatus,
     DraftStatus,
     RejectionReason,
+    RunKind,
 )
 from app.models.case import MAX_TEXT_LENGTH
+from app.schemas.approval import CaseChangesResponse, case_changes_response
 from app.schemas.case import CaseVersion
 from app.services import draft_messages
+from app.services.case_changes import BEFORE_SENDING
 from app.services.draft_decisions import DraftPage, DraftView, Outdated, ReplyPreview
 
 ReplyText = Annotated[
@@ -94,6 +97,7 @@ class ReplyPreviewResponse(BaseModel):
 class DraftSummaryResponse(BaseModel):
     id: UUID
     case_id: UUID
+    kind: RunKind = Field(description="A draft reply, or a refund that the AI asks a manager for.")
     status: DraftRunStatus
     requested_by_user_id: UUID
     created_at: datetime
@@ -161,6 +165,10 @@ class DraftCitationResponse(BaseModel):
 
 class DraftResponse(DraftSummaryResponse):
     message: str | None = Field(description="Why there is no reply, in words for staff.")
+    approval_request_id: UUID | None = Field(description="Of a refund run, once it has asked.")
+    case_changes: CaseChangesResponse | None = Field(
+        description="What changed in the case after the AI asked for the refund, until this ended."
+    )
     handover_reason: str | None
     failure_code: str | None
     provider: str
@@ -223,6 +231,8 @@ def draft_response(view: DraftView) -> DraftResponse:
     return DraftResponse(
         **_summary(run),
         message=message,
+        approval_request_id=run.approval_request_id,
+        case_changes=case_changes_response(view.changes, BEFORE_SENDING),
         handover_reason=code,
         failure_code=run.failure_code,
         provider=run.provider,

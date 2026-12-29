@@ -27,6 +27,7 @@ from app.models import (
     HandoverReason,
     RunKind,
 )
+from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.repositories import drafts as draft_repository
 from app.services import audit, draft_limits, draft_policy
@@ -239,6 +240,10 @@ def claim(session: Session, run_id: UUID, limits: DraftLimits) -> Claim | None:
             return None
         if run.next_attempt_at is not None and run.next_attempt_at > now:
             return None
+        if run.status is DraftRunStatus.WAITING_FOR_APPROVAL:
+            asked = approval_repository.get_any(session, run.approval_request_id)
+            if asked.finished_at is None:
+                return None  # a manager still decides, or the refund is still being made
         gives_up = run.attempts >= MAX_ATTEMPTS
         if run.status is DraftRunStatus.RUNNING:
             # The worker before died in a step, and never said how long it had worked.

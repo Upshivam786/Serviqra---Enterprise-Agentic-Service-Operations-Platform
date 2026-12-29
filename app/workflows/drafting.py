@@ -249,6 +249,13 @@ class Attempt:
 
     def _load(self, _state: DraftState) -> DraftState:
         caller = self._begin(DraftStep.LOAD)
+        basis = self._basis()
+        # Read once now, so that a case that cannot be read costs nothing.
+        self._view(caller, {"basis": basis})
+        return {"basis": basis}
+
+    def _basis(self) -> dict[str, Any]:
+        """The case as it is now, to tell later whether it moved on."""
         case_id = self._claim.case_id
         with self._sessions() as session:
             case = session.get_one(Case, case_id)
@@ -257,15 +264,12 @@ class Attempt:
                 session, case_id, CaseVisibility.CUSTOMER, 1, up_to
             )
             order = case.order_id and session.get_one(Order, case.order_id)
-            basis = {
+            return {
                 "up_to_seq": up_to,
                 "case_version": case.version,
                 "last_message_id": str(latest[0].id) if latest else None,
                 "order_updated_at": order.updated_at.isoformat() if order else None,
             }
-        # Read once now, so that a case that cannot be read costs nothing.
-        self._view(caller, {"basis": basis})
-        return {"basis": basis}
 
     def _classify(self, state: DraftState) -> DraftState:
         view = self._view(self._begin(DraftStep.CLASSIFY), state)

@@ -28,6 +28,7 @@ EXPECTED = {
     "ApproverNotEligibleError": (ConflictError, 409, "approver_not_eligible"),
     "AlreadyDecidedError": (ConflictError, 409, "already_decided"),
     "AgentActionsOffError": (ConflictError, 409, "agent_actions_off"),
+    "CaseChangedError": (ConflictError, 409, "case_changed"),
     "RunEndedError": (ConflictError, 409, "run_ended"),
     "RunUnfinishedError": (ConflictError, 409, "run_unfinished"),
     "ApprovalExpiredError": (ConflictError, 409, "approval_expired"),
