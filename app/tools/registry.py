@@ -11,6 +11,7 @@ from enum import StrEnum
 from functools import partial
 from types import MappingProxyType
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -55,13 +56,16 @@ class ReadTool:
 
 @dataclass(frozen=True)
 class WriteTool:
-    """`change` calls the service. `deny_access` is asked before a saved result is returned."""
+    """`change` calls the service. `deny_access` is asked before a saved result is returned.
+
+    For an agent, `change` also gets the `run_id`. Only a tool of an agent takes one.
+    """
 
     name: str
     description: str
     input: type[schemas.CaseInput]
     output: type[schemas.CaseChangeOutput]
-    change: Callable[[Session, CallerContext, ApprovalRules, Any], Any]
+    change: Callable[..., Any]  # session, caller, rules, inputs
     outputs_of: Callable[[Any], dict[str, Any]]
     deny_access: Callable[[CallerContext, CaseFacts, Any], DomainError | None]
     needs_approval: bool = False
@@ -169,6 +173,7 @@ def _propose_refund(
     caller: CallerContext,
     rules: ApprovalRules,
     inputs: schemas.CreateRefundRequestInput,
+    run_id: UUID | None = None,
 ) -> ApprovalView:
     return approvals.propose_refund(
         session,
@@ -178,6 +183,7 @@ def _propose_refund(
         version=inputs.version,
         reason_code=inputs.reason_code,
         reason=inputs.reason,
+        run_id=run_id,
     )
 
 

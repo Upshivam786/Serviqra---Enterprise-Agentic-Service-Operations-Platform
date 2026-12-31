@@ -231,9 +231,35 @@ class KnowledgeSearchOffError(ConflictError):
     message = "The knowledge search is switched off."
 
 
+class CaseChangedError(ConflictError):
+    """The AI asked, and whoever decides has not seen the newest changes of the case (D111)."""
+
+    code = "case_changed"
+    message = "The case changed after the AI asked for this. Read the case, then decide again."
+
+
+class RunEndedError(ConflictError):
+    """The run that wanted to ask for an approval was ended, or has asked already."""
+
+    code = "run_ended"
+    message = "This run cannot ask for an approval any more."
+
+
 class DraftsOffError(ConflictError):
     code = "drafts_off"
     message = "AI drafts are switched off."
+
+
+class AgentActionsOffError(ConflictError):
+    code = "agent_actions_off"
+    message = "The AI may not ask for refunds: this is switched off."
+
+
+class RunUnfinishedError(ConflictError):
+    """The case has a run of the other kind that is not finished."""
+
+    code = "run_unfinished"
+    message = "The AI still works on this case, or waits for the decision of a manager."
 
 
 class NothingToDecideError(ConflictError):

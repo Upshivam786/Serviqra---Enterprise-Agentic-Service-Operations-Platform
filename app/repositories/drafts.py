@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     CHECKPOINT_TABLES,
+    ApprovalRequest,
     AuditEvent,
     Draft,
     DraftCitation,
@@ -112,6 +113,23 @@ def due(session: Session, now: datetime, limit: int, skip: Collection[UUID]) -> 
     ).all()
 
 
+def decided_meanwhile(
+    session: Session, _now: datetime, limit: int, skip: Collection[UUID]
+) -> Sequence[UUID]:
+    """Paused runs whose approval request has ended. Oldest first."""
+    return session.scalars(
+        select(DraftRun.id)
+        .join(ApprovalRequest, ApprovalRequest.id == DraftRun.approval_request_id)
+        .where(
+            DraftRun.status == DraftRunStatus.WAITING_FOR_APPROVAL,
+            ApprovalRequest.finished_at.is_not(None),
+            DraftRun.id.not_in(skip),
+        )
+        .order_by(ApprovalRequest.finished_at, DraftRun.id)
+        .limit(limit)
+    ).all()
+
+
 def lock_open_drafts(session: Session, case_id: UUID) -> Sequence[Draft]:
     return session.scalars(
         select(Draft)
@@ -119,6 +137,14 @@ def lock_open_drafts(session: Session, case_id: UUID) -> Sequence[Draft]:
         .where(DraftRun.case_id == case_id, Draft.status == DraftStatus.OPEN)
         .with_for_update(of=Draft)
     ).all()
+
+
+def runs_that_asked(session: Session, request_ids: Collection[UUID]) -> dict[UUID, UUID]:
+    """The run of the AI behind each of these approval requests, if there is one."""
+    if not request_ids:
+        return {}
+    query = select(DraftRun.approval_request_id, DraftRun.id)
+    return dict(session.execute(query.where(DraftRun.approval_request_id.in_(request_ids))).all())
 
 
 # --- Drafts and decisions -------------------------------------------------------

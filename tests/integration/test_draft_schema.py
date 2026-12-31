@@ -1,7 +1,7 @@
 """What the database itself refuses for drafts, whatever the code does (migration 0007)."""
 
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import (
+    ApprovalRequest,
     CaseNote,
     CaseVisibility,
     Customer,
@@ -25,15 +26,21 @@ from app.models import (
     DraftStep,
     HandoverReason,
     ModelCall,
+    Order,
     RejectionReason,
     RoleName,
+    RunKind,
 )
 from app.services.seed import seed
 from tests.integration.test_knowledge_schema import V, make_document, make_version
 
 R = DraftRunStatus
-FINISHED = {R.READY, R.HANDED_OVER, R.FAILED}
-ALLOWED = {R.QUEUED: {R.RUNNING, R.FAILED}, R.RUNNING: {R.QUEUED, *FINISHED}}
+FINISHED = {R.READY, R.HANDED_OVER, R.FAILED, R.STOPPED}
+ALLOWED = {
+    R.QUEUED: {R.RUNNING, R.FAILED, R.STOPPED},
+    R.RUNNING: {R.QUEUED, R.WAITING_FOR_APPROVAL, *FINISHED},
+    R.WAITING_FOR_APPROVAL: {R.RUNNING, R.FAILED, R.STOPPED},
+}
 
 
 def move(session, run, status):
@@ -45,22 +52,25 @@ def move(session, run, status):
         run.finished_at = datetime.now(UTC)
     if status is R.FAILED:
         run.failure_code = "attempts_used"
+    if status is R.STOPPED:
+        run.stopped_by_user_id = run.requested_by_user_id
     session.flush()
 
 
-def make_run(session, case, user, status=R.QUEUED):
+def make_run(session, case, user, status=R.QUEUED, kind=RunKind.DRAFT):
     run = DraftRun(
         case_id=case.id,
         requested_by_user_id=user.id,
         provider="fake",
         model="fake-1",
         prompt_version=1,
+        kind=kind,
     )
     session.add(run)
     session.flush()
     if status is not R.QUEUED:
         move(session, run, R.RUNNING)
-    if status in FINISHED:
+    if status in FINISHED or status is R.WAITING_FOR_APPROVAL:
         move(session, run, status)
     return run
 
@@ -78,6 +88,28 @@ def make_draft(session, case, user, status=R.READY, **values):
     session.add(draft)
     session.flush()
     return draft
+
+
+def make_request(session, case, user):
+    order = session.scalars(select(Order).where(Order.customer_id == case.customer_id)).first()
+    now = datetime.now(UTC)
+    request = ApprovalRequest(
+        action_type="create_refund_request",
+        action_payload={"reason_code": "return"},
+        case_id=case.id,
+        order_id=order.id,
+        amount=order.amount,
+        currency=order.currency,
+        reason="Text",
+        outside_window=False,
+        requested_by_user_id=user.id,
+        created_at=now,
+        overdue_after=now + timedelta(hours=1),
+        expires_at=now + timedelta(hours=2),
+    )
+    session.add(request)
+    session.flush()
+    return request
 
 
 def refused(session, change, message):
@@ -107,7 +139,12 @@ def agent(world):
 @pytest.mark.parametrize("old", R)
 @pytest.mark.parametrize("new", R)
 def test_only_the_approved_state_changes(session, case, agent, old, new):
-    run = make_run(session, case, agent, old)
+    run = make_run(session, case, agent, kind=RunKind.REFUND)
+    if old is not R.QUEUED:
+        move(session, run, R.RUNNING)
+        run.approval_request_id = make_request(session, case, agent).id
+    if old not in (R.QUEUED, R.RUNNING):
+        move(session, run, old)
     if old is new:
         return
     if new in ALLOWED.get(old, set()):
@@ -115,6 +152,36 @@ def test_only_the_approved_state_changes(session, case, agent, old, new):
         assert session.scalar(select(DraftRun.status)) is new
     else:
         refused(session, lambda: move(session, run, new), "draft_runs|draft run")
+
+
+def test_a_run_asks_for_one_approval_of_its_own(session, world, case, agent):
+    def link(run, request):
+        def change():
+            run.approval_request_id = request.id
+
+        return change
+
+    draft = make_run(session, case, agent)
+    own = make_request(session, case, agent)
+    refused(session, link(draft, own), "approval_only_for_refunds")
+    move(session, draft, R.FAILED)
+
+    run = make_run(session, case, agent, R.RUNNING, RunKind.REFUND)
+    refused(session, lambda: move(session, run, R.WAITING_FOR_APPROVAL), "waits_for_its_approval")
+    colleague = make_request(session, world.cases["b_teammate"], world.users["teammate"])
+    refused(session, link(run, colleague), "of its own case and person")
+    link(run, own)()
+    session.flush()
+    for other in (None, colleague.id):
+        refused(session, lambda other=other: setattr(run, "approval_request_id", other), "one appr")
+    refused(session, lambda: setattr(run, "kind", RunKind.DRAFT), "cannot change")
+
+
+def test_a_waiting_run_is_unfinished(session, case, agent):
+    run = make_run(session, case, agent, R.RUNNING, RunKind.REFUND)
+    run.approval_request_id = make_request(session, case, agent).id
+    move(session, run, R.WAITING_FOR_APPROVAL)
+    refused(session, lambda: make_run(session, case, agent), "uq_draft_runs_case_id_unfinished")
 
 
 def test_a_case_has_one_unfinished_run(session, case, agent):

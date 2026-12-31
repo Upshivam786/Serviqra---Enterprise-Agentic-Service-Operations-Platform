@@ -1,6 +1,8 @@
 """Runs one tool call: checks it, limits its time, records it and shapes the answer.
 
-The caller's identity and the request ID come from the server, in ToolContext.
+Two checks decide about a call: whether this agent may use this tool at all, by the
+table in `agents`, and whether the person may do this, by the services. Both must
+say yes. The caller's identity and the request ID come from the server, in ToolContext.
 Nothing in the arguments, or in any text a tool reads, can change who is
 calling, which tool runs or what is allowed.
 """
@@ -35,6 +37,7 @@ from app.services.errors import (
 )
 from app.services.knowledge_search import SearchEngine, build_search_engine
 from app.services.orders import OrderNotFoundError
+from app.tools.agents import TOOLS_OF, Agent
 from app.tools.registry import REGISTRY, ReadTool, WriteTool
 from app.tools.schemas import (
     OrderInput,
@@ -68,6 +71,9 @@ class ToolContext:
 
     user_id: UUID  # the signed-in user, from authentication
     request_id: UUID  # the same when a call is repeated, new for every other call
+    # The step of a workflow that calls. None is code that acts directly for the person.
+    agent: Agent | None = None
+    run_id: UUID | None = None  # of the workflow. An agent needs it to change something
 
 
 class SessionFactory(Protocol):
@@ -119,6 +125,7 @@ class ToolRunner:
         try:
             if found is None:
                 raise _InvalidCallError(_error("unknown_tool", "There is no such tool."))
+            _check_agent(context, found)
             inputs = _parse(found, arguments)
             result, outcome = self._run(context, found, inputs)
             answer = ToolResult(result=result)
@@ -126,6 +133,7 @@ class ToolRunner:
             error = _error_for(exc, name, context.request_id)
             answer, outcome = ToolResult(error=error), error.code
             self._record_failure(context, name, outcome)
+        by_agent = {"agent": context.agent.value} if context.agent else {}
         logger.info(
             "tool called",
             extra={
@@ -134,7 +142,8 @@ class ToolRunner:
                 "user_id": str(context.user_id),
                 "outcome": outcome,
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
-            },
+            }
+            | by_agent,
         )
         return answer
 
@@ -152,11 +161,17 @@ class ToolRunner:
                         mode="json"
                     )
                     tool_calls.record_call(
-                        session, tool.name, caller.user_id, context.request_id, tool_calls.SUCCEEDED
+                        session,
+                        tool.name,
+                        caller.user_id,
+                        context.request_id,
+                        tool_calls.SUCCEEDED,
+                        by=_named(context),
                     )
                     # Before returning: if this fails, nothing is released.
                     session.commit()
                     return result, tool_calls.SUCCEEDED
+                by_run = {"run_id": context.run_id} if context.agent else {}
                 return tool_calls.apply_once(
                     session,
                     caller,
@@ -167,8 +182,9 @@ class ToolRunner:
                     ),
                     case_id=inputs.case_id,
                     deny_access=lambda who, case: tool.deny_access(who, case, inputs),
-                    change=lambda who: tool.change(session, who, self._rules, inputs),
+                    change=lambda who: tool.change(session, who, self._rules, inputs, **by_run),
                     result_of=tool.result_of,
+                    by=_named(context),
                 )
             except Exception:
                 session.rollback()
@@ -178,7 +194,14 @@ class ToolRunner:
         """In a transaction of its own, because the call's was rolled back."""
         try:
             with self._session_factory() as session, time_limit(session, FAILURE_AUDIT_SECONDS):
-                tool_calls.record_call(session, tool, context.user_id, context.request_id, code)
+                tool_calls.record_call(
+                    session,
+                    tool,
+                    context.user_id,
+                    context.request_id,
+                    code,
+                    by=_named(context),
+                )
                 session.commit()
         except Exception as exc:
             logger.error(
@@ -190,6 +213,21 @@ class ToolRunner:
                     "error_type": type(exc).__name__,
                 },
             )
+
+
+def _check_agent(context: ToolContext, tool: ReadTool | WriteTool) -> None:
+    """The first of the two checks (FR-027). The services make the second one."""
+    if context.agent is None:
+        return
+    may_use = tool.name in TOOLS_OF.get(context.agent, frozenset())
+    if not may_use or (isinstance(tool, WriteTool) and context.run_id is None):
+        raise _InvalidCallError(_error("tool_not_allowed", "This agent may not use this tool."))
+
+
+def _named(context: ToolContext) -> dict[str, str]:
+    """For the audit record: which agent of which run, if it was one."""
+    named = {"agent": context.agent, "run_id": context.run_id}
+    return {name: str(value) for name, value in named.items() if value is not None}
 
 
 def _parse(tool: ReadTool | WriteTool, arguments: Any) -> Any:

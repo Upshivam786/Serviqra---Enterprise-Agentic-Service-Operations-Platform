@@ -104,6 +104,8 @@ test('the history in words, closed at first', async () => {
       to_status: 'in_progress',
     }),
     event({ event_type: 'status_changed', to_status: 'escalated', reason: 'Too difficult' }),
+    event({ event_type: 'approval_requested', details: { status: 'pending' } }),
+    event({ event_type: 'approval_requested', details: { status: 'pending', run_id: 'r1' } }),
     event({ event_type: 'approval_decided', details: { status: 'approved' } }),
   ]
   start({ [CASE]: () => json(page(mine, { events })) })
@@ -121,6 +123,8 @@ test('the history in words, closed at first', async () => {
     'Synthetic Agent changed the priority from Low to Critical',
     'The system changed the status from Waiting for customer to In progress',
     'Synthetic Agent changed the status to Escalated',
+    'Synthetic Agent asked for the approval of a refund',
+    'Synthetic Agent asked for the approval of a refund, through the AI',
     'Synthetic Agent changed the request for a refund to: approved',
   ])
   expect(screen.getByText('Too difficult')).toBeVisible()

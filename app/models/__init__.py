@@ -36,6 +36,7 @@ from app.models.draft import (
     HandoverReason,
     ModelCall,
     RejectionReason,
+    RunKind,
 )
 from app.models.knowledge import (
     ChunkEmbedding,
@@ -51,6 +52,7 @@ from app.models.knowledge import (
     VersionIndexing,
     VersionStatus,
 )
+from app.models.memory import CaseMemory, RefundOutcome
 from app.models.order import Order, OrderStatus
 from app.models.support_team import SupportTeam, SupportTeamMember
 from app.models.tool_call import ToolCall
@@ -109,4 +111,7 @@ __all__ = [
     "HandoverReason",
     "ModelCall",
     "RejectionReason",
+    "RunKind",
+    "CaseMemory",
+    "RefundOutcome",
 ]

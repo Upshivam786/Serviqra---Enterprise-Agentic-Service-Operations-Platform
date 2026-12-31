@@ -5,8 +5,9 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
-- **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, and work with AI drafts. No person has tested it yet.
-- **Not built yet:** AI agents that act, and the screens for customers, approvals and administration.
+- **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, and work with AI drafts. The owner has tried part of it once; no agent has tested it yet.
+- **Being built, switched off:** Phase 6, an AI that asks a manager for a refund and drafts the result. Nobody can start it through the API yet, and it works only with a fake model.
+- **Not built yet:** the memory of the AI, and the screens for customers, approvals and administration.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -147,6 +148,15 @@ All addresses start with `/api/v1/cases/{case_id}/drafts`. For customers they do
 - The limits on calls, tokens, time and money are listed in [.env.example](.env.example), and checked before each call.
 - Changing `JWT_SECRET_KEY` ends drafts that are being made as failed. Request them again.
 - After a crash, another worker goes on with the first unfinished step within five minutes.
+
+### Refunds asked for by the AI (being built)
+
+For the case of a synthetic customer, the AI can ask a manager for a refund in the name of the assigned support agent. It proves with quotations that the customer wants it and that the documents allow it. Code checks the same rules as for people, and makes the request. The run then waits, also across restarts, and drafts the message with the result. The agent reads and sends it. The [design](docs/design/phase-6-acting-agents.md) has the details.
+
+- **Asking is the only thing it can do.** It can never approve, reject, cancel or run a refund, and the person who started it cannot decide about its request.
+- `AGENT_ACTIONS` is `off` by default. `on` needs `CHAT_PROVIDER=fake` and is refused in production.
+- **There is no route to start a run yet.** That comes with a later slice.
+- Requests in `/api/v1/approvals` say `asked_by_ai`. If the customer wrote or the case changed since, `case_changes` holds a warning for the manager. For a request of the AI, send its `marker` as `seen_changes` when you approve or reject. Without the newest one the answer is `case_changed`, and nothing is decided.
 
 The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what comes next.
 

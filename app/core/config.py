@@ -54,6 +54,11 @@ class ChatProvider(StrEnum):
     OPENROUTER = "openrouter"  # a real model, for sample customers only (D50, D62)
 
 
+class AgentActions(StrEnum):
+    OFF = "off"
+    ON = "on"  # the AI may ask a manager for a refund (D98)
+
+
 # What docker-compose.yml passes for a setting that is not in .env.
 UNSET = "unset"
 
@@ -164,6 +169,8 @@ class Settings(DatabaseSettings):
     qdrant_api_key: SecretStr = SecretStr("")
     # Drafts written by a model (Phase 5). A real one is never on by default.
     chat_provider: ChatProvider = ChatProvider.OFF
+    # Whether the AI may ask a manager for a refund (Phase 6). Off by default.
+    agent_actions: AgentActions = AgentActions.OFF
     # Limits for one call and for one draft (D64).
     draft_max_input_tokens: int = Field(default=8000, ge=100, le=100_000)
     draft_max_output_tokens: int = Field(default=2000, ge=100, le=20_000)
@@ -233,6 +240,17 @@ class Settings(DatabaseSettings):
                 raise ValueError("CHAT_PROVIDER=fake is not allowed in production")
             return self
         self._check_openrouter("CHAT_PROVIDER")
+        return self
+
+    @model_validator(mode="after")
+    def _check_agent_actions(self) -> Self:
+        if self.agent_actions is AgentActions.OFF:
+            return self
+        if self.environment is Environment.PRODUCTION:
+            raise ValueError("AGENT_ACTIONS=on is not allowed in production")
+        if self.chat_provider is not ChatProvider.FAKE:
+            # A real model only once its quality has been measured (D109).
+            raise ValueError("AGENT_ACTIONS=on works only with CHAT_PROVIDER=fake until measured")
         return self
 
     def _check_openrouter(self, name: str) -> None:

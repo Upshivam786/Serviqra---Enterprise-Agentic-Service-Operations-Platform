@@ -872,6 +872,11 @@ export interface components {
              * @description Required when the request is outside the window. Only staff can read it.
              */
             note?: string | null;
+            /**
+             * Seen Changes
+             * @description The `marker` of `case_changes`, once the person has read that warning. Needed if the AI asked and the case changed since; without the newest one the answer is `case_changed`, and nothing is decided.
+             */
+            seen_changes?: string | null;
         };
         /**
          * ApprovalCreateRequest
@@ -905,6 +910,11 @@ export interface components {
              * @description Why it is rejected. Only staff can read it.
              */
             note: string;
+            /**
+             * Seen Changes
+             * @description The `marker` of `case_changes`, once the person has read that warning. Needed if the AI asked and the case changed since; without the newest one the answer is `case_changed`, and nothing is decided.
+             */
+            seen_changes?: string | null;
         };
         /** ApprovalResponse */
         ApprovalResponse: {
@@ -955,6 +965,18 @@ export interface components {
              * Format: uuid
              */
             requested_by_user_id: string;
+            /**
+             * Asked By Ai
+             * @description The AI asked for this person, who never saw the request before it was made.
+             */
+            asked_by_ai: boolean;
+            /**
+             * Run Id
+             * @description The run of the AI that asked, if it was one.
+             */
+            run_id: string | null;
+            /** @description What changed in the case after this was requested, until it was decided. */
+            case_changes: components["schemas"]["CaseChangesResponse"] | null;
             /**
              * Created At
              * Format: date-time
@@ -1051,6 +1073,26 @@ export interface components {
          * @enum {string}
          */
         CaseCategory: "account_access" | "billing_payments" | "orders_delivery" | "refunds_returns" | "technical_support" | "general_inquiry";
+        /**
+         * CaseChange
+         * @enum {string}
+         */
+        CaseChange: "customer_wrote" | "staff_wrote" | "status_changed" | "assignment_changed" | "classification_changed";
+        /** CaseChangesResponse */
+        CaseChangesResponse: {
+            /**
+             * Warning
+             * @description Show it before the person goes on.
+             */
+            warning: string;
+            /** Changes */
+            changes: components["schemas"]["CaseChange"][];
+            /**
+             * Marker
+             * @description Of the newest change.
+             */
+            marker: string;
+        };
         /** CaseClosureRequest */
         CaseClosureRequest: {
             /**
@@ -1451,6 +1493,8 @@ export interface components {
              * Format: uuid
              */
             case_id: string;
+            /** @description A draft reply, or a refund that the AI asks a manager for. */
+            kind: components["schemas"]["RunKind"];
             status: components["schemas"]["DraftRunStatus"];
             /**
              * Requested By User Id
@@ -1469,6 +1513,13 @@ export interface components {
              * @description Why there is no reply, in words for staff.
              */
             message: string | null;
+            /**
+             * Approval Request Id
+             * @description Of a refund run, once it has asked.
+             */
+            approval_request_id: string | null;
+            /** @description What changed in the case after the AI asked for the refund, until this ended. */
+            case_changes: components["schemas"]["CaseChangesResponse"] | null;
             /** Handover Reason */
             handover_reason: string | null;
             /** Failure Code */
@@ -1511,7 +1562,7 @@ export interface components {
          * DraftRunStatus
          * @enum {string}
          */
-        DraftRunStatus: "queued" | "running" | "ready" | "handed_over" | "failed";
+        DraftRunStatus: "queued" | "running" | "waiting_for_approval" | "ready" | "handed_over" | "failed" | "stopped";
         /**
          * DraftStatus
          * @enum {string}
@@ -1529,6 +1580,8 @@ export interface components {
              * Format: uuid
              */
             case_id: string;
+            /** @description A draft reply, or a refund that the AI asks a manager for. */
+            kind: components["schemas"]["RunKind"];
             status: components["schemas"]["DraftRunStatus"];
             /**
              * Requested By User Id
@@ -1756,6 +1809,11 @@ export interface components {
          * @enum {string}
          */
         RoleName: "customer" | "support_agent" | "manager" | "administrator" | "auditor";
+        /**
+         * RunKind
+         * @enum {string}
+         */
+        RunKind: "draft" | "refund";
         /** SearchRequest */
         SearchRequest: {
             /** Question */

@@ -7,6 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from sqlalchemy.orm import Session
 
 from app.api.v1.pagination import PageOffset
 from app.models import ApprovalStatus
@@ -26,12 +27,15 @@ from app.security.dependencies import (
     SessionDep,
 )
 from app.services import approvals, refunds
+from app.services.approval_policy import ApprovalRules
+from app.services.approvals import ApprovalView
 from app.services.errors import (
     AlreadyDecidedError,
     AlreadyRefundedError,
     AmountOverLimitError,
     ApprovalExpiredError,
     ApprovalNotFoundError,
+    CaseChangedError,
     CasePermissionError,
     ConcurrentUpdateError,
     InvalidContentError,
@@ -44,6 +48,10 @@ from app.services.errors import (
 )
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
+
+
+def _shown(session: Session, view: ApprovalView, rules: ApprovalRules) -> ApprovalResponse:
+    return approval_response(view, rules, approvals.context_of(session, [view.request]))
 
 
 @router.get("", responses=error_responses(CasePermissionError, RoleConflictError))
@@ -63,7 +71,7 @@ def list_requests(
     page = approvals.list_requests(
         session, caller, rules, limit, offset, status=status, case_id=case_id
     )
-    return approval_list_response(page, rules)
+    return approval_list_response(page, rules, approvals.context_of(session, page.requests))
 
 
 @router.get(
@@ -73,7 +81,7 @@ def list_requests(
 def get_request(
     approval_id: UUID, caller: CurrentCaller, session: SessionDep, rules: ApprovalRulesDep
 ) -> ApprovalResponse:
-    return approval_response(approvals.get_request(session, caller, approval_id), rules)
+    return _shown(session, approvals.get_request(session, caller, approval_id), rules)
 
 
 @router.post(
@@ -90,7 +98,7 @@ def cancel_request(
     approval_id: UUID, caller: CurrentCaller, session: SessionDep, rules: ApprovalRulesDep
 ) -> ApprovalResponse:
     """Withdraw a pending request, as its proposer or a manager. The case returns to work."""
-    return approval_response(approvals.cancel_request(session, caller, approval_id), rules)
+    return _shown(session, approvals.cancel_request(session, caller, approval_id), rules)
 
 
 # Possible for both decisions.
@@ -101,6 +109,7 @@ _DECISION_ERRORS = (
     ApprovalNotFoundError,
     AlreadyDecidedError,
     ApprovalExpiredError,
+    CaseChangedError,
     ConcurrentUpdateError,
     MissingContentError,
     InvalidContentError,
@@ -132,8 +141,16 @@ def approve_request(
     or `executing`, the outcome is not known yet. `failed` and `expired` mean
     that nothing was refunded.
     """
-    view = refunds.approve_and_refund(session, caller, rules, provider, approval_id, note=body.note)
-    return approval_response(view, rules)
+    view = refunds.approve_and_refund(
+        session,
+        caller,
+        rules,
+        provider,
+        approval_id,
+        note=body.note,
+        seen_changes=body.seen_changes,
+    )
+    return _shown(session, view, rules)
 
 
 @router.post("/{approval_id}/reject", responses=error_responses(*_DECISION_ERRORS))
@@ -145,5 +162,7 @@ def reject_request(
     rules: ApprovalRulesDep,
 ) -> ApprovalResponse:
     """Reject someone else's request, as a manager. The case returns to work."""
-    view = approvals.reject_request(session, caller, rules, approval_id, note=body.note)
-    return approval_response(view, rules)
+    view = approvals.reject_request(
+        session, caller, rules, approval_id, note=body.note, seen_changes=body.seen_changes
+    )
+    return _shown(session, view, rules)

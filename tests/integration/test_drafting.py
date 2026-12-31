@@ -57,6 +57,8 @@ from app.services.errors import (
     PermissionDeniedError,
     SampleCaseOnlyError,
 )
+from app.tools.agents import TOOLS_OF, Agent
+from app.tools.registry import REGISTRY, Kind
 from app.workflows import drafting
 from app.workflows.drafting import draft_model
 from tests.conftest import make_settings
@@ -865,12 +867,20 @@ def test_no_text_in_logs_or_audit(engine, ask, work, caplog):
         assert word not in shown
 
 
-def test_the_workflow_can_only_read():
-    for name in ("update_case_status", "assign_case", "add_case_note", "create_refund_request"):
-        with pytest.raises(ValueError, match="only read"):
-            StepTools(None, None, frozenset({name}))
-    with pytest.raises(ValueError, match="may not use"):
-        StepTools(None, None, frozenset()).call("get_case_details")
+def test_making_a_draft_can_only_read(engine, ask, work, monkeypatch):
+    used, real = set(), StepTools.call
+
+    def call(self, name, **arguments):
+        used.add((self.agent, name))
+        return real(self, name, **arguments)
+
+    monkeypatch.setattr(StepTools, "call", call)
+    ask()
+    work(Chat())
+    assert used and {REGISTRY[name].kind for _, name in used} == {Kind.READ}
+    assert all(name in TOOLS_OF[agent] for agent, name in used)
+    with pytest.raises(ValueError, match="needs a request ID"):
+        StepTools(None, None, Agent.ACTION).call("create_refund_request")
 
 
 # --- As a process ---------------------------------------------------------------

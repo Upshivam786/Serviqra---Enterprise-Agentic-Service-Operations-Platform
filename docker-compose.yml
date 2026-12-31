@@ -59,6 +59,7 @@ x-knowledge-env: &knowledge-env
 x-draft-env: &draft-env
   <<: *knowledge-env
   CHAT_PROVIDER: ${CHAT_PROVIDER:-unset}
+  AGENT_ACTIONS: ${AGENT_ACTIONS:-unset}
   LLM_INPUT_PRICE: ${LLM_INPUT_PRICE:-unset}
   LLM_OUTPUT_PRICE: ${LLM_OUTPUT_PRICE:-unset}
   DRAFT_MAX_INPUT_TOKENS: ${DRAFT_MAX_INPUT_TOKENS:-unset}

@@ -79,6 +79,9 @@ APPROVAL_FIELDS = {
     "overdue",
     "needs_attention",
     "requested_by_user_id",
+    "asked_by_ai",
+    "run_id",
+    "case_changes",
     "created_at",
     "overdue_after",
     "expires_at",
@@ -234,6 +237,9 @@ def test_a_proposal_is_recorded_completely(session, world, shop, case, propose):
         "overdue": False,
         "needs_attention": False,
         "requested_by_user_id": str(agent.id),
+        "asked_by_ai": False,
+        "run_id": None,
+        "case_changes": None,
         "decided_by_user_id": None,
         "decision_note": None,
         "start_by": None,
@@ -899,7 +905,7 @@ def test_openapi_describes_the_approval_routes(client):
     assert documented_codes(client, "post", f"{APPROVALS}/{{approval_id}}/cancel") == missing | {
         "409": {"already_decided", "concurrent_update"}
     }
-    decided = {"already_decided", "approval_expired", "concurrent_update"}
+    decided = {"already_decided", "approval_expired", "case_changed", "concurrent_update"}
     note = {"missing_content", "invalid_content"}
     assert documented_codes(client, "post", f"{APPROVALS}/{{approval_id}}/reject") == {
         "403": {"forbidden", "role_conflict", "own_proposal"},

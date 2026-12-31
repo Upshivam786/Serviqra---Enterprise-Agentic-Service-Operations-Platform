@@ -33,13 +33,22 @@ from app.models import (
     DraftStatus,
     RejectionReason,
 )
+from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.repositories import documents as document_repository
 from app.repositories import drafts as draft_repository
 from app.repositories import orders as order_repository
-from app.services import audit, case_policy, draft_policy, draft_text, knowledge_search
+from app.services import (
+    audit,
+    case_changes,
+    case_policy,
+    draft_policy,
+    draft_text,
+    knowledge_search,
+)
 from app.services.caller import reload_caller_context
 from app.services.case_assignment import case_change, one_transaction
+from app.services.case_changes import Changes
 from app.services.case_edits import edit_case
 from app.services.case_notes import add_reply
 from app.services.case_policy import CallerContext, CaseFacts
@@ -95,6 +104,7 @@ class DraftView:
     outdated: frozenset[Outdated] = frozenset()
     citations: Sequence[CitationView] = ()
     decisions: Sequence[DecisionView] = ()
+    changes: Changes = Changes()  # after a refund was asked for, until the run ended
 
 
 @dataclass(frozen=True)
@@ -164,8 +174,12 @@ def _view(session: Session, caller: CallerContext, case: Case, run_id: UUID) -> 
     if run is None:
         raise DraftNotFoundError
     draft = draft_repository.draft_of(session, run.id)
+    changes = Changes()
+    if run.approval_request_id is not None:
+        request = approval_repository.get_any(session, run.approval_request_id)
+        changes = case_changes.since(session, {request: run.finished_at})[request.id]
     if draft is None:
-        return DraftView(run, case.version)
+        return DraftView(run, case.version, changes=changes)
     citations = draft_repository.citations_of(session, draft.id)
     decisions = draft_repository.decisions_of(session, draft.id)
     try:
@@ -201,6 +215,7 @@ def _view(session: Session, caller: CallerContext, case: Case, run_id: UUID) -> 
             )
             for decision in decisions
         ],
+        changes,
     )
 
 

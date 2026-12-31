@@ -180,6 +180,7 @@ def test_drafts_are_off_by_default(engine, desk, settings):
 
 
 SUMMARY_FIELDS = {
+    "kind",
     "id",
     "case_id",
     "status",
@@ -188,6 +189,8 @@ SUMMARY_FIELDS = {
     "finished_at",
 }
 FIELDS = SUMMARY_FIELDS | {
+    "approval_request_id",
+    "case_changes",
     "message",
     "handover_reason",
     "failure_code",

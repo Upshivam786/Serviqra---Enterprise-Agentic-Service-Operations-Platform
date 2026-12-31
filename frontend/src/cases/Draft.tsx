@@ -38,6 +38,8 @@ const FINISHED: Record<Draft['status'], string> = {
   ready: 'The draft is ready.',
   handed_over: 'The AI is finished, without a reply.',
   failed: 'The draft could not be finished.',
+  waiting_for_approval: '',
+  stopped: 'The AI was stopped.',
 }
 
 /** What the AI suggests, for staff only. Nothing in it does anything until a person decides. */
@@ -80,6 +82,8 @@ export function DraftPanel({
           (mine
             ? 'Working on it. This can take up to 3 minutes. You can go on meanwhile.'
             : 'It is being made.')}
+        {draft?.status === 'waiting_for_approval' &&
+          'The AI asked a manager for a refund, and waits for the decision. Nothing is refunded before.'}
         {draft && !isBeingMade && watched === draft.id && FINISHED[draft.status]}
       </p>
       {error && !isGone && (
@@ -111,6 +115,7 @@ export function DraftPanel({
 /** Not while there is one to decide about, because a new one replaces it. */
 function isOffered(draft: Draft | null): boolean {
   if (!draft || draft.status === 'failed') return true
+  if (draft.status === 'waiting_for_approval') return false
   const isUndecided = [draft.classification, draft.reply].some((part) => part && !part.decision)
   return draft.state !== 'open' || draft.outdated_reasons.length > 0 || !isUndecided
 }
@@ -208,6 +213,8 @@ function Finished({ draft, people, mine }: { draft: Draft; people: Person[]; min
           </ul>
         </div>
       )}
+      {/* Also next to a message with the outcome of a refund: it may not fit any more (D111). */}
+      {draft.case_changes && <p className="warning">{draft.case_changes.warning}</p>}
       {message && <p className="warning">{message}</p>}
       {draft.messages_left_out && (
         <p className="warning">The case is long. The AI did not read its oldest messages.</p>
@@ -235,7 +242,9 @@ function Finished({ draft, people, mine }: { draft: Draft; people: Person[]; min
       )}
       {citations.length > 0 && <Sources title={reply ? 'Sources' : 'Passages found'} of={citations} />}
       <p className="quiet">
-        Made by {draft.provider}, {draft.model}
+        {draft.kind === 'refund' && reply
+          ? 'These are fixed words with the result of the request. No AI model wrote them.'
+          : `Made by ${draft.provider}, ${draft.model}`}
       </p>
     </>
   )

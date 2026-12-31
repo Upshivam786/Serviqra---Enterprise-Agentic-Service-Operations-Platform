@@ -1,5 +1,8 @@
 """What the AI drafted, and what people decided about it (Phase 5 design, section 4).
 
+A run of the kind `refund` also asks a manager for a refund (Phase 6 design). It waits
+for the decision, and its draft is the message with the outcome.
+
 A draft changes nothing by itself. Database triggers (migration 0007) keep a saved
 draft and every decision from changing, and refuse deletion.
 """
@@ -32,12 +35,22 @@ MAX_SUMMARY_LENGTH = 2000
 MIN_QUOTATION_LENGTH, MAX_QUOTATION_LENGTH = 20, 400
 
 
+class RunKind(StrEnum):
+    DRAFT = "draft"
+    REFUND = "refund"
+
+
 class DraftRunStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
+    WAITING_FOR_APPROVAL = "waiting_for_approval"  # no worker has it until the request ended
     READY = "ready"
     HANDED_OVER = "handed_over"  # a person has to answer the customer
     FAILED = "failed"
+    STOPPED = "stopped"  # by a person
+
+
+UNFINISHED = "status IN ('queued', 'running', 'waiting_for_approval')"
 
 
 class DraftStep(StrEnum):
@@ -50,6 +63,13 @@ class DraftStep(StrEnum):
     DRAFT_REPLY = "draft_reply"
     CHECK_REPLY = "check_reply"
     SAVE = "save"
+    # Only of refund runs:
+    UNDERSTAND = "understand"
+    CHECK_POLICY = "check_policy"
+    CHECK_RULES = "check_rules"
+    ASK_APPROVAL = "ask_approval"
+    WAIT = "wait"
+    OUTCOME = "outcome"
 
 
 class HandoverReason(StrEnum):
@@ -57,6 +77,22 @@ class HandoverReason(StrEnum):
     NOT_ANSWERED = "not_answered"  # the documents do not answer everything
     NOT_SUPPORTED = "not_supported"  # the drafted reply did not pass the checks
     NO_ANSWER = "no_answer"  # the model refused, or its answers were not usable
+    # Only of refund runs, before a manager is asked:
+    NO_REFUND_WANTED = "no_refund_wanted"
+    OTHER_ORDER = "other_order"  # the customer names an order that is not the one of the case
+    REFUND_NOT_ALLOWED = "refund_not_allowed"  # by the company documents
+    CASE_CHANGED = "case_changed"
+    # A rule said no. These are the codes of its errors.
+    CASE_WITHOUT_ORDER = "case_without_order"
+    ALREADY_REFUNDED = "already_refunded"
+    UNSUPPORTED_CURRENCY = "unsupported_currency"
+    NOT_REFUNDABLE = "not_refundable"
+    AMOUNT_OVER_LIMIT = "amount_over_limit"
+    APPROVAL_OPEN = "approval_open"
+    # And after a manager was asked:
+    APPROVAL_EXPIRED = "approval_expired"
+    APPROVAL_CANCELLED = "approval_cancelled"
+    REFUND_FAILED = "refund_failed"
 
 
 class DraftStatus(StrEnum):
@@ -86,12 +122,12 @@ class RejectionReason(StrEnum):
 
 
 class DraftRun(TimestampMixin, Base):
-    """One request for a draft, and how far the workflow is."""
+    """One request for a draft or a refund, and how far the workflow is."""
 
     __tablename__ = "draft_runs"
     __table_args__ = (
         CheckConstraint(
-            "(status IN ('queued', 'running')) = (finished_at IS NULL)",
+            f"({UNFINISHED}) = (finished_at IS NULL)",
             name="finished_at_matches_status",
         ),
         CheckConstraint(
@@ -110,7 +146,18 @@ class DraftRun(TimestampMixin, Base):
             "uq_draft_runs_case_id_unfinished",
             "case_id",
             unique=True,
-            postgresql_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text(UNFINISHED),
+        ),
+        CheckConstraint(
+            "kind = 'refund' OR approval_request_id IS NULL", name="approval_only_for_refunds"
+        ),
+        CheckConstraint(
+            "status <> 'waiting_for_approval' OR approval_request_id IS NOT NULL",
+            name="waits_for_its_approval",
+        ),
+        CheckConstraint(
+            "(status = 'stopped') = (stopped_by_user_id IS NOT NULL)",
+            name="stopped_by_matches_status",
         ),
         Index(None, "case_id", "created_at"),
         Index(None, "requested_by_user_id", "created_at"),
@@ -120,6 +167,18 @@ class DraftRun(TimestampMixin, Base):
     case_id: Mapped[UUID] = mapped_column(ForeignKey("cases.id", ondelete="RESTRICT"))
     # The workflow sees and does what this person may, and nothing more.
     requested_by_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    kind: Mapped[RunKind] = mapped_column(
+        checked_enum(RunKind, "kind"),
+        default=RunKind.DRAFT,
+        server_default=RunKind.DRAFT.value,
+    )
+    # The one request this run made. It is the truth about the decision, not the run.
+    approval_request_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("approval_requests.id", ondelete="RESTRICT"), unique=True
+    )
+    stopped_by_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
     status: Mapped[DraftRunStatus] = mapped_column(
         checked_enum(DraftRunStatus, "status"),
         default=DraftRunStatus.QUEUED,
