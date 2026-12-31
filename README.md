@@ -7,7 +7,7 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
 - **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, and work with AI drafts. The owner has tried part of it once; no agent has tested it yet.
 - **Built, switched off:** Phase 6, an AI that asks a manager for a refund and drafts the result. It works only with a fake model and for synthetic customers. Its quality with a real model is not measured yet.
-- **Not built yet:** the memory of the AI, and the screens for customers, approvals and administration.
+- **Not built yet:** the screens for customers, approvals, runs of the AI and administration.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
