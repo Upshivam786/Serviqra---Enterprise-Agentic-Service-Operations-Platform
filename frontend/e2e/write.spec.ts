@@ -87,7 +87,8 @@ test('writes with the keyboard alone', async ({ page }) => {
   await openCase(page, 'writer', 'Writing: keyboard')
   await expect(page.getByText('No messages yet.')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
-  await page.keyboard.press('Tab')
+  // Past the buttons for the status.
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Tab')
   await expect(page.getByLabel('Internal note')).toBeFocused()
   await page.keyboard.press('ArrowUp')
   await expect(page.getByLabel('Reply to customer')).toBeChecked()

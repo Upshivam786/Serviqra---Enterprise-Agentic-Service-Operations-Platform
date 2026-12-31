@@ -231,6 +231,9 @@ class StaffCasePageResponse(StaffCaseDetailResponse):
     """With names. Only for the route: the tool that AI agents use gets none."""
 
     people: list[CasePersonResponse]
+    status_changes: list[CaseStatus] = Field(
+        description="What you may change the status to now, with POST /status"
+    )
 
 
 class StaffCaseListResponse(BaseModel):
@@ -286,9 +289,16 @@ def case_detail_response(
 
 
 def case_page_response(
-    detail: StaffCaseDetailResponse, people: Sequence[CasePerson]
+    detail: StaffCaseDetailResponse,
+    people: Sequence[CasePerson],
+    status_changes: Sequence[CaseStatus],
 ) -> StaffCasePageResponse:
-    return StaffCasePageResponse(case=detail.case, events=detail.events, people=_people(people))
+    return StaffCasePageResponse(
+        case=detail.case,
+        events=detail.events,
+        people=_people(people),
+        status_changes=list(status_changes),
+    )
 
 
 def _people(people: Sequence[CasePerson]) -> list[CasePersonResponse]:

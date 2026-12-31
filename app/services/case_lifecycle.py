@@ -60,6 +60,27 @@ _AUDIT_ACTIONS = {
 }
 
 
+def possible_changes(session: Session, caller: CallerContext, case: Case) -> list[CaseStatus]:
+    """What change_status would accept from this caller now, for a page that offers it.
+
+    Only a help: change_status decides again, on what is true by then.
+    """
+    is_open = approval_repository.has_request(session, OPEN_STATUSES, case_id=case.id)
+    return [
+        status
+        for status in CaseStatus
+        if case_policy.deny_transition(
+            caller,
+            CaseFacts.of(case),
+            status,
+            Operation.CHANGE_STATUS,
+            has_open_approval=is_open,
+            has_content=True,  # it can still be written
+        )
+        is None
+    ]
+
+
 def change_status(
     session: Session,
     caller: CallerContext,

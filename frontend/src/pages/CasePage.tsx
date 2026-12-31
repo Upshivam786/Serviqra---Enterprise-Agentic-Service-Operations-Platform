@@ -8,6 +8,7 @@ import { caseKey, draftKey, isHidden, notesKey, useCase } from '../cases/load.ts
 import { Messages, Written } from '../cases/Messages.tsx'
 import { EditedLeftOver } from '../cases/ReplyEditor.tsx'
 import { LeftOver, Write } from '../cases/Write.tsx'
+import { StatusChanges, SummaryLeftOver } from '../cases/StatusChanges.tsx'
 import { nameOf } from '../cases/names.ts'
 import { CATEGORY, PRIORITY, STATUS, type CasePage as Page } from '../cases/words.ts'
 import { Heading } from '../Heading.tsx'
@@ -56,6 +57,7 @@ export function CasePage({ id, user }: { id: string; user: User }) {
       )}
       <Facts page={data} user={user} now={found.dataUpdatedAt} />
       <Claim page={data} user={user} />
+      <StatusChanges page={data} user={user} />
       <div className="columns">
         <div>
           <section aria-labelledby="description">
@@ -95,6 +97,7 @@ function Hidden({ id, wasShown }: { id: string; wasShown: boolean }) {
       </p>
       <LeftOver client={client} id={id} />
       <EditedLeftOver client={client} id={id} />
+      <SummaryLeftOver client={client} id={id} />
     </>
   )
 }

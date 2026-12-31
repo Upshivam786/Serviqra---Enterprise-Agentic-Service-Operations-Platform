@@ -1,6 +1,6 @@
 # Serviqra web app
 
-For staff, in React, TypeScript and Vite. The [design](../docs/design/web-app.md) describes all screens. Built so far: signing in and out, the case list, and the case page with taking a case, writing replies and internal notes, and AI drafts.
+For staff, in React, TypeScript and Vite. The [design](../docs/design/web-app.md) describes all screens. Built so far: signing in and out, the case list, and the case page with taking a case, changing the status, writing replies and internal notes, and AI drafts.
 
 ```bash
 npm ci

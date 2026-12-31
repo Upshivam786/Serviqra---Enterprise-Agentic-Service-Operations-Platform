@@ -42,7 +42,7 @@ Write "yes" or what went wrong into the last column.
 |---|---|---|---|
 | 5 | Press `Tab` a few times | "Mine", "Unassigned in my teams", "All", then "Status" with "Any". You can tell which list you are in | |
 | 6 | Press `Tab` until you hear "Returning an unused jacket", then `Enter` | The number of the case and its subject, as a heading | |
-| 7 | Press `H` several times | "Description", "Messages and notes", "Write", "AI draft". You could find each part again | |
+| 7 | Press `H` several times | "Change the status", "Description", "Messages and notes", "Write", "AI draft". You could find each part again | |
 
 ### C. Writing a note (2 minutes)
 

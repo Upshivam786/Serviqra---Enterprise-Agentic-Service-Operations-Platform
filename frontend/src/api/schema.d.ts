@@ -115,7 +115,7 @@ export interface paths {
         };
         /**
          * Get Case
-         * @description The case and its history. Staff also get the names of the people in it.
+         * @description The case and its history. Staff also get names, and the status changes open to them.
          */
         get: operations["get_case_api_v1_cases__case_id__get"];
         put?: never;
@@ -1933,6 +1933,11 @@ export interface components {
             events: components["schemas"]["StaffCaseEventResponse"][];
             /** People */
             people: components["schemas"]["CasePersonResponse"][];
+            /**
+             * Status Changes
+             * @description What you may change the status to now, with POST /status
+             */
+            status_changes: components["schemas"]["CaseStatus"][];
         };
         /** StaffCaseResponse */
         StaffCaseResponse: {

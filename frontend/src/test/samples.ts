@@ -62,7 +62,7 @@ export function event(changes: Partial<CaseEvent>): CaseEvent {
 }
 
 export function page(changes: Partial<StaffCase> = {}, more: Partial<CasePage> = {}): CasePage {
-  return { case: sample(7, changes), events: [], people, ...more }
+  return { case: sample(7, changes), events: [], people, status_changes: [], ...more }
 }
 
 export function note(n: number, changes: Partial<Note> = {}): Note {

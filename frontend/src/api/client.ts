@@ -103,6 +103,16 @@ export async function claimCase(caseId: string): Promise<void> {
   await request('POST', fill(CLAIM, { case_id: caseId }))
 }
 
+const STATUS = '/api/v1/cases/{case_id}/status' satisfies keyof paths
+
+/** Based on one version of the case: if it changed since, the API refuses and saves nothing. */
+export async function changeStatus(
+  caseId: string,
+  body: components['schemas']['CaseStatusRequest'],
+): Promise<void> {
+  await request('POST', fill(STATUS, { case_id: caseId }), { body })
+}
+
 const WRITE = {
   reply: '/api/v1/cases/{case_id}/replies',
   internal: '/api/v1/cases/{case_id}/internal-notes',
