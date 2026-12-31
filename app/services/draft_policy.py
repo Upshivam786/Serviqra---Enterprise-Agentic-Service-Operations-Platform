@@ -25,8 +25,6 @@ RETRY_DELAYS = (timedelta(seconds=30), timedelta(minutes=2))
 CLAIM = timedelta(minutes=5)
 # An open draft nobody decided about ends after this long.
 EXPIRY = timedelta(days=7)
-# The texts of a closed draft are deleted after this long.
-KEEP_TEXTS = timedelta(days=90)
 
 
 def deny_draft(caller: CallerContext, case: CaseFacts, *, is_sample: bool) -> DomainError | None:

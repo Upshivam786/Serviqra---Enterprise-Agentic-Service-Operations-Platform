@@ -7,7 +7,7 @@ decision. While that is open, no worker has the run.
 
 from dataclasses import dataclass
 from enum import StrEnum
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ from app.services.errors import (
     RunFinishedError,
 )
 
+TOOL = "create_refund_request"
 _APPROVED = {ApprovalStatus.APPROVED, ApprovalStatus.EXECUTING, ApprovalStatus.EXECUTED}
 
 
@@ -77,6 +78,11 @@ def request_refund_run(
         approvals.check_refund(session, current, rules, case.id, version=case.version)
 
     return drafts.request_run(session, caller, case_id, model, limits, RunKind.REFUND, check=check)
+
+
+def request_key(run_id: UUID) -> UUID:
+    """The ID of the one call that asks a manager: the same however often it is repeated."""
+    return uuid5(run_id, TOOL)
 
 
 def its_request(session: Session, claim: Claim) -> ApprovalRequest | None:

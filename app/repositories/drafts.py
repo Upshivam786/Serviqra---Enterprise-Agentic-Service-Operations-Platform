@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Text, cast, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, Text, cast, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -20,6 +20,7 @@ from app.models import (
     DraftRunStatus,
     DraftStatus,
     ModelCall,
+    RunKind,
 )
 
 _ALL_COSTS = "draft_costs"
@@ -97,6 +98,13 @@ def lock_unfinished(session: Session, case_id: UUID) -> DraftRun | None:
     """The run of this case that is queued or running."""
     query = select(DraftRun).where(DraftRun.case_id == case_id, DraftRun.finished_at.is_(None))
     return session.scalar(query.with_for_update().execution_options(populate_existing=True))
+
+
+def unfinished_refund_runs(session: Session) -> Sequence[tuple[UUID, UUID]]:
+    """The ID of each, and of its person."""
+    query = select(DraftRun.id, DraftRun.requested_by_user_id)
+    query = query.where(DraftRun.finished_at.is_(None), DraftRun.kind == RunKind.REFUND)
+    return [(run_id, user_id) for run_id, user_id in session.execute(query)]
 
 
 def due(session: Session, now: datetime, limit: int, skip: Collection[UUID]) -> Sequence[UUID]:
@@ -212,18 +220,13 @@ def open_since(
     ).all()
 
 
-def with_old_texts(
-    session: Session, before: datetime, limit: int, skip: Collection[UUID]
-) -> Sequence[UUID]:
-    """Closed before then, and still with a text."""
+def delete_old_texts(session: Session, closed_before: datetime) -> int:
+    """Of every draft closed by then. Decisions and numbers stay."""
     texts = (Draft.summary, Draft.reply, Draft.category_reason, Draft.priority_reason)
     has_text = or_(*(column.is_not(None) for column in texts), Draft.questions != [])
-    return session.scalars(
-        select(Draft.id)
-        .where(Draft.closed_at <= before, has_text, Draft.id.not_in(skip))
-        .order_by(Draft.closed_at)
-        .limit(limit)
-    ).all()
+    query = update(Draft).where(Draft.closed_at <= closed_before, has_text)
+    values = dict.fromkeys((column.key for column in texts), None) | {"questions": []}
+    return session.execute(query.values(values)).rowcount
 
 
 # --- Checkpoints of LangGraph -----------------------------------------------------

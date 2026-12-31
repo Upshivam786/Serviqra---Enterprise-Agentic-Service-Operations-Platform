@@ -24,6 +24,10 @@ def forget(session: Session, case_id: UUID) -> None:
     session.execute(delete(CaseMemory).where(CaseMemory.case_id == case_id))
 
 
+def delete_old(session: Session, before: datetime) -> int:
+    return session.execute(delete(CaseMemory).where(CaseMemory.closed_at <= before)).rowcount
+
+
 def newest(
     session: Session,
     case: Case,

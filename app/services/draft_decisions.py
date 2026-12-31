@@ -538,25 +538,7 @@ def expire(session: Session, draft_id: UUID) -> None:
             draft.closed_at = case_repository.clock(session)
 
 
-def forget(session: Session, draft_id: UUID) -> None:
-    """Delete the texts of a draft that was closed long ago. Decisions and numbers stay."""
-    with case_change(session):
-        draft = draft_repository.lock_draft(session, draft_id)
-        if draft is None or draft.closed_at is None:
-            return
-        if draft.closed_at + draft_policy.KEEP_TEXTS > case_repository.clock(session):
-            return
-        draft.category_reason = draft.priority_reason = draft.summary = draft.reply = None
-        draft.questions = []
-
-
 def to_expire(
     session: Session, now: datetime, limit: int, skip: Collection[UUID]
 ) -> Sequence[UUID]:
     return draft_repository.open_since(session, now - EXPIRY, limit, skip)
-
-
-def to_forget(
-    session: Session, now: datetime, limit: int, skip: Collection[UUID]
-) -> Sequence[UUID]:
-    return draft_repository.with_old_texts(session, now - draft_policy.KEEP_TEXTS, limit, skip)
