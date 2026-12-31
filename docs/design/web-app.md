@@ -1,12 +1,12 @@
 # Staff web app design: first version
 
-**Status:** approved on 28 December 2026, with every recommended answer in section 11. The decisions are D83 to D89 in [SRS section 11](../requirements/SRS.md#decisions-on-the-web-app).
+**Status:** approved on 28 December 2026, with every recommended answer in section 11. The decisions are D83 to D89 in [SRS section 11](../requirements/SRS.md#decisions-on-the-web-app). Changing the status (section 4.5) was added later, on 31 December 2026 (D113).
 
 **Goal:** a support agent signs in, opens a case, reads it, asks for an AI draft, checks and edits it, and decides. Until now this works only through the API.
 
-**In this version:** sign-in, the case list, the case page with messages and notes, and AI drafts.
+**In this version:** sign-in, the case list, the case page with messages and notes, changing the status, and AI drafts.
 
-**Not in this version:** screens for customers, assigning, status changes, escalation, refunds and approvals, documents, orders, administration, notifications, and other languages.
+**Not in this version:** screens for customers, assigning, escalation, opening a closed case again, refunds and approvals, documents, orders, administration, notifications, and other languages.
 
 ## 1. Principles
 
@@ -41,6 +41,7 @@ The app is for staff. A customer who signs in reads "This app is for staff" and 
 | Case list | Cases assigned to them, and unassigned cases of their teams | All | All, audited |
 | Case page, messages, internal notes | The same cases | All | All, audited |
 | Write a reply or a note | Only on cases assigned to them | Yes | No |
+| Change the status, resolve | Only on cases assigned to them, as the API allows | Yes, also escalated cases, and closing | No |
 | Read drafts | On the cases they can see | All | All, audited |
 | Ask for a draft, preview, accept, reject | Only on cases assigned to them | No | No |
 
@@ -227,6 +228,45 @@ These are the rules of the API today. For a case someone may not see, the API an
 | 409 `drafts_off`, 422 `sample_data_only` | The button is replaced by the reason |
 | 429 `draft_limit_reached`, 503 `draft_budget_reached` | The message of the API, and when to try again, from `Retry-After` |
 
+### 4.5 Changing the status, on the case page
+
+Added on 31 December 2026 (D113), after the owner tried the app and could not finish a case.
+
+```
+| Change the status                                      |
+| The customer sees the status.                          |
+| [ Set to: Waiting for customer ]  [ Resolve the case ] |
+```
+
+```
+| How was it solved?                                     |
+| The customer can read this text. Write nothing that is |
+| only for colleagues.                                   |
+| [____________________________________________________] |
+| [ Preview the summary ]  [ Do not resolve now ]        |
+```
+
+```
+| The customer will read this. Resolve the case?         |
+|  You got a new kettle.                                 |
+| [ Change the text ]                                    |
+| [ Yes, resolve and show it to the customer ]           |
+```
+
+- **Who:** the assigned agent and managers. The API says which changes it would accept from this person now: `status_changes` in the answer of `GET /cases/{id}`, worked out by the same rules as the change itself. So the app has no copy of the rules. The API still checks every change, and its rules are the same as before.
+- **Endpoint:** `POST /cases/{id}/status`, with the version of the case that the person saw. For resolving and closing that is the version at the moment of the question.
+- **Resolving** needs a summary, a preview and a confirmation. **Closing,** which only managers can do, asks once more, because the app cannot open a case again yet.
+- **Not here:** escalating, assigning, opening a closed case again, and approvals. They stay in Phase 7b.
+
+| State | What is shown |
+|---|---|
+| Nothing is allowed | Nothing |
+| Empty or too long | The problem, next to the field. Nothing is sent |
+| 409 `stale_version`, `concurrent_update` | "The case changed meanwhile, so nothing was saved. Read it again before you decide." The case is loaded again, and the text stays |
+| The case cannot be resolved any more, or is hidden | Why. The summary stays, to be copied |
+| The answer is lost | The case is loaded again. If its history has this change by this person, the app says so. If not: "We do not know whether it was saved." The text stays |
+| Session ended | After signing in again, the summary is still there, for the same person only |
+
 ## 5. Missing in the API
 
 | # | Missing | Proposal | Needed for |
@@ -302,6 +342,7 @@ Each is one pull request with its own tests.
 | 6 (built) | Drafts: ask, wait, read, category and priority, reject (M6) | Yes |
 | 7 (built) | Edit, preview, both warnings, confirm and send | No |
 | 8 (built, except the test by hand) | All browser tests, accessibility by hand, serving the app from Docker (D96) | No |
+| Later (built) | Changing the status, section 4.5 | Yes: `status_changes` |
 
 The [test by hand](../testing/web-app-by-hand.md) with a keyboard and a screen reader is written, and waits for a person.
 

@@ -5,7 +5,7 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
-- **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, and work with AI drafts. The owner has tried part of it once; no agent has tested it yet.
+- **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, change the status, and work with AI drafts. The owner has tried part of it once; no agent has tested it yet.
 - **Being built, switched off:** Phase 6, an AI that asks a manager for a refund and drafts the result. Nobody can start it through the API yet, and it works only with a fake model.
 - **Not built yet:** the memory of the AI, and the screens for customers, approvals and administration.
 
@@ -43,7 +43,7 @@ docker compose exec api python -m app.cli list-teams
 
 ### Web app
 
-For staff, at <http://localhost:8000>. The API serves it from the same container and address, so nothing else has to run. It has the sign-in, the case list, and the case page, where agents take a case, write replies and internal notes, and work with AI drafts. It needs an account of a support agent, manager, administrator or auditor.
+For staff, at <http://localhost:8000>. The API serves it from the same container and address, so nothing else has to run. It has the sign-in, the case list, and the case page, where agents take a case, write replies and internal notes, change the status, resolve it with a summary for the customer, and work with AI drafts. It needs an account of a support agent, manager, administrator or auditor.
 
 To try it with invented cases, add them once. The command asks for your administrator's password, and then for a new password for the two sample accounts:
 

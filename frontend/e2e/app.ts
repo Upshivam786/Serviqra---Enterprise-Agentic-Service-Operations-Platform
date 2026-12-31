@@ -94,6 +94,17 @@ export async function seenByCustomer(page: Page): Promise<string[]> {
   return (JSON.parse(text) as { items: { body: string }[] }).items.map(({ body }) => body)
 }
 
+/** The status and the summaries of solutions that the customer reads. */
+export async function caseOfCustomer(page: Page): Promise<{ status: string; summaries: string[] }> {
+  const { url, headers } = await asCustomer(page)
+  const { case: shown, events } = (await (await page.request.get(url, { headers })).json()) as {
+    case: { status: string }
+    events: { resolution_summary: string | null }[]
+  }
+  const summaries = events.map((one) => one.resolution_summary).filter((one) => one !== null)
+  return { status: shown.status, summaries }
+}
+
 export async function writeAsCustomer(page: Page, body: string) {
   const { url, headers } = await asCustomer(page)
   const response = await page.request.post(`${url}/replies`, { headers, data: { body } })

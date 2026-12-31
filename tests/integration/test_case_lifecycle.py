@@ -200,9 +200,32 @@ def test_every_approved_change_was_covered():
     assert reachable == set(ALLOWED)
 
 
-def test_starting_work_needs_an_assignee(world, act):  # Q3
-    response = act("manager", world.cases["a_queue"], "status", status="in_progress")
+@pytest.mark.parametrize("from_status", list(S))
+@pytest.mark.parametrize(("name", "case_name", "relation"), RELATIONS)
+def test_the_page_is_told_exactly_the_changes_that_are_accepted(
+    session, world, act, view, name, case_name, relation, from_status
+):
+    case = world.cases[case_name]
+    set_status(session, case, from_status)
+    page = view(name, case).json()
+    if relation in (OWNER, None):  # a customer is not told what staff could do
+        assert "status_changes" not in page
+        return
+    accepted = []
+    for to_status in S:
+        set_status(session, case, from_status)
+        if act(name, case, "status", status=to_status.value).status_code == 200:
+            accepted.append(to_status.value)
+    assert page["status_changes"] == accepted
+    if relation not in ROUTE_ROLES["status"]:
+        assert accepted == []
+
+
+def test_starting_work_needs_an_assignee(world, act, view):  # Q3
+    case = world.cases["a_queue"]
+    response = act("manager", case, "status", status="in_progress")
     assert outcome(response) == (409, "assignee_required")
+    assert view("manager", case).json()["status_changes"] == []
 
 
 def test_hidden_and_missing_cases_answer_identically(client, world, act, auth):

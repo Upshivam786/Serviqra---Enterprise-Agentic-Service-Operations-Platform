@@ -12,9 +12,10 @@ export type Kind = 'reply' | 'internal'
 export type Attempt = { key: string; kind: Kind; text: string; isUnclear?: boolean }
 /** The reply of an AI draft, as somebody changed it. */
 export type Edited = { draftId: string; text: string; isUnclear?: boolean }
-export type Unsent = { text: string; attempts: Attempt[]; edited: Edited[] }
+/** `summary`: how the case was solved, for resolving it. */
+export type Unsent = { text: string; attempts: Attempt[]; edited: Edited[]; summary: string }
 
-const NOTHING: Unsent = { text: '', attempts: [], edited: [] }
+const NOTHING: Unsent = { text: '', attempts: [], edited: [], summary: '' }
 
 class UnsentTexts {
   #owner: string | null = null
@@ -36,11 +37,12 @@ class UnsentTexts {
 
   /** The earlier attempt with exactly this text, or a new one with a key of its own. */
   startAttempt(caseId: string, kind: Kind): Attempt {
-    const { text, attempts, edited } = this.get(caseId)
+    const now = this.get(caseId)
+    const { text, attempts } = now
     const earlier = attempts.find((one) => one.kind === kind && one.text === text)
     if (earlier) return earlier
     const attempt = { key: crypto.randomUUID(), kind, text }
-    this.#set(caseId, { text, attempts: [...attempts, attempt], edited })
+    this.#set(caseId, { ...now, attempts: [...attempts, attempt] })
     return attempt
   }
 
@@ -58,8 +60,12 @@ class UnsentTexts {
 
   /** It is saved. What was typed since then stays. */
   finish(caseId: string, sent: Attempt) {
-    const { text, edited } = this.get(caseId)
-    this.#set(caseId, { text: text === sent.text ? '' : text, attempts: [], edited })
+    const now = this.get(caseId)
+    this.#set(caseId, { ...now, text: now.text === sent.text ? '' : now.text, attempts: [] })
+  }
+
+  setSummary(caseId: string, summary: string) {
+    this.#set(caseId, { ...this.get(caseId), summary })
   }
 
   setEdited(caseId: string, changed: Edited) {
@@ -80,7 +86,8 @@ class UnsentTexts {
   }
 
   #set(caseId: string, value: Unsent) {
-    if (value.text || value.attempts.length || value.edited.length) this.#texts.set(caseId, value)
+    const { text, attempts, edited, summary } = value
+    if (text || attempts.length || edited.length || summary) this.#texts.set(caseId, value)
     else this.#texts.delete(caseId)
     this.#tell()
   }

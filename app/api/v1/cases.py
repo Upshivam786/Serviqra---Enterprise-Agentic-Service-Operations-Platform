@@ -121,12 +121,14 @@ def list_cases(
 def get_case(
     case_id: UUID, caller: CurrentCaller, session: SessionDep
 ) -> CustomerCaseDetailResponse | StaffCasePageResponse:
-    """The case and its history. Staff also get the names of the people in it."""
+    """The case and its history. Staff also get names, and the status changes open to them."""
     detail = case_service.get_case(session, caller, case_id)
     response = case_detail_response(caller, detail.case, detail.events, detail.content)
     if not case_policy.sees_internal_fields(caller):
         return response
-    return case_page_response(response, case_people.people_of_case(session, caller, detail))
+    people = case_people.people_of_case(session, caller, detail)
+    changes = case_lifecycle.possible_changes(session, caller, detail.case)
+    return case_page_response(response, people, changes)
 
 
 @router.put(

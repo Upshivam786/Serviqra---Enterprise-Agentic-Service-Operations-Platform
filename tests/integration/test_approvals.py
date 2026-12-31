@@ -509,6 +509,11 @@ def test_an_escalated_case_is_held_until_its_request_ends(
 
     assert post("escalate", reason="Urgent").status_code == 200
     held = saved(session, case)
+
+    def offered():
+        return client.get(f"{CASES}/{case.id}", headers=manager).json()["status_changes"]
+
+    assert offered() == []
     summary = {"resolution_summary": "Done"}
     assert outcome(post("status", status="resolved", **summary)) == (409, "approval_open")
     assert outcome(post("status", status="in_progress")) == (409, "approval_open")
@@ -529,6 +534,7 @@ def test_an_escalated_case_is_held_until_its_request_ends(
     session.refresh(case)
     assert case.status is S.ESCALATED  # D6: a manager moves it on, which now works
     assert history(session, case)[-1][0] == "approval_finished"
+    assert offered() == ["in_progress", "resolved"]
     assert post("status", status="resolved", **summary).status_code == 200
 
 

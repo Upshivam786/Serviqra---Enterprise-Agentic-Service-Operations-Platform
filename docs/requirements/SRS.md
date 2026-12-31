@@ -553,6 +553,10 @@ Added while building slice 8. The owner approved both on 29 December 2026:
 - **D96, serving the web app:** the API serves it from its own container, at its own address. The image builds the app in a first step, so Node.js is not in the image that runs. The few files are read once at the start, and no request can choose a file on the disk. Pages get `no-store`, and only files with a hash of their content in the name may be kept by a browser. The other way, a web server such as nginx in front, would add a container, a second place for the security headers and one more thing to update. It can still come with HTTPS in Phase 8.
 - **D97, addresses of the app:** in production, changes from a browser are taken only from `WEB_ORIGIN`, as before. Elsewhere `http://localhost:8000` (Docker) and `http://localhost:5173` (`npm run dev`) count too, so both work without a setting. The default of `WEB_ORIGIN` is now `http://localhost:8000`. This opens nothing on a server: the cookie is `SameSite=Strict`, so a page on `localhost` can use only a session at `localhost`.
 
+Decided by the owner on 31 December 2026, after trying the app:
+
+- **D113, status changes in the app:** they are added to the first version now, not in Phase 7b. The API says which changes it would accept from this person, with the same rules as before, and checks each one again. Resolving shows the summary as the customer will read it and asks for a confirmation. Escalating, assigning, opening a closed case again and approvals stay in Phase 7b.
+
 ### Decisions on agents that act
 
 From the [design of Phase 6](../design/phase-6-acting-agents.md). The owner approved all of them on 29 December 2026:
@@ -570,5 +574,5 @@ From the [design of Phase 6](../design/phase-6-acting-agents.md). The owner appr
 - **D108, migration 0008:** extends the table of drafts and adds one for memory. It changes no existing data.
 - **D109, order of work:** slices 1 to 8 are built with the fake model before Phase 5 is measured. No real model before both measurements are done.
 - **D110, cases, messages and audit records:** how long they are kept is decided with legal advice before real customers. Until then none are deleted.
-- **D111, changes while a request waits:** the manager sees a clear warning before deciding if the customer wrote again or the case changed. Deciding about a request of the AI needs the marker from this warning, otherwise the answer is `case_changed`. The AI never withdraws a request. The support agent sees the same warning next to the drafted outcome.
+- **D111, changes while a request waits:** the manager sees a clear warning before deciding if the customer wrote again or the case changed. Deciding about a request of the AI needs the marker from this warning, otherwise the answer is `case_changed`. The AI never withdraws a request. The support agent sees the same warning next to the drafted outcome. The owner confirmed on 31 December 2026 that only requests of the AI need the marker. Requests made by people only show the warning.
 - **D112, personal data in memory:** the summary of the solution in a memory entry can hold names or contact details typed by staff. They are removed before a model gets the text, in the same way as in Phase 5. This cannot find everything.
