@@ -395,22 +395,26 @@ As of 29 December 2026. *Complete* means that code and automated tests prove the
 | FR-022 | Complete | Every policy sentence of a draft names a quotation that code checked. An accepted reply ends with the titles and sections of its sources (D75). An edited sentence loses its source, and the agent must confirm that (D74). New sentences without a source must be confirmed too (D76). |
 | FR-023 | Complete | A case that the documents do not fully answer gets no reply and ends as a handover to a person, with the reason in words. How often a real model recognizes this is measured under FR-058. |
 | FR-024 | Complete | A search looks only at published documents the person may read, and PostgreSQL checks again before any text is returned. This covers the route and the tool. |
-| FR-025 | Partial | The workflows read cases, orders, customers and documents through the tools. Messages, notes and quoted passages come from the same services, with the same permissions. The only change an agent can make is asking a manager for a refund (D98), switched off by default. |
+| FR-025 | Complete | The workflows read cases, orders, customers and documents through the tools. Messages, notes, memory and quoted passages come from the same services, with the same permissions. The only change an agent can make is asking a manager for a refund (D98), switched off by default. |
 | FR-026 | Complete | Every tool is registered as a read or a write. A test fixes the list, and that no read tool changes anything. |
 | FR-027 | Complete | Every tool call of an agent passes two checks: a fixed table says which agent may use which tool, and the services check the current permissions of the person. Tested for every agent with every tool, and every role. |
 | FR-028 | Complete | Refunds, the only sensitive operation so far, run only after a manager other than the proposer approves. No route, command or tool runs one directly. |
 | FR-029 | Complete | Every tool returns either a result with fixed fields or an error with a code and whether to retry. |
 | FR-030 | Complete | Case creation, assignment, claims, status changes, category and priority changes, notes, and every step of a refund, including those of the background worker, are audited. So is every tool call, including refused ones, with its tool, user, result and request ID. |
-| FR-031 | Partial | The AI asks a manager for a refund, at most once in a run, in the name of the assigned support agent. Tested with a crash at every step. It is switched off, and no route starts it yet. |
+| FR-031 | Complete | The AI asks a manager for a refund, at most once in a run, in the name of the assigned support agent, who starts the run through the API. Tested with a crash at every step, and with stopping at the same moment. It is switched off by default, and works only with the fake model until its quality is measured. |
 | FR-032 | Complete | `GET /api/v1/approvals` lists every request for managers, overdue ones first, and can show only pending ones. |
 | FR-033 | Complete | Managers approve or reject others' requests within their limit. Permission, limit, expiry, case and order are checked again under locks. |
 | FR-034 | Complete | Every decision records who and when. The database requires both and refuses to change them later. |
-| FR-035 | Partial | A run that asked waits without holding a worker, a connection or a lock, also while everything restarts. As for FR-031, no route starts one yet. |
-| FR-036 | Partial | Once the request has ended, one worker goes on, even if several try, and code drafts the outcome for the support agent. A changed case is shown to the manager before and to the agent after the decision (D111). No route starts a run yet. |
+| FR-035 | Complete | A run that asked waits without holding a worker, a connection or a lock, also while everything restarts. |
+| FR-036 | Complete | Once the request has ended, one worker goes on, even if several try, and code drafts the outcome for the support agent. A changed case is shown to the manager before and to the agent after the decision (D111). |
 | FR-037 | Complete | A rejected request is final, and only an approved one can start. |
 | FR-038 | Complete | An order has one open or successful request, one attempt at a time runs it, and repeated attempts use one key that the simulated provider pays once. Tested with simultaneous workers and a crash at every step. |
 | FR-039 | Complete | Requests get an overdue time and an expiry time when proposed, and overdue ones are listed first. Expired requests cannot be decided, and an approved refund cannot start after its deadline. The background worker records overdue requests once, and expires old ones and releases their cases. |
-| FR-040 | Partial | Replies between the customer and staff are kept with each case. Conversations with agents do not exist yet. |
+| FR-040 | Complete | The messages between the customer and staff, the notes and the history are kept with each case. They are the conversation: agents read them there and keep no copy. |
+| FR-041 | Complete | A run that asks for a refund reads up to 5 entries about closed cases of the same customer. Code writes them when a case is closed. |
+| FR-042 | Complete | An entry is read only for a person who may open that old case at that moment. The query and code both check it. Tested for every role against what the API lets the same person open. |
+| FR-043 | Complete | The customer comes from the case, never from a text or a model. Tested with two customers who have similar cases, and with a query that returns everything by mistake. |
+| FR-044 | Complete | `MEMORY_KEEP_DAYS`, 365 by default. Older entries are not read, and the worker deletes them once a day. |
 | FR-045 | Complete | Password login with expiring access tokens for programs, and a session cookie for browsers (D83). Failed sign-ins are limited (D90). |
 | FR-046 | Partial | True of every current endpoint, including orders: support agents read only those on cases assigned to them that are not closed. Later phases add more. |
 | FR-047 | Partial | True of every current protected endpoint; later phases add more. |
@@ -418,7 +422,7 @@ As of 29 December 2026. *Complete* means that code and automated tests prove the
 | FR-049 | Partial | True of every current endpoint; later phases add more. |
 | FR-050 | Complete | Secrets come from the environment. Missing or placeholder values are refused. |
 | FR-051 | Partial | Logins, user creation, team changes, every change to a case, all reads by administrators and auditors of cases, orders and teams, and support agents' order reads are audited, and so are every step of a refund, reads of refund requests by administrators and auditors, every tool call, and every change to and look at a document. Later phases add more sensitive actions. |
-| FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data. The draft workflow reads only the case it was asked about, as the person who asked, and only cases of synthetic customers. Memory does not exist yet. |
+| FR-052 | Partial | Customers are limited to their own orders and cases. Documents hold no customer data. The workflows read only the case they were asked about, as the person who asked, and only cases of synthetic customers. Memory adds only closed cases of the same customer that this person may open. |
 | FR-053 | Complete | Each run has an ID, which is in its log lines, its model calls and its audit records. |
 | FR-056 | Complete | Tokens and cost of every model call are stored. An unknown cost counts as the highest possible one. Tested against stand-ins, not yet with a real provider. |
 | FR-057 | Complete | Failed calls and runs are stored and logged with a fixed code, and the API shows staff the code and what to do. |
@@ -572,3 +576,10 @@ From the [design of Phase 6](../design/phase-6-acting-agents.md). The owner appr
 - **D110, cases, messages and audit records:** how long they are kept is decided with legal advice before real customers. Until then none are deleted.
 - **D111, changes while a request waits:** the manager sees a clear warning before deciding if the customer wrote again or the case changed. Deciding about a request of the AI needs the marker from this warning, otherwise the answer is `case_changed`. The AI never withdraws a request. The support agent sees the same warning next to the drafted outcome.
 - **D112, personal data in memory:** the summary of the solution in a memory entry can hold names or contact details typed by staff. They are removed before a model gets the text, in the same way as in Phase 5. This cannot find everything.
+
+Added while building slices 5 to 8, where the design left room. The owner has not confirmed them yet:
+
+- **D114, whose cases are remembered:** only closed cases of synthetic customers, because the AI works for no others (D62). Reopening a case removes its entry, and closing it again writes a new one. Cases closed before this was built have none.
+- **D115, where memory is used:** only in the step that reads what the customer wants, in a run that asks for a refund. The drafts of Phase 5 do not use it, so what was prepared for their measurement stays the same.
+- **D116, stopping without the right to withdraw:** the run ends, and its request stays with the managers. The answer says so. This happens after a case got another agent. The first agent, who can no longer open the case, is not told what the managers decided.
+- **D117, one place that deletes:** the worker for refunds deletes texts of drafts too, together with memory and tool calls. Its audit record holds the numbers, and tells every worker that today's deletion is done.

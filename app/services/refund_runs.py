@@ -11,6 +11,7 @@ from uuid import UUID, uuid5
 
 from sqlalchemy.orm import Session
 
+from app.core.config import AgentActions, Settings
 from app.models import (
     ApprovalRequest,
     ApprovalStatus,
@@ -47,7 +48,7 @@ class AfterStop(StrEnum):
 
     NOT_ASKED = "not_asked"
     WITHDRAWN = "withdrawn"
-    WITH_MANAGERS = "with_managers"  # whoever stopped the run may not withdraw it
+    WITH_MANAGERS = "with_managers"  # not withdrawn, because this person may not do that
     ENDED = "ended"  # before, without a refund
 
 
@@ -55,6 +56,12 @@ class AfterStop(StrEnum):
 class StoppedRun:
     run: DraftRun
     request: AfterStop
+
+
+def refund_rules(settings: Settings) -> ApprovalRules | None:
+    """None while the AI may not ask for refunds."""
+    is_on = settings.agent_actions is AgentActions.ON
+    return ApprovalRules.of(settings) if is_on else None
 
 
 def request_refund_run(
@@ -122,17 +129,27 @@ def stop_run(session: Session, caller: CallerContext, case_id: UUID, run_id: UUI
         if run.approval_request_id is not None:
             request = approval_repository.lock(session, run.approval_request_id)
         run = draft_repository.lock_run(session, run_id)
+        # Whoever started the run may have lost the case since. Then they only end the run,
+        # and learn nothing about what the managers decided.
+        sees_request = approval_policy.deny_view(current, CaseFacts.of(case)) is None
         if run.finished_at is None:
-            if request is not None and request.status in _APPROVED:
-                raise RefundApprovedError
-            if request is not None and request.status is ApprovalStatus.PENDING:
-                facts = CaseFacts.of(case), RequestFacts.of(request)
-                if approval_policy.deny_cancel(current, *facts) is None:
-                    approvals.cancel_request(session, current, request.id)
+            if request is not None and sees_request:
+                _withdraw(session, current, case, request)
             drafts.end(session, run, DraftRunStatus.STOPPED, stopped_by=current.user_id)
         elif run.status is not DraftRunStatus.STOPPED:
             raise RunFinishedError
-    return StoppedRun(run, _after_stop(request))
+    return StoppedRun(run, _after_stop(request, sees_request=sees_request))
+
+
+def _withdraw(
+    session: Session, caller: CallerContext, case: Case, request: ApprovalRequest
+) -> None:
+    if request.status in _APPROVED:
+        raise RefundApprovedError
+    if request.status is ApprovalStatus.PENDING:
+        facts = CaseFacts.of(case), RequestFacts.of(request)
+        if approval_policy.deny_cancel(caller, *facts) is None:
+            approvals.cancel_request(session, caller, request.id)
 
 
 def _run_to_stop(
@@ -151,9 +168,11 @@ def _run_to_stop(
     return run
 
 
-def _after_stop(request: ApprovalRequest | None) -> AfterStop:
+def _after_stop(request: ApprovalRequest | None, *, sees_request: bool) -> AfterStop:
     if request is None:
         return AfterStop.NOT_ASKED
+    if not sees_request:
+        return AfterStop.WITH_MANAGERS
     if request.status is ApprovalStatus.CANCELLED:
         return AfterStop.WITHDRAWN
     return AfterStop.WITH_MANAGERS if request.finished_at is None else AfterStop.ENDED

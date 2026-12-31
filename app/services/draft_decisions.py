@@ -32,6 +32,7 @@ from app.models import (
     DraftRun,
     DraftStatus,
     RejectionReason,
+    RunKind,
 )
 from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
@@ -143,9 +144,20 @@ def list_drafts(
     return DraftPage(runs, total)
 
 
-def get_draft(session: Session, caller: CallerContext, case_id: UUID, run_id: UUID) -> DraftView:
+def get_draft(
+    session: Session,
+    caller: CallerContext,
+    case_id: UUID,
+    run_id: UUID,
+    *,
+    kind: RunKind | None = None,
+) -> DraftView:
+    """With `kind`, a run of the other kind does not exist."""
     case = _readable(session, caller, case_id, {"draft_run_id": str(run_id)})
-    return _view(session, caller, case, run_id)
+    view = _view(session, caller, case, run_id)
+    if kind is not None and view.run.kind is not kind:
+        raise DraftNotFoundError
+    return view
 
 
 def _readable(session: Session, caller: CallerContext, case_id: UUID, details: dict) -> Case:

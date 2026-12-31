@@ -265,6 +265,25 @@ def test_who_may_not_withdraw_leaves_it_with_the_managers(
     assert rows(engine, Draft) == [] and only_run(engine).status is R.STOPPED
 
 
+@pytest.mark.parametrize("status", [A.PENDING, A.APPROVED, A.EXECUTED, A.REJECTED])
+def test_a_starter_without_the_case_learns_nothing_of_the_decision(
+    engine, asker, start, stop, go, change, status
+):
+    start()
+    go()
+    (request,) = requests(engine)
+    decide = {A.REJECTED: approvals.reject_request}.get(status, approvals.approve_request)
+    if status is not A.PENDING:
+        in_own_session(engine, asker.manager, decide, RULES, request.id, note="Reason 6K6")()
+    if status is A.EXECUTED:
+        in_session(engine, refunds.run_refund, RULES, Provider(engine), request.id)
+    change(update(Case).values(assigned_to_user_id=asker.other.id, version=Case.version + 1))
+    assert stop(asker.agent).request is AfterStop.WITH_MANAGERS
+    assert stop(asker.agent).request is AfterStop.WITH_MANAGERS
+    assert requests(engine)[0].status is status  # and nothing about the request changed
+    assert only_run(engine).status is R.STOPPED
+
+
 def test_an_escalated_case_stays_escalated(engine, asker, start, stop, go, change):
     start()
     go()

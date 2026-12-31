@@ -48,6 +48,12 @@ _ASKED = (
     "The case history shows what was decided. Please answer the customer yourself."
 )
 STOPPED = "This run was stopped."
+_AFTER_STOP = {
+    "not_asked": "No manager was asked, and nothing was refunded.",
+    "withdrawn": "Its request to a manager was withdrawn. Nothing was refunded.",
+    "with_managers": "Its request was not withdrawn. The managers take care of it.",
+    "ended": "Its request had ended already, without a refund.",
+}
 _UNFINISHED = "The AI could not finish this draft. You can request it again."
 
 
@@ -70,6 +76,11 @@ def failure_message(code: str, *, has_asked: bool = False) -> str:
     if has_asked:
         return _ASKED
     return _FAILURE.get(code, _UNFINISHED)
+
+
+def stopped_message(request: str) -> str:
+    """`request` is what became of the request to the manager (`refund_runs.AfterStop`)."""
+    return f"{STOPPED} {_AFTER_STOP[request]}"
 
 
 def no_source_warning(new: int, changed: int) -> str:

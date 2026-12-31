@@ -62,7 +62,9 @@ test.each<[string, User['roles'], string, string]>([
 test('tabs and status ask the API again, from the first page', async () => {
   const asked = start('/cases?page=2', none)
   await userEvent.click(await screen.findByRole('link', { name: 'All' }))
-  expect(screen.getByRole('link', { name: 'All' }).getAttribute('aria-current')).toBe('page')
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: 'All' }).getAttribute('aria-current')).toBe('page'),
+  )
   await userEvent.selectOptions(screen.getByLabelText('Status'), 'resolved')
   await waitFor(() =>
     expect(asked()).toEqual([

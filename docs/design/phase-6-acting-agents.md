@@ -124,6 +124,8 @@ The customer may write again, or staff may change the case, while the request wa
 - **Everything at once:** the setting `AGENT_ACTIONS` is `off` by default. Switched off, no run starts, and running ones stop before the next step. Pending requests stay for the managers.
 - **By itself,** a run stops when a limit is reached, when the case changes before the request is made, or when the person loses their rights.
 
+**As built (slice 5):** a run that is `running` stops where it is: a call to a model that is already on its way is still paid, and its answer is not used. Whoever may stop but not withdraw, for example the new agent of the case, ends the run and leaves the request with the managers (D116). Stopping does not need the setting to be on.
+
 ## 8. Limits
 
 All are settings, and lower values are always possible.
@@ -165,6 +167,8 @@ As in Phase 5, the money is reserved before each call. After the pause no call i
 - No search by meaning (embeddings) is needed for five entries. So no text of customers goes into Qdrant.
 - Memory never decides anything. The checks of step 4 use only the current order and case.
 
+**As built (slice 6):** only cases of synthetic customers get an entry, and reopening a case removes it (D114). Only the step "understand" sees memory (D115), as its own field next to the messages. So nothing in it can count as the words of the customer. A solution is cut after 1,000 characters, and memory is the first thing left out if a request gets too long.
+
 ## 10. How long data is kept
 
 A job in the existing worker deletes once a day. Each period is a setting, and each deletion is recorded with numbers only.
@@ -179,6 +183,8 @@ A job in the existing worker deletes once a day. Each period is a setting, and e
 | Cases, messages, approvals, refunds, audit records | **Kept.** Not decided here | Laws may demand both keeping and deleting. Needs legal advice before real customers |
 
 If a customer asks for deletion before real data is used, memory entries can be removed at once. The case itself is part of the last row.
+
+**As built (slice 7):** `MEMORY_KEEP_DAYS`, `DRAFT_TEXT_KEEP_DAYS` and `TOOL_CALL_KEEP_DAYS`. The `worker` service does it, and an audit record with three numbers shows when. The saved call of an unfinished run stays, however old it is. An open draft keeps its texts until it is closed.
 
 ## 11. Instructions hidden in text
 
@@ -237,13 +243,13 @@ Each is one commit with its own tests, and leaves everything working and switche
 | 2 | The table of agents and tools, the second check, "asked by the AI" in history and audit. **Built** | No |
 | 3 | The run up to the request to the manager, with the fake model. **Built** | No |
 | 4 | Pause, resume and the drafted outcome, with the warning of section 6. **Built** | No |
-| 5 | Stopping, switching off, and the limits together with drafts | No |
-| 6 | Memory entries and their permissions | No |
-| 7 | Deleting after the periods | No |
-| 8 | Routes, hostile examples, documentation, full run in Docker with restarts | No |
+| 5 | Stopping, switching off, and the limits together with drafts. **Built** | No |
+| 6 | Memory entries and their permissions. **Built** | No |
+| 7 | Deleting after the periods. **Built** | No |
+| 8 | Routes, hostile examples, documentation, full run in Docker with restarts. **Built** | No |
 | 9 | Measuring with a real model, on examples you checked | **Yes**, with a budget you approve first |
 
-Until slice 8, a run can be started only by code, for the tests. Slices 1 to 8 can be built before Phase 5 is measured. Until both measurements are done, the setting accepts only the fake model. **Switching on a real model should wait** for slice 10 of Phase 5 and for slice 9 here: the roadmap says agents act only once their quality has been measured.
+Since slice 8, `POST /api/v1/cases/{case_id}/refund-runs` starts a run. Slices 1 to 8 were built before Phase 5 is measured. Until both measurements are done, the setting accepts only the fake model. **Switching on a real model should wait** for slice 10 of Phase 5 and for slice 9 here: the roadmap says agents act only once their quality has been measured.
 
 ## 15. Decisions (approved)
 

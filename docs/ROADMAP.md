@@ -104,7 +104,7 @@ It comes before Phase 6 (D84). The [design](design/web-app.md) has the screens, 
 
 **Approved:** the [design](design/phase-6-acting-agents.md), with decisions D98 to D112. It has nine build slices.
 
-**Built:** slices 1 to 4: the tables and the setting, the table of agents and tools with the second permission check, the run up to the request to the manager, and the pause, the way back and the drafted outcome, with the warning if the case changes meanwhile. It is switched off, works only with the fake model, and has no route to start it. **Open:** stopping a run, memory, deleting after the periods, the routes, and measuring with a real model (slices 5 to 9).
+**Built:** slices 1 to 8: the run from the customer's message to the request to the manager, the pause, the way back and the drafted outcome, stopping, memory of closed cases, deleting after the periods, and the routes. It is switched off, and works only with the fake model and for synthetic customers. **Open:** measuring with a real model (slice 9), which needs a budget and comes after the measurement of Phase 5. Starting and stopping a run in the web app belongs to Phase 7b.
 
 | ID | Requirement in short |
 |---|---|
@@ -128,7 +128,7 @@ The last five are already true of everything built so far. They are listed here 
 
 **Depends on:** Phase 3 for approvals, and Phase 5 for working, measured agents.
 
-**You provide:** which tools each agent may use, whose permissions an agent has when it works for a customer, how long conversations and memory are kept, and how long saved tool calls (`tool_calls`) are kept. Until that is decided, no saved call is deleted (D36). Once its row is deleted, a repeated call would be applied again. Replies and notes of the web app have a row there too (D93).
+**You provide:** which tools each agent may use, whose permissions an agent has when it works for a customer, how long conversations and memory are kept, and how long saved tool calls (`tool_calls`) are kept. All of it is decided (D98 to D112). Once the row of a saved call is deleted, a repeated call would be applied again. Replies and notes of the web app have a row there too (D93).
 
 **Done when:** the refund workflow in SRS section 6.2 runs from request to outcome with a manager's approval in the middle, including across a restart; a rejected request changes nothing; no test can make an agent exceed its user's permissions or reveal another customer's data; and old memory is removed after the set period.
 
