@@ -245,6 +245,18 @@ class RunEndedError(ConflictError):
     message = "This run cannot ask for an approval any more."
 
 
+class RunFinishedError(ConflictError):
+    code = "run_finished"
+    message = "This run has already ended. There is nothing left to stop."
+
+
+class RefundApprovedError(ConflictError):
+    """Stopping came too late (Phase 6 design, section 7)."""
+
+    code = "refund_already_approved"
+    message = "Too late to stop: a manager approved the refund. It is being made, or was made."
+
+
 class DraftsOffError(ConflictError):
     code = "drafts_off"
     message = "AI drafts are switched off."

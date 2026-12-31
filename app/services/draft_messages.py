@@ -47,6 +47,7 @@ _ASKED = (
     "The AI asked a manager for a refund, but could not draft the result. "
     "The case history shows what was decided. Please answer the customer yourself."
 )
+STOPPED = "This run was stopped."
 _UNFINISHED = "The AI could not finish this draft. You can request it again."
 
 

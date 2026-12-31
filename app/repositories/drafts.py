@@ -238,8 +238,9 @@ def finished_with_checkpoints(
     session: Session, _now: datetime, limit: int, skip: Collection[UUID]
 ) -> Sequence[UUID]:
     """Left behind by a worker that was slower than the one that finished the run."""
-    checkpoints = CHECKPOINT_TABLES[0]
-    is_left = exists().where(checkpoints.c.thread_id == cast(DraftRun.id, Text))
+    # In any of them: a worker that failed in a step saves only that, without the step.
+    run_id = cast(DraftRun.id, Text)
+    is_left = or_(*(exists().where(t.c.thread_id == run_id) for t in CHECKPOINT_TABLES))
     return session.scalars(
         select(DraftRun.id)
         .where(DraftRun.finished_at.is_not(None), is_left, DraftRun.id.not_in(skip))

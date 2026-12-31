@@ -228,6 +228,8 @@ def draft_response(view: DraftView) -> DraftResponse:
         message = draft_messages.failure_message(
             run.failure_code, has_asked=run.approval_request_id is not None
         )
+    elif run.status is DraftRunStatus.STOPPED:
+        message = draft_messages.STOPPED
     else:
         message = draft_messages.handover_message(code) if code else None
     return DraftResponse(

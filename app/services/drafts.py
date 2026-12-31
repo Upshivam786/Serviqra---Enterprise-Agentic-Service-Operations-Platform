@@ -139,7 +139,7 @@ def request_run(
                     raise RunUnfinishedError
                 return run
             # Of someone who had the case before. It could only end like this anyway.
-            _end(session, run, DraftRunStatus.FAILED, ACCESS_LOST)
+            end(session, run, DraftRunStatus.FAILED, ACCESS_LOST)
         check(current, case)
         draft_limits.check_request(session, current.user_id, limits)
         now = case_repository.clock(session)
@@ -300,21 +300,24 @@ def finish(
         else:
             status = DraftRunStatus.HANDED_OVER if handover else DraftRunStatus.READY
         questions = parts.questions if parts else []
-        _end(session, run, status, failure_code, handover_code(handover, questions))
+        end(session, run, status, failure_code, handover_code(handover, questions))
         # Of a failed run, what was finished before is still useful.
         if parts is not None and not (failure_code and parts.is_empty):
             _save(session, run, parts, handover)
     return status
 
 
-def _end(
+def end(
     session: Session,
     run: DraftRun,
     status: DraftRunStatus,
-    code: str | None,
+    code: str | None = None,
     handover: str | None = None,
+    *,
+    stopped_by: UUID | None = None,
 ) -> None:
-    run.status, run.failure_code = status, code
+    """For a run that is locked. Whoever still works on it loses it."""
+    run.status, run.failure_code, run.stopped_by_user_id = status, code, stopped_by
     run.next_attempt_at = None
     run.finished_at = case_repository.clock(session)
     session.flush()
@@ -324,6 +327,7 @@ def _end(
         action=f"{_NAMES[run.kind]}.finished",
         entity_type="draft_run",
         entity_id=run.id,
+        actor_user_id=stopped_by,
         details={
             "case_id": str(run.case_id),
             "status": status.value,
