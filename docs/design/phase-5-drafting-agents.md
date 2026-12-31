@@ -277,7 +277,7 @@ Reading and deciding (slice 7). All addresses start with `/api/v1/cases/{case_id
 - **A source that is gone** stops the reply only (D79), and even if the agent deletes its sentence. The category rests on no document and can still be accepted. A new message, another assignee, a closed case or a changed order stop both parts. The reply of the same draft does not stop its category.
 - **The final category and priority** are saved in the audit record of the decision, because `draft_decisions` has no columns for them (D77). Staff see them next to the suggestion.
 - **Rejecting** is possible for an outdated draft too (D80), because the reason still tells how good it was.
-- **The draft worker** closes drafts after 7 days, and deletes their texts 90 days after they were decided, outdated or expired.
+- **The draft worker** closes drafts after 7 days. The worker for refunds deletes their texts 90 days after they were decided, outdated or expired (since Phase 6, D117).
 
 Examples and measuring (slice 8):
 

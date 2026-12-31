@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, insert, select, update
+from sqlalchemy import event, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from app.main import create_app
@@ -36,12 +36,12 @@ from app.models import (
 )
 from app.repositories.users import get_role
 from app.security.tokens import create_access_token
-from app.services import draft_decisions
+from app.services import draft_decisions, retention
 from app.services.case_assignment import assign_case
 from app.services.case_edits import edit_case
 from app.services.case_lifecycle import change_status
 from app.services.case_notes import add_reply
-from app.services.draft_policy import EXPIRY, KEEP_TEXTS
+from app.services.draft_policy import EXPIRY
 from app.services.errors import (
     CaseClosedError,
     CaseNotFoundError,
@@ -704,7 +704,17 @@ def test_a_draft_that_is_too_old(engine, draft, later):
     assert problem(draft.accept()) == (409, "draft_expired")
 
 
-def test_the_worker_expires_drafts_and_deletes_old_texts(engine, draft, work, later):
+KEEP_TEXTS = retention.DEFAULT_PERIODS.draft_texts
+
+
+def delete_old(engine):
+    """As the worker for refunds does once a day."""
+    with Session(engine) as session:
+        session.execute(text("TRUNCATE audit_events"))  # as if a day had passed
+        assert retention.delete_old(session, retention.DEFAULT_PERIODS)
+
+
+def test_the_workers_expire_drafts_and_delete_old_texts(engine, draft, work, later):
     later(EXPIRY - timedelta(minutes=1))
     work(Chat())
     assert rows(engine, Draft)[0].status is DraftStatus.OPEN
@@ -712,20 +722,21 @@ def test_the_worker_expires_drafts_and_deletes_old_texts(engine, draft, work, la
     work(Chat())
     assert rows(engine, Draft)[0].status is DraftStatus.EXPIRED
     later(KEEP_TEXTS - timedelta(minutes=1))
-    work(Chat())
+    delete_old(engine)
     assert rows(engine, Draft)[0].reply == DRAFTED
     later(timedelta(minutes=2))
-    work(Chat())
+    delete_old(engine)
     (old,) = rows(engine, Draft)
     assert (old.reply, old.summary, old.category_reason, old.questions) == (None, None, None, [])
     assert old.category and draft.call().status_code == 200
 
 
-def test_who_decided_stays_when_the_texts_are_deleted(engine, draft, desk, work, later):
+def test_who_decided_stays_when_the_texts_are_deleted(engine, draft, desk, later):
     draft.classify()
     draft.accept()
     later(KEEP_TEXTS + timedelta(minutes=1))
-    work(Chat())
+    with Session(engine) as session:
+        assert retention.delete_old(session, retention.DEFAULT_PERIODS)
     body = draft.call().json()
     assert (body["reply"]["text"], body["summary"], body["questions"]) == (None, None, [])
     decision = body["reply"]["decision"]

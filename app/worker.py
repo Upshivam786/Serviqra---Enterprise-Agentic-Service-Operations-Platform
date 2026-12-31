@@ -1,5 +1,7 @@
 """The background worker: deadlines, retries and recovery of refund requests (D27).
 
+Once a day it also deletes what is kept only for a time (`retention`).
+
 `JobLoop` is the loop itself, which the knowledge worker uses too.
 
 Run as `python -m app.cli worker`. It holds no rules: it finds requests that look
@@ -25,9 +27,10 @@ from app.core.config import Settings
 from app.db import build_session_factory, is_database_away
 from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
-from app.services import approvals, refunds
+from app.services import approvals, refunds, retention
 from app.services.approval_policy import ApprovalRules
 from app.services.payment_provider import PaymentProvider, SimulatedPaymentProvider
+from app.services.retention import DEFAULT_PERIODS, KeepPeriods
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +137,7 @@ class Worker(JobLoop):
         poll_seconds: float,
         stop: threading.Event,
         heartbeat: Path = HEARTBEAT,
+        periods: KeepPeriods = DEFAULT_PERIODS,
     ) -> None:
         super().__init__(session_factory, poll_seconds=poll_seconds, stop=stop, heartbeat=heartbeat)
         # Deadlines first: they never wait for the provider.
@@ -149,6 +153,11 @@ class Worker(JobLoop):
                 "continue",
                 approval_repository.unresolved,
                 lambda session, id_: refunds.continue_refund(session, rules, provider, id_),
+            ),
+            Job(
+                "delete_old",
+                retention.due,
+                lambda session, _: retention.delete_old(session, periods),
             ),
         )
 
@@ -176,6 +185,11 @@ def run(settings: Settings, engine: Engine) -> None:
     provider = SimulatedPaymentProvider(session_factory)
     rules = ApprovalRules.of(settings)
     Worker(
-        session_factory, rules, provider, poll_seconds=settings.worker_poll_seconds, stop=stop
+        session_factory,
+        rules,
+        provider,
+        poll_seconds=settings.worker_poll_seconds,
+        stop=stop,
+        periods=KeepPeriods.of(settings),
     ).run()
     engine.dispose()

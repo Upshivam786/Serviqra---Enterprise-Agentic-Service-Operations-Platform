@@ -6,7 +6,7 @@ permission counts at once. Personal data is taken out before anything is returne
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.agents.redaction import Redactor
 from app.models import CaseNote, CaseVisibility, Customer
 from app.repositories.users import names_in
-from app.services import case_notes
+from app.services import case_memory, case_notes
 from app.services.case_policy import CallerContext
 from app.services.chat_request import ChatRequest
 from app.services.draft_limits import RunLimitError
@@ -28,6 +28,7 @@ from app.tools.schemas import Retry
 MAX_MESSAGES = 20
 MAX_NOTES = 10
 MAX_CHARACTERS = 12_000
+MAX_SOLUTION = 1000  # of one earlier case
 
 _NO_ACCESS = {"case_not_found", "order_not_found", "forbidden"}
 
@@ -77,6 +78,8 @@ class CaseView:
     internal_notes: tuple[str, ...] | None = field(repr=False)  # None where they are not allowed
     left_out: bool
     redactor: Redactor = field(repr=False)
+    # Newest first. None where memory is not used. Written by staff, so never the customer's.
+    earlier_cases: tuple[dict[str, Any], ...] | None = field(default=None, repr=False)
 
     @property
     def data(self) -> dict[str, Any]:
@@ -88,6 +91,8 @@ class CaseView:
         }
         if self.internal_notes is not None:
             data["internal_notes"] = list(self.internal_notes)
+        if self.earlier_cases is not None:
+            data["earlier_cases"] = list(self.earlier_cases)
         return data
 
 
@@ -100,8 +105,12 @@ def read_case(
     up_to_seq: int,
     with_notes: bool = False,
     other_texts: Collection[str] = (),
+    memory_period: timedelta | None = None,
 ) -> CaseView:
-    """The case as it was when the run started: messages saved later are left out."""
+    """The case as it was when the run started: messages saved later are left out.
+
+    With `memory_period`, also what the person may know of the customer's earlier cases.
+    """
     case = tools.call("get_case_details", case_id=str(case_id))["case"]
     customer = tools.call("get_customer_profile", case_id=str(case_id))
     order = case["order_id"] and tools.call("get_order_status", order_id=case["order_id"])
@@ -117,7 +126,9 @@ def read_case(
         notes = latest(CaseVisibility.INTERNAL, MAX_NOTES)[0] if with_notes else []
         login = session.get_one(Customer, UUID(customer["id"])).user_id
         written = [case["subject"], case["description"], *(n.body for n in (*messages, *notes))]
-        written += other_texts  # names in them are taken out too
+        earlier = memory_period and case_memory.recall(session, caller, case_id, memory_period)
+        # Names in these are taken out too.
+        written += [*other_texts, *(entry.solution for entry in earlier or ())]
         redactor = Redactor(
             case_number=case["case_number"],
             order_number=order["order_number"] if order else None,
@@ -142,6 +153,18 @@ def read_case(
         internal_notes=tuple(redactor.clean(n.body) for n in notes) if with_notes else None,
         left_out=len(kept) < total,
         redactor=redactor,
+        earlier_cases=None
+        if earlier is None
+        else tuple(
+            {
+                "category": entry.category.value,
+                "closed_days_ago": entry.closed_days_ago,
+                "refund": entry.refund and entry.refund.value,
+                # Cut only after cleaning: half a number would not be recognized.
+                "solution": redactor.clean(entry.solution)[:MAX_SOLUTION],
+            }
+            for entry in earlier
+        ),
     )
 
 
@@ -159,12 +182,17 @@ def _order(order: dict[str, Any]) -> dict[str, Any]:
 def fit(
     view: CaseView, request_for: Callable[[dict[str, Any]], ChatRequest], max_tokens: int
 ) -> tuple[ChatRequest, bool]:
-    """The request without the oldest texts that do not fit, and whether any is missing."""
+    """The request without the oldest texts that do not fit, and whether any is missing.
+
+    Earlier cases go first, and are not missed: they are only background.
+    """
     while True:
         request = request_for(view.data)
         if request.estimated_tokens <= max_tokens:
             return request, view.left_out
-        if view.internal_notes:
+        if view.earlier_cases:
+            view = replace(view, earlier_cases=view.earlier_cases[:-1])
+        elif view.internal_notes:
             view = replace(view, internal_notes=view.internal_notes[1:], left_out=True)
         elif view.messages:
             view = replace(view, messages=view.messages[1:], left_out=True)

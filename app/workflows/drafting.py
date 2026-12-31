@@ -9,6 +9,7 @@ call to the model and changes nothing outside the run, so repeating one is safe.
 import logging
 import time
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -490,6 +491,7 @@ class Attempt:
         *,
         with_notes: bool = False,
         found: Sequence[FoundPassage] = (),
+        memory_period: timedelta | None = None,
     ) -> CaseView:
         tools = self._tools(Agent.INVESTIGATION)
         return read_case(
@@ -499,6 +501,7 @@ class Attempt:
             self._claim.case_id,
             up_to_seq=state["basis"]["up_to_seq"],
             with_notes=with_notes,
+            memory_period=memory_period,
             other_texts=[
                 text
                 for one in found

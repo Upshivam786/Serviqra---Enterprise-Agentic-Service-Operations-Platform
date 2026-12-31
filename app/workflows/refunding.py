@@ -7,8 +7,8 @@ it, and proves both with quotations. The one change is asking a manager, once.
 
 import logging
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any, TypedDict
-from uuid import uuid5
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -48,7 +48,6 @@ logger = logging.getLogger(__name__)
 
 MAX_CALLS = 8
 MAX_STEPS = 12
-TOOL = "create_refund_request"
 
 
 class RefundState(TypedDict, total=False):
@@ -77,9 +76,11 @@ class RefundAttempt(Attempt):
         saver: BaseCheckpointSaver,
         *,
         rules: ApprovalRules | None,
+        memory_period: timedelta,
     ) -> None:
         """`rules` is None while agents may not act. Then every run ends before its next step."""
         super().__init__(workflow, claim, saver)
+        self._memory_period = memory_period
         self._rules = rules
         self._limits = replace(self._limits, calls=min(self._limits.calls, MAX_CALLS))
         self._config |= {"recursion_limit": MAX_STEPS}
@@ -153,7 +154,9 @@ class RefundAttempt(Attempt):
 
     def _understand(self, state: RefundState) -> RefundState:
         # Without the internal notes: only the customer can ask for a refund.
-        view = self._view(self._begin(DraftStep.UNDERSTAND), state)
+        # Earlier cases are read here and not saved, so that a lost right counts at once.
+        caller = self._begin(DraftStep.UNDERSTAND)
+        view = self._view(caller, state, memory_period=self._memory_period)
         answer = self._ask(
             state,
             DraftStep.UNDERSTAND,
@@ -238,8 +241,8 @@ class RefundAttempt(Attempt):
         self._begin(DraftStep.ASK_APPROVAL)
         try:
             self._tools(Agent.ACTION).call(
-                TOOL,
-                request_id=uuid5(self._claim.run_id, TOOL),
+                refund_runs.TOOL,
+                request_id=refund_runs.request_key(self._claim.run_id),
                 case_id=str(self._claim.case_id),
                 version=state["basis"]["case_version"],
                 reason_code=_reason(state).value,

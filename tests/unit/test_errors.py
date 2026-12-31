@@ -31,6 +31,8 @@ EXPECTED = {
     "CaseChangedError": (ConflictError, 409, "case_changed"),
     "RunEndedError": (ConflictError, 409, "run_ended"),
     "RunUnfinishedError": (ConflictError, 409, "run_unfinished"),
+    "RunFinishedError": (ConflictError, 409, "run_finished"),
+    "RefundApprovedError": (ConflictError, 409, "refund_already_approved"),
     "ApprovalExpiredError": (ConflictError, 409, "approval_expired"),
     "CaseWithoutOrderError": (RuleViolationError, 422, "case_without_order"),
     "UnsupportedCurrencyError": (RuleViolationError, 422, "unsupported_currency"),

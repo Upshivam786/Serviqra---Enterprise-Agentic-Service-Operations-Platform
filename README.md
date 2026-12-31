@@ -6,8 +6,8 @@ Requirements: [docs/requirements/SRS.md](docs/requirements/SRS.md). **Status:** 
 - **Working:** login and roles, reading orders (support agents only through their assigned cases), looking up teams and assignable agents, and creating, listing, viewing, assigning, claiming, escalating, resolving, closing and reopening cases, changing their category and priority, and adding replies and internal notes through the API, proposing refunds, listing, viewing, cancelling, approving and rejecting those requests, and running approved ones with a simulated provider, managing support teams through the CLI, and managing and searching the documents of the knowledge search.
 - **Being built:** Phase 5, AI drafts. A worker suggests a category, a priority, a summary and a reply with sources. The assigned agent decides; nothing is sent without them. So far only with a fake model: real ones have not been measured yet.
 - **Web app, first version:** staff sign in, find and read their cases, take one, write replies and internal notes, and work with AI drafts. The owner has tried part of it once; no agent has tested it yet.
-- **Being built, switched off:** Phase 6, an AI that asks a manager for a refund and drafts the result. Nobody can start it through the API yet, and it works only with a fake model.
-- **Not built yet:** the memory of the AI, and the screens for customers, approvals and administration.
+- **Built, switched off:** Phase 6, an AI that asks a manager for a refund and drafts the result. It works only with a fake model and for synthetic customers. Its quality with a real model is not measured yet.
+- **Not built yet:** the screens for customers, approvals, runs of the AI and administration.
 
 [SRS section 11](docs/requirements/SRS.md#11-implementation-status) lists the status of each requirement, and the [roadmap](docs/ROADMAP.md) what comes next.
 
@@ -85,7 +85,8 @@ The **background worker** is the `worker` service in Compose, or `python -m app.
 
 - marks a pending request as overdue after 24 hours, and expires it after 72, which returns its case to in progress;
 - starts an approved refund that a crash kept from starting, or ends it if it no longer holds or is too late;
-- repeats a refund with an unknown result after 1, 5, 15 and 60 minutes, always with the same key, so it is never paid twice.
+- repeats a refund with an unknown result after 1, 5, 15 and 60 minutes, always with the same key, so it is never paid twice;
+- deletes old data once a day, as described under [Refunds asked for by the AI](#refunds-asked-for-by-the-ai).
 
 After 5 attempts without a clear result the refund **needs attention**: `needs_attention` is true in `GET /api/v1/approvals`, such requests are listed first, and the worker logs an error. The worker then asks the provider every hour whether the refund was made, but does not try to pay again. To allow more attempts, raise `REFUND_MAX_ATTEMPTS`, add a delay to `REFUND_RETRY_DELAYS_SECONDS`, and restart the API and the worker.
 
@@ -149,16 +150,29 @@ All addresses start with `/api/v1/cases/{case_id}/drafts`. For customers they do
 - Changing `JWT_SECRET_KEY` ends drafts that are being made as failed. Request them again.
 - After a crash, another worker goes on with the first unfinished step within five minutes.
 
-### Refunds asked for by the AI (being built)
+The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what comes next.
+
+### Refunds asked for by the AI
 
 For the case of a synthetic customer, the AI can ask a manager for a refund in the name of the assigned support agent. It proves with quotations that the customer wants it and that the documents allow it. Code checks the same rules as for people, and makes the request. The run then waits, also across restarts, and drafts the message with the result. The agent reads and sends it. The [design](docs/design/phase-6-acting-agents.md) has the details.
 
 - **Asking is the only thing it can do.** It can never approve, reject, cancel or run a refund, and the person who started it cannot decide about its request.
 - `AGENT_ACTIONS` is `off` by default. `on` needs `CHAT_PROVIDER=fake` and is refused in production.
-- **There is no route to start a run yet.** That comes with a later slice.
 - Requests in `/api/v1/approvals` say `asked_by_ai`. If the customer wrote or the case changed since, `case_changes` holds a warning for the manager. For a request of the AI, send its `marker` as `seen_changes` when you approve or reject. Without the newest one the answer is `case_changed`, and nothing is decided.
+- A run counts together with drafts: 10 an hour and 50 a day for each person, and the same daily money.
 
-The [design](docs/design/phase-5-drafting-agents.md) explains the steps and what comes next.
+All addresses start with `/api/v1/cases/{case_id}/refund-runs`. The web app shows a run next to the drafts, but cannot start or stop one yet.
+
+| Request | Does |
+|---|---|
+| `POST` | Starts a run, as the assigned agent. The case must be in progress and have an order. Answers 202 |
+| `GET /{id}` | How far it is, and the drafted outcome. Accept or reject that with the routes of drafts |
+| `POST /{id}/stop` | Stops it for good: whoever started it, the agent who has the case now, and managers |
+
+- **Stopping counts at once.** A request that still waits is withdrawn too, if you could withdraw it yourself; otherwise it stays with the managers. The answer says which. An approved refund cannot be stopped: the answer is `refund_already_approved`.
+- **To switch the AI off,** set `AGENT_ACTIONS=off` and restart the API and the draft worker. Runs end before their next step. Requests that wait stay for the managers.
+- **Memory:** when the case of a synthetic customer is closed, code saves its category, the result of a refund and the solution. A run may read the 5 newest entries of the same customer, only of cases its agent may open today. Names and numbers are removed first, which cannot find everything. Memory decides nothing.
+- **Deleting:** once a day the `worker` service deletes memory after 365 days, texts of closed drafts after 90, and saved tool calls after 90. The periods are settings (`MEMORY_KEEP_DAYS`, `DRAFT_TEXT_KEEP_DAYS`, `TOOL_CALL_KEEP_DAYS`). Cases, messages, approvals, refunds and audit records are never deleted. Once a saved call is gone, the same `Idempotency-Key` or request ID would be applied again.
 
 #### Checking the example cases
 
@@ -175,7 +189,7 @@ The labels of the 60 invented cases in [data/draft_cases.json](data/draft_cases.
 
 ### Business tools
 
-`app/tools` holds nine tools for AI agents: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them. The draft worker uses only those that read. Server code calls them through `ToolRunner`:
+`app/tools` holds nine tools for AI agents: four that read, among them `search_company_policy`, and five that change a case or propose a refund. No route exposes them. Of those that change something, the draft worker may use only the one that asks a manager for a refund. Server code calls them through `ToolRunner`:
 
 ```python
 runner = ToolRunner.of(settings, session_factory)

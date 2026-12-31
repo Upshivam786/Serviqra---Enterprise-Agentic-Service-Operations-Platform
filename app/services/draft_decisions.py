@@ -32,6 +32,7 @@ from app.models import (
     DraftRun,
     DraftStatus,
     RejectionReason,
+    RunKind,
 )
 from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
@@ -143,9 +144,20 @@ def list_drafts(
     return DraftPage(runs, total)
 
 
-def get_draft(session: Session, caller: CallerContext, case_id: UUID, run_id: UUID) -> DraftView:
+def get_draft(
+    session: Session,
+    caller: CallerContext,
+    case_id: UUID,
+    run_id: UUID,
+    *,
+    kind: RunKind | None = None,
+) -> DraftView:
+    """With `kind`, a run of the other kind does not exist."""
     case = _readable(session, caller, case_id, {"draft_run_id": str(run_id)})
-    return _view(session, caller, case, run_id)
+    view = _view(session, caller, case, run_id)
+    if kind is not None and view.run.kind is not kind:
+        raise DraftNotFoundError
+    return view
 
 
 def _readable(session: Session, caller: CallerContext, case_id: UUID, details: dict) -> Case:
@@ -538,25 +550,7 @@ def expire(session: Session, draft_id: UUID) -> None:
             draft.closed_at = case_repository.clock(session)
 
 
-def forget(session: Session, draft_id: UUID) -> None:
-    """Delete the texts of a draft that was closed long ago. Decisions and numbers stay."""
-    with case_change(session):
-        draft = draft_repository.lock_draft(session, draft_id)
-        if draft is None or draft.closed_at is None:
-            return
-        if draft.closed_at + draft_policy.KEEP_TEXTS > case_repository.clock(session):
-            return
-        draft.category_reason = draft.priority_reason = draft.summary = draft.reply = None
-        draft.questions = []
-
-
 def to_expire(
     session: Session, now: datetime, limit: int, skip: Collection[UUID]
 ) -> Sequence[UUID]:
     return draft_repository.open_since(session, now - EXPIRY, limit, skip)
-
-
-def to_forget(
-    session: Session, now: datetime, limit: int, skip: Collection[UUID]
-) -> Sequence[UUID]:
-    return draft_repository.with_old_texts(session, now - draft_policy.KEEP_TEXTS, limit, skip)

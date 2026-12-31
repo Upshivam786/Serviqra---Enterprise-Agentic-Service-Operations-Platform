@@ -27,6 +27,7 @@ from app.schemas.case import CaseVersion
 from app.services import draft_messages
 from app.services.case_changes import BEFORE_SENDING
 from app.services.draft_decisions import DraftPage, DraftView, Outdated, ReplyPreview
+from app.services.refund_runs import AfterStop, StoppedRun
 
 ReplyText = Annotated[
     str,
@@ -188,6 +189,25 @@ class DraftResponse(DraftSummaryResponse):
     citations: list[DraftCitationResponse]
 
 
+class RefundRunStoppedResponse(BaseModel):
+    id: UUID
+    case_id: UUID
+    status: DraftRunStatus
+    request: AfterStop = Field(description="What became of the request to the manager.")
+    message: str
+
+
+def stopped_response(stopped: StoppedRun) -> RefundRunStoppedResponse:
+    run = stopped.run
+    return RefundRunStoppedResponse(
+        id=run.id,
+        case_id=run.case_id,
+        status=run.status,
+        request=stopped.request,
+        message=draft_messages.stopped_message(stopped.request),
+    )
+
+
 def _summary(run: DraftRun) -> dict:
     return {name: getattr(run, name) for name in DraftSummaryResponse.model_fields}
 
@@ -228,6 +248,8 @@ def draft_response(view: DraftView) -> DraftResponse:
         message = draft_messages.failure_message(
             run.failure_code, has_asked=run.approval_request_id is not None
         )
+    elif run.status is DraftRunStatus.STOPPED:
+        message = draft_messages.STOPPED
     else:
         message = draft_messages.handover_message(code) if code else None
     return DraftResponse(

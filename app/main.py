@@ -14,6 +14,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app import web
 from app.agents.prompts import PROMPT_VERSION
+from app.agents.refunds import REFUND_PROMPT_VERSION
 from app.api import health
 from app.api.v1.router import router as v1_router
 from app.core.config import Environment, Settings, get_settings
@@ -26,6 +27,7 @@ from app.services.drafts import DraftModel
 from app.services.errors import DomainError, LimitReachedError, ServiceBusyError
 from app.services.knowledge_search import build_search_engine
 from app.services.payment_provider import SimulatedPaymentProvider
+from app.services.refund_runs import refund_rules
 from app.services.sign_in_limit import SignInLimits
 
 logger = logging.getLogger(__name__)
@@ -108,6 +110,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Only to save with a request what will make it. The draft worker asks the model.
     chat = build_chat_model(settings, {})
     app.state.draft_model = chat and DraftModel(chat.provider, chat.model, PROMPT_VERSION)
+    app.state.refund_model = chat and DraftModel(chat.provider, chat.model, REFUND_PROMPT_VERSION)
+    app.state.refund_rules = refund_rules(settings)
     app.state.draft_limits = DraftLimits.of(settings)
     app.state.sign_in_limits = SignInLimits()
 

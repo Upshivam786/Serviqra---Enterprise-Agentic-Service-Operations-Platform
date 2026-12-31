@@ -65,6 +65,19 @@ DraftModelDep = Annotated[DraftModel | None, Depends(get_draft_model)]
 DraftLimitsDep = Annotated[DraftLimits, Depends(get_draft_limits)]
 
 
+def get_refund_model(request: Request) -> DraftModel | None:
+    return request.app.state.refund_model
+
+
+def get_refund_rules(request: Request) -> ApprovalRules | None:
+    """None while the AI may not ask for refunds."""
+    return request.app.state.refund_rules
+
+
+RefundModelDep = Annotated[DraftModel | None, Depends(get_refund_model)]
+RefundRulesDep = Annotated[ApprovalRules | None, Depends(get_refund_rules)]
+
+
 def get_current_user(
     request: Request,
     response: Response,

@@ -1,4 +1,4 @@
-"""What is remembered of closed cases (Phase 6 design, section 9). Nothing is written yet."""
+"""What is remembered of closed cases (Phase 6 design, section 9)."""
 
 from datetime import datetime
 from enum import StrEnum

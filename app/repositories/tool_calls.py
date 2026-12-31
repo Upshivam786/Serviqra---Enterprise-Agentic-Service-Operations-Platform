@@ -1,6 +1,8 @@
+from collections.abc import Collection
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.models import ToolCall
@@ -19,3 +21,11 @@ def get(session: Session, user_id: UUID, request_id: UUID) -> ToolCall | None:
     return session.scalar(
         select(ToolCall).where(ToolCall.user_id == user_id, ToolCall.request_id == request_id)
     )
+
+
+def delete_old(session: Session, before: datetime, needed: Collection[tuple[UUID, UUID]]) -> int:
+    """Except the calls in `needed`, given as user and request ID."""
+    query = delete(ToolCall).where(ToolCall.created_at <= before)
+    if needed:
+        query = query.where(tuple_(ToolCall.user_id, ToolCall.request_id).not_in(needed))
+    return session.execute(query).rowcount
