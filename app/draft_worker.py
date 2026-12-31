@@ -8,6 +8,7 @@ draft can take minutes. Several may run at once.
 import logging
 import tempfile
 import threading
+from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from uuid import UUID
@@ -64,7 +65,11 @@ class DraftWorker(JobLoop):
             DraftLimits.of(settings),
             checkpoint_key=settings.checkpoint_key,
             on_progress=self._beat,
-            refunds=partial(RefundAttempt, rules=refund_rules(settings)),
+            refunds=partial(
+                RefundAttempt,
+                rules=refund_rules(settings),
+                memory_period=timedelta(days=settings.memory_keep_days),
+            ),
         )
         self._jobs = (
             Job("draft", draft_repository.due, self._draft),

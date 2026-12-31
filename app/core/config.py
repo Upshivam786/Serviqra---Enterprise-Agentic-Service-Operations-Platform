@@ -183,6 +183,8 @@ class Settings(DatabaseSettings):
     draft_limit_per_day: int = Field(default=50, ge=1, le=10_000)
     draft_person_cost_per_day: Dollars = Decimal("0.25")
     draft_total_cost_per_day: Dollars = Decimal(1)
+    # How long the AI may remember a closed case of a customer (D104).
+    memory_keep_days: int = Field(default=365, ge=1, le=3650)
     # Limits for uploaded files (D47).
     knowledge_max_file_bytes: int = Field(default=5_000_000, ge=1, le=50_000_000)
     knowledge_max_pages: int = Field(default=200, ge=1, le=2000)

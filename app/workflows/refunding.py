@@ -7,6 +7,7 @@ it, and proves both with quotations. The one change is asking a manager, once.
 
 import logging
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any, TypedDict
 from uuid import uuid5
 
@@ -77,9 +78,11 @@ class RefundAttempt(Attempt):
         saver: BaseCheckpointSaver,
         *,
         rules: ApprovalRules | None,
+        memory_period: timedelta,
     ) -> None:
         """`rules` is None while agents may not act. Then every run ends before its next step."""
         super().__init__(workflow, claim, saver)
+        self._memory_period = memory_period
         self._rules = rules
         self._limits = replace(self._limits, calls=min(self._limits.calls, MAX_CALLS))
         self._config |= {"recursion_limit": MAX_STEPS}
@@ -153,7 +156,9 @@ class RefundAttempt(Attempt):
 
     def _understand(self, state: RefundState) -> RefundState:
         # Without the internal notes: only the customer can ask for a refund.
-        view = self._view(self._begin(DraftStep.UNDERSTAND), state)
+        # Earlier cases are read here and not saved, so that a lost right counts at once.
+        caller = self._begin(DraftStep.UNDERSTAND)
+        view = self._view(caller, state, memory_period=self._memory_period)
         answer = self._ask(
             state,
             DraftStep.UNDERSTAND,

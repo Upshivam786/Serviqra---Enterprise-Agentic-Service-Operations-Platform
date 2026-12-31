@@ -80,6 +80,16 @@ def list_matching(
     queue_team_ids: Collection[UUID],
 ) -> tuple[Sequence[Case], int]:
     """Cases of the customer, assigned to the assignee, or unassigned in a team's queue."""
+    scope = in_scope(
+        customer_id=customer_id, assignee_id=assignee_id, queue_team_ids=queue_team_ids
+    )
+    return _page(session, limit, offset, scope, *only.conditions())
+
+
+def in_scope(
+    *, customer_id: UUID | None, assignee_id: UUID | None, queue_team_ids: Collection[UUID]
+) -> ColumnElement[bool]:
+    """Matches nothing if no criterion is set."""
     matches: list[ColumnElement[bool]] = []
     if customer_id is not None:
         matches.append(Case.customer_id == customer_id)
@@ -87,7 +97,7 @@ def list_matching(
         matches.append(Case.assigned_to_user_id == assignee_id)
     if queue_team_ids:
         matches.append(and_(Case.assigned_to_user_id.is_(None), Case.team_id.in_(queue_team_ids)))
-    return _page(session, limit, offset, or_(false(), *matches), *only.conditions())
+    return or_(false(), *matches)
 
 
 def get_any(session: Session, case_id: UUID) -> Case | None:

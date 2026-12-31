@@ -26,7 +26,7 @@ from app.models.case import MAX_REASON_LENGTH, MAX_TEXT_LENGTH
 from app.repositories import approvals as approval_repository
 from app.repositories import cases as case_repository
 from app.repositories import support_teams as team_repository
-from app.services import audit, case_policy
+from app.services import audit, case_memory, case_policy
 from app.services.approval_policy import OPEN_STATUSES
 from app.services.case_assignment import (
     add_assignment_events,
@@ -194,6 +194,10 @@ def _transition(
             details=details,
         )
         session.refresh(case, ["updated_at", "resolved_at", "closed_at"])  # set by the database
+        if to_status is CaseStatus.CLOSED:
+            case_memory.write(session, case)
+        elif from_status is CaseStatus.CLOSED:
+            case_memory.forget(session, case.id)
     return case
 
 
